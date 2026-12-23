@@ -64,7 +64,7 @@ void main(){
   float macro=dot(up,L), day=smoothstep(-.5,.45,macro);
   // Bokashi: depth wiped from jade through blue to near-black blue
   float dd=dep+(r0-.5)*.10; vec3 c=mix(cShallow,cSea,smoothstep(.02,.62,dd)); c=mix(c,cDeep,smoothstep(.45,1.7,dd));
-  c*=mix(.62,1.12,day);
+  c*=mix(.80,1.12,day);
   // carved water lines: isobaths near shore, wandering grain offshore
   float shore=exp(-max(0.,dep)*2.1); float iso=line(sqrt(max(dep,0.))*5.2-T*.05+(r0-.5)*.7,.35)*smoothstep(.02,.07,dep)*shore;
   // Offshore the block is combed in long arcs concentric with the moon: the drawing shows the pull.
@@ -80,7 +80,7 @@ void main(){
   float dsh=max(dep,0.)/max(length(vec2(dFdx(dep),dFdy(dep)))/max(length(dFdx(vP))+length(dFdy(vP)),1e-5)*2.,.02); float ed=1.-smoothstep(.02,.035+.06*r0,dsh); float fm=smoothstep(.0,.10,s.z*.62+sp*.16*shore-.10-lace*.55)*smoothstep(.62,.40,lace); float lap=line(sqrt(max(dep,0.))*3.-T*.16,.8)*smoothstep(.20,.05,dep)*smoothstep(.48,.62,r0+.12);
   float f=max(max(ed,fm*.85),lap*.75);
   float sh=mix(1.,shadowAt(vP,up),.75*smoothstep(.05,.5,macro))*eclipseAt(vP);
-  vec3 lit=c*(uLightCol.rgb*uLightCol.w*(.35+.55*day)*mix(.55,1.,sh)+uFill.rgb*uFill.w*.75);
+  vec3 lit=c*(uLightCol.rgb*uLightCol.w*(.50+.40*day)*mix(.55,1.,sh)+uFill.rgb*uFill.w*.75);
   lit=mix(lit,cFoam*(uLightCol.rgb*.75*day*mix(.6,1.,sh)+uFill.rgb*uFill.w*.8+.06),f*(1.-ice));
   if(ice>.0){ float cr=line(vn(d*7.+2.)*3.+vn(d*19.)*.8,.5); vec3 ic=mix(cIce*.86,cIce,smoothstep(.3,.7,vn(d*11.)));ic=mix(ic,cSea,cr*.55); lit=mix(lit,shadeSurface(ic,vP,normalize(mix(n,up,.8)),.4,r0),ice); }
   // the light's road on the water: cut into glints

@@ -19,7 +19,7 @@ export class Camera {
   level(dt: number, rate = 0.6) { const k = clamp(1 - Math.abs(this.focus[1]) * 1.1, 0, 1); if (k <= 0) return; this.up = tangent(slerp(this.up, tangent([0, 1, 0], this.focus), 1 - Math.exp(-rate * k * dt)), this.focus); }
   update(aspect: number) {
     this.aspect = aspect; const z = this.zoom, narrow = aspect < 1.05;
-    const lean = lerp(0.16, 0.97, smooth(0, 1, z)), D = 45 * Math.pow(13 / 45, z), ct = Math.cos(this.tilt), st = Math.sin(this.tilt);
+    const lean = lerp(0.16, 0.97, smooth(0, 1, Math.pow(z, 0.7))), D = 45 * Math.pow(13 / 45, z), ct = Math.cos(this.tilt), st = Math.sin(this.tilt);
     this.at = scale(this.focus, R * lean); this.dir = norm([0, 1, 2].map((i) => this.focus[i] * ct - this.up[i] * st) as V3); this.eye = mad(this.at, this.dir, D); this.dist = Math.hypot(...this.eye);
     const fy = narrow ? 2 * Math.atan(Math.tan(this.fov / 2) * Math.min(1.95, 1.05 / aspect)) : this.fov;
     this.view.set(lookAt(this.eye, this.at, this.up)); this.proj.set(perspective(fy, aspect, this.near, this.far)); this.proj[8] = this.shift[0]; this.proj[9] = this.shift[1];

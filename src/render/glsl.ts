@@ -42,7 +42,7 @@ vec3 shadeSurface(vec3 alb,vec3 p,vec3 n,float wrap,float g){
   float raw=max(0.,(nl+wrap)/(1.+wrap))*smoothstep(-.42,.35,macro)*mix(.55,1.,sh);
   float t=tone(raw,g)*mix(.35,1.,sh);
   float sky=.5+.5*dot(n,up); vec3 V=normalize(uEye.xyz-p);
-  vec3 fill=uFill.rgb*uFill.w*(.45+.55*sky);
+  vec3 fill=uFill.rgb*uFill.w*(.45+.55*sky)*(1.+.75*(1.-smoothstep(-.35,.45,macro))); // the night side is a colour, not an absence
   vec3 lit=alb*(uLightCol.rgb*uLightCol.w*t*1.25+fill);
   lit=mix(lit,lit*uShade.rgb*3.2,(1.-t)*.30);
   lit+=uHalo.rgb*pow(1.-max(0.,dot(n,V)),4.)*.10*(.3+.7*smoothstep(-.6,.4,macro));

@@ -23,7 +23,7 @@ export interface Walker {
   path: number[]; pi: number; repath: number; vessel: string | null; hopFrom?: V3; hopTo?: V3; hopT?: number; steps: number; reach: boolean; startled: number; waited: number;
 }
 export interface Lamp { id: string; at: V3; cell: number; ground: number; h: number; lit: boolean; glow: number; kind: string; t: number }
-export interface Boat { id: string; at: V3; dir: V3; alt: number; afloat: boolean; roll: number; pitch: number; v: number; rider: string | null; path: number[]; pi: number; repath: number }
+export interface Boat { id: string; at: V3; dir: V3; alt: number; afloat: boolean; roll: number; pitch: number; v: number; rider: string | null; path: number[]; pi: number; repath: number; /** when it last floated or grounded */ since: number }
 export interface Raft { id: string; at: V3; cells: number[]; alt: number; base: number; max: number; r: number; dir: V3; long: number }
 export interface Bloom { id: string; pts: V3[]; hs: number[]; cells: { c: number; h: number }[]; open: number; angle: number; mid: V3; w: number; solid: boolean }
 export interface Sluice { id: string; at: V3; cell: number; cells: number[]; open: boolean; k: number; closed: number; openH: number; from: V3; to: V3 }
@@ -84,7 +84,7 @@ export class World {
       return { id: b.id, pts: L.pts, hs: L.hs, cells, open: 0, angle: b.angle ?? 50, mid: L.c, w: w * 2, solid: false };
     });
     this.lamps = def.lamps.map((l) => ({ id: l.id, at: l.at, cell: cellAt(l.at), ground: this.terrain.height(l.at), h: l.h ?? 0.42, lit: !!l.lit, glow: l.lit ? 1 : 0, kind: l.kind ?? 'post', t: 0 }));
-    this.boats = (def.boats ?? []).map((b) => ({ id: b.id, at: [...b.at] as V3, dir: b.heading ? tangent(sub(b.heading, b.at), b.at) : tangent([0.3, 1, 0.2], b.at), alt: this.surfaceOr(b.at), afloat: false, roll: 0.2, pitch: 0, v: 0, rider: null, path: [], pi: 0, repath: 0 }));
+    this.boats = (def.boats ?? []).map((b) => ({ id: b.id, at: [...b.at] as V3, dir: b.heading ? tangent(sub(b.heading, b.at), b.at) : tangent([0.3, 1, 0.2], b.at), alt: this.surfaceOr(b.at), afloat: false, roll: 0.2, pitch: 0, v: 0, rider: null, path: [], pi: 0, repath: 0, since: -9 }));
     this.whales = (def.whales ?? []).map((w) => ({ id: w.id, at: [...w.at] as V3, dir: w.heading ? tangent(sub(w.heading, w.at), w.at) : tangent([0, 1, 0.1], w.at), alt: this.surfaceOr(w.at), v: 0, stranded: true, freed: false, rider: null, path: [], pi: 0, repath: 0, breath: 3, t: 0 }));
     this.walkers = def.walkers.map((w) => this.person(w));
     this.beats = def.beats.slice();
@@ -108,10 +108,11 @@ export class World {
   lower(to: number, dt: number) { const v = Math.min(Math.max(0, to - this.lowered), dt * 0.06); if (v <= 0) return; this.lowered += v; const d = this.water.d; for (let c = 0; c < CELLS; c++) if (d[c] > 0) d[c] = Math.max(0, d[c] - v); }
   /** Finale only: a lamp nobody in the story lit. */
   kindle(at: V3) { const id = 'f' + this.lamps.length; this.lamps.push({ id, at, cell: cellAt(at), ground: this.terrain.height(at), h: 9, lit: true, glow: 0, kind: 'post', t: this.t }); this.events.push({ type: 'light', id, at }); }
-  /** Highest ground a boat can be fetched back from by a calm high tide. */
-  private get keel() { const n = this.moon.range[1]; return this.sea + this.amp * (n < 0.5 ? lerp(0.45, 1, n * 2) : lerp(1, 1.75, n * 2 - 1)) + (this.sun?.amp ?? 0) - DRAFT - 0.02; }
+  /** Depth of a calm high tide at every cell: a boat is never carried where that could not fetch it back (waves run much further up a beach). */
+  private get calm() { if (this.calm_) return this.calm_; const n = this.moon.range[1], h = this.sea + this.amp * (n < 0.5 ? lerp(0.45, 1, n * 2) : lerp(1, 1.75, n * 2 - 1)) + (this.sun?.amp ?? 0) - 0.02; return (this.calm_ = this.ground.map((g) => Math.max(0, h - g))); }
+  private calm_: Float32Array | null = null;
   /** Distance of the moon from the planet's centre in world units (drawn scale). */
-  get moonR() { return (1 + this.recede * 4.2) * (this.moon.near < 0.5 ? lerp(R * 2.15, R * 1.75, this.moon.near * 2) : lerp(R * 1.75, R * 1.46, this.moon.near * 2 - 1)); }
+  get moonR() { return (1 + this.recede * 3.8) * (this.moon.near < 0.5 ? lerp(R * 2.15, R * 1.75, this.moon.near * 2) : lerp(R * 1.75, R * 1.46, this.moon.near * 2 - 1)); }
   /** Walkable height of a cell right now. */
   floorAt(c: number) { const d = this.deck[c], b = this.water.bed[c]; return d > b ? d : b; }
   /** Depth of water over the walkable surface. */
@@ -232,25 +233,31 @@ export class World {
   }
   private stepBoat(b: Boat) {
     const c = cellAt(b.at), w = this.water, dep = Math.max(w.d[c], sample(w.d, b.at)), was = b.afloat; b.afloat = dep > (was ? DRAFT * 0.8 : DRAFT) && w.open[c] === 1;
-    if (was !== b.afloat && this.t > 1) { this.events.push({ type: b.afloat ? 'float' : 'ground', id: b.id, at: b.at }); this.fire('event:' + (b.afloat ? 'float' : 'ground')); }
-    // Never carry her higher than a calm high tide could fetch the boat back from: waves run further up a beach than the sea ever stands.
-    const top = this.keel, high = w.bed[c] > top, can = (q: number) => w.open[q] === 1 && (high || w.bed[q] <= top);
+    if (was !== b.afloat) { if (this.t > 1 && this.t - b.since > 0.8) { this.events.push({ type: b.afloat ? 'float' : 'ground', id: b.id, at: b.at }); this.fire('event:' + (b.afloat ? 'float' : 'ground')); } b.since = this.t; }
+    const calm = this.calm, high = sample(calm, b.at) <= DRAFT, can = (q: number) => w.d[q] > DRAFT && w.open[q] === 1 && (high || calm[q] > DRAFT);
     const g = this.terrain.height(b.at), t = b.afloat ? w.surfaceAt(b.at) - 0.02 : Math.max(g, w.open[c] === 0 ? this.deck[c] : -99) + 0.02;
     b.alt = damp(b.alt, t, 7, STEP);
     b.roll = damp(b.roll, b.afloat ? Math.sin(this.t * 1.7 + b.at[0] * 9) * 0.05 : 0.22, 4, STEP); b.pitch = damp(b.pitch, b.afloat ? Math.sin(this.t * 1.3) * 0.04 - b.v * 0.03 : 0, 4, STEP);
     const r = b.rider && this.walkers.find((x) => x.id === b.rider); let push = 0;
     if (r && r.goal && b.afloat) {
       if ((b.repath -= STEP) <= 0) {
-        b.repath = 0.45; const e: Enter = (_f, q) => { const d = w.d[q]; return d > DRAFT && can(q) ? (d < DRAFT * 1.8 ? 1.7 : 1) : 9; };
+        b.repath = 0.45; const e: Enter = (_f, q) => { const d = w.d[q]; return can(q) ? (d < DRAFT * 1.8 ? 1.7 : 1) : 9; };
         b.path = findPath(c, r.goal.cell, e).cells; b.pi = 0;
       }
-      push = this.sail(b, 2.7, (q) => w.d[q] > DRAFT && can(q));
+      push = this.sail(b, 2.7, can);
       if (push < 0.05) this.tryAlight(b, r);
     } else if (r && r.goal) this.tryAlight(b, r);
     b.v = damp(b.v, push * 2.7, 2.6, STEP);
-    this.glide(b, STEP, (p) => { const q = cellAt(p); return can(q) && (w.d[q] > DRAFT || sample(w.d, p) > DRAFT * 0.85); });
-    if (r && b.afloat) { const v = cellAt(b.at) * 3, cur: V3 = [w.vel[v], w.vel[v + 1], w.vel[v + 2]], q = norm(mad(b.at, cur, (0.22 * STEP) / R)); if (sample(w.d, q) > DRAFT && can(cellAt(q))) b.at = q; }
+    const ok = (p: V3) => can(cellAt(p)) || (sample(w.d, p) > DRAFT * 0.85 && w.open[cellAt(p)] === 1 && (high || sample(calm, p) > DRAFT));
+    this.glide(b, STEP, ok); if (!b.afloat) this.slip(b);
+    if (r && b.afloat) { const v = cellAt(b.at) * 3, cur: V3 = [w.vel[v], w.vel[v + 1], w.vel[v + 2]], q = norm(mad(b.at, cur, (0.22 * STEP) / R)); if (ok(q)) b.at = q; }
     if (r) { r.pos = b.at; r.alt = b.alt; r.dir = b.dir; }
+  }
+  /** A boat left on a steep bank by the tide slides down it instead of hanging there. */
+  private slip(b: Boat) {
+    const e = 0.012, x = tangent([0.31, 0.9, 0.3], b.at), y = cross(b.at, x), h = (d: V3, k: number) => this.terrain.height(norm(mad(b.at, d, k)));
+    const gx = (h(x, e) - h(x, -e)) / (2 * e * R), gy = (h(y, e) - h(y, -e)) / (2 * e * R), s = Math.hypot(gx, gy); if (s < 0.8) return;
+    const q = norm(mad(mad(b.at, x, (-gx / s) * 0.9 * STEP / R), y, (-gy / s) * 0.9 * STEP / R)); if (h(b.at, 0) > this.terrain.height(q)) b.at = q;
   }
   /** Steer a vessel along its path; returns throttle 0..1. */
   private sail(b: { at: V3; dir: V3; path: number[]; pi: number }, turn: number, ok: (c: number) => boolean) {
@@ -277,7 +284,8 @@ export class World {
     if (best < 0) return;
     const p = findPath(best, w.goal.cell, en, 24000, w.goal.target ? REACH * 0.85 : 0);
     const end = p.cells[p.cells.length - 1];
-    if (!p.reached && angle(cellDir(end), w.goal.at) * R > 1.4 && angle(cellDir(c0), w.goal.at) * R > 1.6) return;
+    // Short of the goal, she only steps out if that brings her nearer to it than the boat has.
+    const left = angle(cellDir(end), w.goal.at) * R; if (!p.reached && (left > 1.4 || left > angle(cellDir(c0), w.goal.at) * R)) return;
     v.rider = null; w.vessel = null; w.state = 'hop'; w.t = 0; w.hopFrom = w.pos; w.hopTo = cellDir(best); w.hopT = 0; w.path = []; w.repath = 0;
     this.events.push({ type: 'alight', who: w.id, id: v.id, at: w.pos }); this.fire('event:alight');
   }
@@ -365,7 +373,8 @@ export class World {
     if (!g.target && near < 0.16) return this.done(w);
 
     if ((w.repath -= STEP) <= 0) {
-      w.repath = 0.34; const p = findPath(c, g.cell, this.enter(w, false), 24000, g.target ? REACH * 0.7 : 0);
+      w.repath = 0.34; const ledge = near < REACH && Math.abs(this.floorAt(g.cell) - w.alt) >= 0.5; // beside it but too far below: keep climbing
+      const p = findPath(c, g.cell, this.enter(w, false), 24000, g.target && !ledge ? REACH * 0.7 : 0);
       w.path = p.cells; w.pi = 0; w.reach = p.reached;
     }
     // Look a couple of cells ahead; stop dry-shod at the edge.

@@ -30,7 +30,7 @@ export class Game implements Host {
       dragStart: () => { this.dragging = true; this.dragSign = dot(this.world.moon.dir, this.cam.dir) >= -0.1 ? 1 : -1; },
       drag: (dx, dy) => this.steer(dx * this.radPerPx(), -dy * this.radPerPx()), dragEnd: () => { this.dragging = false; },
       tap: (x, y) => this.tap(x, y), hover: (x, y) => { this.hoverAt = { x, y }; },
-      orbit: (dx, dy) => this.dir.orbit(-dx * 0.006, dy * 0.004), zoom: (f) => this.dir.zoomBy(f),
+      orbit: (dx, dy) => this.dir.orbit(-dx * 0.006, dy * 0.004), zoom: (f) => { this.dir.zoomBy(f); this.finale?.zoomed(f); },
       cycle: (d) => this.cycle(d), callTarget: () => this.callCycled(), hint: () => this.hint(), pause: () => (this.paused ? this.resume() : this.pause()),
       walker: (i) => { const w = this.world.walkers; if (w.length > 1) this.selectWalker(w[i < 0 ? (this.world.active + 1) % w.length : Math.min(i, w.length - 1)].id); },
     });
@@ -43,34 +43,34 @@ export class Game implements Host {
   get progress() { return this.save.progress; }
 
   // ------------------------------------------------------------ flow
-  async boot() { this.applySettings(); await this.stage(this.titleLevel()); this.mode = 'title'; this.ui.loading(null); this.audio.scene('title'); this.ui.title(); this.fadeTo = 0; this.fadeRate = 0.9; }
+  async boot() { this.applySettings(); await this.stage(this.titleLevel(), this.progress.finished, (k) => this.ui.loading(0.2 + 0.8 * k)); this.mode = 'title'; this.ui.loading(null); this.audio.scene('title'); this.ui.title(); this.fadeTo = 0; this.fadeRate = 0.9; }
   private titleLevel() { return this.progress.finished ? LEVELS[LEVELS.length - 1] : LEVELS[Math.min(this.progress.last, LEVELS.length - 1)] ?? LEVELS[0]; }
   /** Build a world and its meshes in slices small enough to keep the page alive. */
-  private async stage(def: LevelDef, onK?: (k: number) => void) {
+  private async stage(def: LevelDef, after = false, onK?: (k: number) => void) {
     const my = ++this.token; this.busyLoading = true; this.finale = null; this.ghost = null; this.cycleId = null; const breathe = () => new Promise<void>((f) => setTimeout(f, 0));
-    await breathe(); const w = new World(def); let t = performance.now();
+    await breathe(); const w = new World(def); this.cam.far = after ? 240 : 140; if (after) Finale.after(w); let t = performance.now();
     const old = this.world; this.world = w; old?.dispose(); this.r.quality = this.quality();
     for (const k of this.r.load(w)) { if (performance.now() - t > 12) { onK?.(k); await breathe(); t = performance.now(); } if (my !== this.token) return false; }
-    this.dir.reset(w); this.acc = 0; this.stats = { secs: 0, douses: 0, swims: 0 }; this.sinceProgress = 0; this.hintUntil = null; if (def.id === 'perigee') this.finale = new Finale(this);
+    this.dir.reset(w); this.acc = 0; this.stats = { secs: 0, douses: 0, swims: 0 }; this.sinceProgress = 0; this.hintUntil = null; if (def.id === 'perigee' && !after) this.finale = new Finale(this);
     this.busyLoading = false; this.lastT = 0; return true;
   }
   async begin(i: number, free = false) {
     if (this.mode === 'loading' && this.world && this.busyLoading) return; i = clamp(i, 0, LEVELS.length - 1); const def = LEVELS[i];
     this.mode = 'loading'; this.paused = false; this.index = i; this.ui.clear(); this.input.release(); this.dragging = false; this.audio.scene('between'); this.audio.pause(false); this.fadeTo = 1; this.fadeRate = 2.6; await new Promise((f) => setTimeout(f, 480));
-    const card = free ? Promise.resolve() : this.ui.card(def); const ok = await this.stage(def); if (!ok) return; await card;
-    this.progress.last = i; store(this.save); this.mode = free ? 'free' : 'play'; if (free) { this.world.beats.length = 0; this.world.moon.range = [0, 1]; }
+    const card = free ? Promise.resolve() : this.ui.card(def); const ok = await this.stage(def, free && def.id === 'perigee'); if (!ok) return; await card;
+    this.progress.last = i; store(this.save); this.mode = free ? 'free' : 'play'; if (free) { this.finale = null; this.world.beats.length = 0; this.world.moon.range = [0, 1]; }
     this.audio.scene('chapter', def); this.ui.play(); this.fadeTo = 0; this.fadeRate = 1.1;
   }
   freePlay(i: number) { void this.begin(i, true); }
   restart() { void this.begin(this.index, this.mode === 'free'); }
   next() { if (this.index + 1 < LEVELS.length) void this.begin(this.index + 1); else this.toTitle(); }
-  async toTitle() { this.mode = 'loading'; this.paused = false; this.ui.clear(); this.audio.pause(false); this.fadeTo = 1; this.fadeRate = 2.4; await new Promise((f) => setTimeout(f, 520)); if (!(await this.stage(this.titleLevel()))) return; this.mode = 'title'; this.audio.scene('title'); this.ui.title(); this.fadeTo = 0; this.fadeRate = 1; }
+  async toTitle() { this.mode = 'loading'; this.paused = false; this.ui.clear(); this.audio.pause(false); this.fadeTo = 1; this.fadeRate = 2.4; await new Promise((f) => setTimeout(f, 520)); if (!(await this.stage(this.titleLevel(), this.progress.finished))) return; this.mode = 'title'; this.audio.scene('title'); this.ui.title(); this.fadeTo = 0; this.fadeRate = 1; }
   pause() { if (this.mode !== 'play' && this.mode !== 'free') return; this.paused = true; this.input.release(); this.dragging = false; this.audio.pause(true); this.ui.pause(true); }
   resume() { this.paused = false; this.audio.pause(false); this.ui.pause(false); this.lastT = 0; }
   erase() { this.save.progress = fresh(); store(this.save); void this.toTitle(); }
   set<K extends keyof Settings>(k: K, v: Settings[K]) { this.settings[k] = v; store(this.save); this.applySettings(); }
   sound(k: UiSound) { this.audio.ui(k); }
-  near(k: number) { this.world.setNear(k); this.finale?.pulled(); this.sinceProgress = Math.max(0, this.sinceProgress - 5); }
+  near(k: number) { this.world.setNear(k); this.sinceProgress = Math.max(0, this.sinceProgress - 5); }
   selectWalker(id: string) { const i = this.world.walkers.findIndex((w) => w.id === id); if (i >= 0) this.world.active = i; }
   private applySettings() { const s = this.settings; this.audio.volumes(s.music, s.sound); this.dir.calm = s.motion === 'calm'; (this.r.fx as { calm?: boolean }).calm = s.motion === 'calm'; if (s.quality !== 'auto') this.r.scale = 1; this.r.quality = this.quality(); }
   private quality(): Quality { const q = this.settings.quality; if (q === 'high') return 2; if (q === 'medium') return 1; if (q === 'low') return 0; const small = Math.min(screen.width, screen.height) < 820 && matchMedia('(pointer: coarse)').matches; return small ? 1 : 2; }
@@ -81,6 +81,7 @@ export class Game implements Host {
   /** Radians the moon turns per pixel, so that she keeps up with the finger when she is on the near side. */
   private radPerPx() { const f = 1 / this.cam.proj[5], depth = Math.max(12, this.cam.dist - this.world.moonR * 0.35); return clamp((2 * f * depth) / this.vh / this.world.moonR, 0.0016, 0.012) * 1.15; }
   steer(right: number, up: number) {
+    if (this.finale?.locked) return;
     const w = this.world, s = this.dragSign; let d = w.moon.target; if (right) d = rotate(d, this.cam.top, right * s); if (up) d = rotate(d, this.cam.right, -up * s); w.steer(d); this.dragIdle = 0;
   }
   private ndc(x: number, y: number): [number, number] { const b = this.canvas.getBoundingClientRect(); return [((x - b.left) / b.width) * 2 - 1, 1 - ((y - b.top) / b.height) * 2]; }
@@ -99,12 +100,13 @@ export class Game implements Host {
     return null;
   }
   private tap(x: number, y: number) {
+    if (this.finale?.running) return;
     const u = this.under(x, y); if (!u.at) return; if (u.id?.startsWith('@')) { this.selectWalker(u.id.slice(1)); this.audio.ui('tick'); return; }
     this.world.call(u.id ?? u.at); this.cycleId = null;
   }
   private targets(): { id: string; at: V3 }[] { const w = this.world, e = w.walkers[w.active]; const T = [...w.lamps.filter((l) => !l.lit || !e.flame), ...w.boats.filter((b) => !b.rider), ...w.whales.filter((b) => !b.rider), ...w.sluices, ...(w.hearth && !e.flame ? [{ id: 'hearth', at: w.hearth }] : []), ...(w.def.finish ? [{ id: 'finish', at: w.def.finish.at }] : [])]; return T.sort((a, b) => angle(a.at, e.pos) - angle(b.at, e.pos)); }
   private cycle(d: number) { const T = this.targets(); if (!T.length) return; const i = T.findIndex((t) => t.id === this.cycleId); this.cycleId = T[(i < 0 ? (d > 0 ? 0 : T.length - 1) : i + d + T.length) % T.length].id; this.cycleT = 6; const at = this.world.entityAt(this.cycleId)!; this.dir.lookAt(at, Math.min(this.dir.zoom, 0.4), 1.6); this.audio.ui('move'); }
-  private callCycled() { if (!this.cycleId || !this.targets().some((t) => t.id === this.cycleId)) this.cycleId = this.targets()[0]?.id ?? null; if (this.cycleId) { this.world.call(this.cycleId); this.cycleT = 3; } }
+  private callCycled() { if (this.finale?.running) return; if (!this.cycleId || !this.targets().some((t) => t.id === this.cycleId)) this.cycleId = this.targets()[0]?.id ?? null; if (this.cycleId) { this.world.call(this.cycleId); this.cycleT = 3; } }
   private label(id: string) { const w = this.world, l = w.lamps.find((x) => x.id === id); if (l) return l.kind === 'light' ? 'The lighthouse' : l.lit ? 'Lit' : 'Lamp'; if (id === 'hearth') return 'Home fire'; if (id === 'finish') return 'Here'; if (id.startsWith('@')) return NAMES[id.slice(1)] ?? ''; if (w.boats.some((b) => b.id === id)) return 'Boat'; if (w.whales.some((b) => b.id === id)) return 'Whale'; if (w.sluices.some((b) => b.id === id)) return 'Sluice'; return ''; }
 
   /** A ghost of the moon acts out the next few moves of the chapter's own solution. */
@@ -146,7 +148,7 @@ export class Game implements Host {
   private cellOf(d: V3) { return cellAt(d); }
   private hold(dt: number) {
     const i = this.input, m = Math.hypot(i.moon.x, i.moon.y); if ((this.mode === 'play' || this.mode === 'free') && m > 0.02) { if (this.dragIdle > 0.3) this.dragSign = dot(this.world.moon.dir, this.cam.dir) >= -0.1 ? 1 : -1; this.steer(i.moon.x * 1.15 * dt, i.moon.y * 1.15 * dt); }
-    if (i.cam.x || i.cam.y) this.dir.orbit(i.cam.x * 1.5 * dt, -i.cam.y * 0.9 * dt); if (i.zoomAxis) this.dir.zoomBy(Math.exp(i.zoomAxis * dt * 1.6)); if (i.near) this.near(this.world.moon.nearTarget + i.near * dt * 0.6); this.cycleT -= dt;
+    if (i.cam.x || i.cam.y) this.dir.orbit(i.cam.x * 1.5 * dt, -i.cam.y * 0.9 * dt); if (i.zoomAxis) { const f = Math.exp(i.zoomAxis * dt * 1.6); this.dir.zoomBy(f); this.finale?.zoomed(f); } if (i.near) this.near(this.world.moon.nearTarget + i.near * dt * 0.6); this.cycleT -= dt;
   }
   private attract(dt: number) { const w = this.world, d = rotate(w.moon.target, norm([0.25, 1, 0.12]), 0.11 * dt); w.steer(d); this.dir.zoom = 0; this.dir.yaw += (this.dir.calm ? 0 : 0.012) * dt; }
   private drain() {
@@ -177,7 +179,7 @@ export class Game implements Host {
     const w = this.world, m = w.moon, mp = scale(m.dir, w.moonR), p = project(this.cam.vp, mp); let away: HudState['moonAway'] = null; const out = Math.max(Math.abs(p[0]), Math.abs(p[1])); if (p[2] <= 0 || out > 1.02) { const x = dot(mp, this.cam.right), y = dot(mp, this.cam.top), l = Math.hypot(x, y) || 1; away = { x: x / l, y: -y / l }; }
     let hover: HudState['hover'] = null; const cyc = this.cycleT > 0 && this.cycleId ? this.world.entityAt(this.cycleId) : null; if (cyc && this.cycleId) { const q = project(this.cam.vp, scale(cyc, R + w.terrain.height(cyc) + 0.9)); hover = { x: ((q[0] + 1) / 2) * this.vw, y: ((1 - q[1]) / 2) * this.vh, text: this.label(this.cycleId) }; }
     else if (this.hoverAt && this.input.last === 'mouse' && !this.dragging && !this.paused) { const u = this.under(this.hoverAt.x, this.hoverAt.y); if (u.id) hover = { x: this.hoverAt.x, y: this.hoverAt.y, text: this.label(u.id) }; this.canvas.style.cursor = u.id ? 'pointer' : 'grab'; } if (this.dragging) this.canvas.style.cursor = 'grabbing';
-    return { lamps: w.lamps.map((l) => ({ id: l.id, lit: l.lit })), walkers: w.walkers.map((x, i) => ({ id: x.id, name: NAMES[x.id] ?? x.id, flame: x.flame, active: i === w.active })), near: m.range[1] - m.range[0] > 0.01 && !this.finale?.lockHud ? { value: m.nearTarget, min: m.range[0], max: m.range[1] } : null, moonAway: away, hover, canHint: this.mode === 'play' && !this.finale?.running && this.settings.hints && this.sinceProgress > 20 && !this.ghost, free: this.mode === 'free', paused: this.paused };
+    return { lamps: w.lamps.map((l) => ({ id: l.id, lit: l.lit })), walkers: this.finale?.running ? [] : w.walkers.map((x, i) => ({ id: x.id, name: NAMES[x.id] ?? x.id, flame: x.flame, active: i === w.active })), near: m.range[1] - m.range[0] > 0.01 && !this.finale?.lockHud ? { value: m.nearTarget, min: m.range[0], max: m.range[1] } : null, moonAway: away, hover, canHint: this.mode === 'play' && !this.finale?.running && this.settings.hints && this.sinceProgress > 20 && !this.ghost, free: this.mode === 'free', paused: this.paused };
   }
   /** Auto quality: shed resolution before frames. */
   private tune(raw: number) {

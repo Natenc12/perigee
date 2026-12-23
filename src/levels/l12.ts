@@ -1,10 +1,145 @@
-import { go, ll } from '../core/math.ts';
-import type { LevelDef } from '../sim/types.ts';
-// STUB — replaced by the chapter's author.
-const home = ll(25, 0);
+import { DEG, V3, angle, cross, dot, go, lerp, ll, noise3, sat, slerp, smooth, sub, tangent } from '../core/math.ts';
+import type { LevelDef, PropDef } from '../sim/types.ts';
+import { by, trail } from './l01.ts';
+
+// High Water — teaches nothing new. The moon has drifted close and cannot be sent far; the old island is one hill, with a village drowned at its foot.
+// Everybody has to get up it. The steps are too high for anyone, so the sea has to do the lifting; and each tide that lifts somebody drowns something else.
+//     the Yard     Ebba's own, below high water, behind a wall. Its gate is worked from the top of the wall, by whoever is up there already.
+//     the Slip     Flora's way round: the old low road, then the boat, and a high tide to put her on the hill.              (away; then over the hill)
+//     the Village  bare only while the moon is gone. Out at the gate, along the street to the bell and into the Lift.          (away)
+//     the Lift     a pontoon in a cleft. If somebody has shut the gate behind her, the lamp by her door burns on, below the level of the sea.  (over the hill)
+//     the Well     a tide well: a pontoon in a walled pool that lies as high as the sea does, whatever the waves are doing.
+//                  No ordinary tide brings it to the last step. The highest there has ever been would.                       (as near as I can come)
+// Low water here is anything past about 65°. In this chapter the moon is heavy: any faster and the sea would come over the wall.
+/** Flat-map coordinates round a place, in degrees: x along a compass bearing, y to the right of it. */
+const site = (c: V3, brg: number) => {
+  const X = go(c, brg, 90), Y = go(c, brg + 90, 90);
+  return {
+    c, brg, at: (x: number, y = 0) => go(c, brg + Math.atan2(y, x) / DEG, Math.hypot(x, y)),
+    xy: (p: V3): [number, number] => { const u = dot(p, X), v = dot(p, Y), k = angle(p, c) / DEG / (Math.hypot(u, v) || 1); return [u * k, v * k]; },
+  };
+};
+const toward = (a: V3, b: V3) => { const n = tangent([0, 1, 0], a), t = tangent(sub(b, a), a); return Math.atan2(dot(t, cross(n, a)), dot(t, n)) / DEG; };
+/** `d` degrees from a toward b. */
+const to = (a: V3, b: V3, d: number) => slerp(a, b, (d * DEG) / angle(a, b));
+/** Cliff edges, d = degrees inside: sheer, so that no cell is ever half way up and there is no ledge to be left on. */
+const inside = (d: number) => (d > 0 ? 1 : 0);
+const wob = (p: V3, s: number, f = 8) => noise3(p[0] * f + s, p[1] * f, p[2] * f - s);
+/** The stone at either end of a pontoon is cut to its shape, so there is never a wet gap to step across. */
+const berth = (across: number, along: number, a0: number, a1: number) => { const e = along < a0 ? a0 - along : along - a1; return Math.abs(across) < 2.05 && e > 0 && e < 3 && Math.hypot(across, e) > 1.72; };
+
+const HILL = ll(28, -8), H = site(HILL, 90);                                            // x east, y south
+const STREET = -0.27, YARD = 0.46, GREEN = 1.34, BROW = 1.38, SILL = 1.45, PARAPET = 1.62, STEP = 1.72, WALL = 1.8, RIM = 2.28, TOP = 2.85;
+const LIFT = [9.5, 11.6, 13.2], WELL = [-1, 5.2, 6.8], POOL = 0.6, GUTTER = 1.06;      // the two pontoons: x, y from, y to
+const YX = -15.5, YY = 15, RIN = 5.7, ROUT = 9.2, GATE = 22;                              // Ebba's yard, its wall, and where the gate is
+const Yd = (a: number, d: number) => H.at(YX + d * Math.cos(a * DEG), YY + d * Math.sin(a * DEG));   // round the yard, from east clockwise
+const bell = H.at(23, 21.6), gutter = (x: number) => 3.3 - 0.13 * (x - 3);
+// Flora's side of the world.
+const flora = go(HILL, 60, 96), slip = go(HILL, 100, 78), S = site(slip, toward(slip, HILL));   // x runs out along the slip toward the hill
+const lowRoad = [to(flora, slip, 14), go(slerp(flora, slip, 0.36), 95, 2.4), go(slerp(flora, slip, 0.6), 275, 2.4), to(slip, flora, 15.6)];
+const OVER = H.at(2, 6), AWAY = go(HILL, 100, 88);
+
+const P = (kind: string, at: V3, rot: number | V3 = 0, o: Partial<PropDef> = {}): PropDef => ({ kind, at, rot, ...o });
+
 export const L12: LevelDef = {
-  id: 'high-water', n: 12, title: 'High Water', year: 'Ebba is seventy', palette: 'storm', seed: 84,
-  terrain(t) { t.land(home, 18, 1.2); },
-  moon: { at: go(home, 90, 80) }, hearth: go(home, 200, 3), walkers: [{ id: 'ebba', at: home, age: 'child' }], lamps: [{ id: 'a', at: go(home, 90, 5) }],
-  beats: [], solution: [{ call: 'a', wait: 20 }],
+  id: 'high-water', n: 12, title: 'High Water', year: 'Ebba is seventy', palette: 'storm', seed: 84, tide: 0.8,
+  terrain(t) {
+    t.custom(HILL, 34, (p, h, pt) => {
+      const [x, y] = H.xy(p); if (Math.hypot(x, y) > 33.5) return h;
+      const w = wob(p, 3), v = wob(p, 11, 5); let g = h, s = 0; const put = (k: number, stone = 1) => { g = k; s = stone; };
+      const rock = (d: number, k: number, stone = 0) => { const m = inside(d); if (m > 0) { g = lerp(g, Math.max(g, k), m); s = d < 0.5 ? Math.max(stone, 0.5) : stone; } };
+      // the floor of the village
+      g = lerp(g, -0.52 + 0.05 * v, 1 - smooth(0.74, 1.04, Math.hypot((x + 2.5) / 24, (y - 19) / 11) + w * 0.05));
+      // the green, with a parapet round it, and the hill standing up behind
+      const d1 = (1 - Math.hypot((x - 0.5) / 19, (y - 4) / 11.3)) * 11.3 + w * 0.6, d2 = (1 - Math.hypot((x + 0.5) / 12.5, (y + 6.5) / 8.7)) * 8.7 + v * 0.7;
+      rock(d1, GREEN - 0.02 + 0.03 * smooth(0, 4, d1)); rock(d2, 2.25 + 0.5 * smooth(0, 6, d2));
+      const [lx, l0, l1] = LIFT, u = Math.abs(x - lx); rock(Math.min(4.6 - u + w * 0.3, 15.7 - y, y - 9), GREEN, 0.8);
+      if (d1 > -0.1 && d1 < 1.1 && d2 < 0 && u > 1.8 && g > 1) put(PARAPET);
+      // the lift: a cleft in the front of it, with a low brow to keep the spray off the green
+      if (u > 1.8 && u < 2.9 && y > l0 - 1.8 && y < 15.5) put(PARAPET);
+      if (u < 2.9 && y <= l0 - 1.8 && y > l0 - 5) put(Math.max(g, lerp(GREEN, BROW, sat((y - l0 + 5) / 2.2))), 0.8);
+      if (u < 1.8 && y > l0 - 1.8 && y < 15.8) put(!berth(x - lx, y, l0, l1) ? -0.5 : y > l1 ? STREET : BROW);
+      // the tide well: walled all round, one way in for feet, over a sill; one for the sea, by a gutter too narrow for a wave
+      const [kx, k0, k1] = WELL, a = Math.abs(x - kx), e = Math.max(a - 5.2, y - 9.2, 2.4 - y);
+      if (e < 1.2 && y > 1) put(Math.max(g, RIM)); if (e < 0) put(POOL);
+      if (a < 2.05 && y > k1 && y < 12.6) put(berth(x - kx, y, k0, k1) || y > k1 + 2.9 ? lerp(SILL, GREEN, sat((y - 10) / 2.4)) : POOL);
+      if (a < 2.05 && y < k0 && y > 0.6) put(berth(x - kx, y, k0, k1) || y < k0 - 2.9 ? STEP : POOL);
+      const q = y - gutter(x), cove = x > 11.4 ? 1.3 : 0.62;
+      if (x > kx + 5 && d1 > 0 && q < 0 && g < 2.25) put(2.32 + 0.1 * v, d1 < 0.7 || q > -0.8 ? 0.6 : 0.1);                                    // nothing north of the gutter to be left on
+      if (x > kx + 4.6 && x < 21.5 && g > GUTTER) { if (Math.abs(q) < cove) put(cove > 1 ? -1.1 : GUTTER); else if (q > 0 && q < cove + 1 && g < WALL && x > kx + 5) put(x > 8.2 && x < 10.6 ? 1.32 : Math.max(g, 1.5)); }   // (and a gap in its wall, for anyone washed in there)
+      // the wall, and what it keeps the sea out of
+      const r = Math.hypot(x - YX, y - YY) + w * 0.25, m = inside(ROUT - r); if (m > 0) { g = lerp(g, WALL, m); s = r > ROUT - 0.6 || r < RIN + 0.6 ? 0.9 : 0; if (r < RIN) put(YARD, 0); }
+      const c = Math.cos(GATE * DEG), n = Math.sin(GATE * DEG), i = (x - YX) * c + (y - YY) * n, j = (y - YY) * c - (x - YX) * n; if (i > RIN - 1 && i < ROUT + 0.9 && Math.abs(j) < 1.5) put(YARD, 0.9);
+      pt[1] = Math.max(pt[1], s); return g;
+    });
+    // from the last step up to the light
+    t.pad(H.at(1.5, -8), 4.6, TOP, { edge: 2.4 });
+    t.road([H.at(-1, 2), H.at(-3.4, 0.2), H.at(-7.8, -1.4), H.at(-9.4, -5), H.at(-7.4, -8.4), H.at(-3.6, -9), H.at(-0.8, -8)], 3, [STEP, 1.8, 2.1, 2.36, 2.6, 2.78, TOP], { edge: 0.7, stone: 0.5, paint: 0.6 });
+    // up onto the wall
+    t.road([H.at(-4.4, 12.9), H.at(-8.8, 12.3)], 2.8, [GREEN, WALL], { edge: 0.5, stone: 0.9, paint: 0.3, curve: false });
+    // the street, and what stood along it
+    t.pad(H.at(4, 24), 3, -0.14, { edge: 2.2 }).pad(H.at(-4.2, 25), 2.4, -0.2, { edge: 2 }).pad(H.at(11.4, 23), 2.4, -0.2, { edge: 2 });
+    for (const [x0, x1] of [[-0.2, -0.6], [7.9, 8.6]]) t.trench([H.at(x0, 17.5), H.at(x1, 31)], 2, [-0.46, -0.6], { edge: 1.4 });   // lanes down to the old shore, or the street would keep the tide
+    t.road([Yd(GATE, 9.4), H.at(-0.8, 19.6), H.at(5, 19), H.at(9.5, 16.6)], 3.8, [YARD, STREET, STREET, STREET], { edge: 1.1, stone: 0.8, paint: 0.3 });
+    t.pad(bell, 4.4, 1.6, { edge: 0.05 }).road([H.at(8, 18), H.at(11, 18.4), H.at(15.6, 19.8), H.at(20.6, 21.2), H.at(22, 21.5)], 4.4, [STREET, STREET, 0.65, 1.6, 1.6], { edge: 0.05, stone: 0.7, paint: 0.4 });
+    // Flora's: her house, the low road, and the yard where the boat is kept, which is mostly under water now itself
+    t.land(flora, 11, 1.5, { edge: 6, wobble: 1, top: 0.4 });
+    t.custom(slip, 16, (p, h, pt) => {
+      const [x, y] = S.xy(p), r = Math.hypot(x, y), w = wob(p, 5), m = inside(8.8 - r + w * 0.7); let g = h;
+      if (m > 0) { g = lerp(h, Math.max(h, lerp(1, 1.55, 1 - smooth(1.6, 4, Math.hypot(x + 4.5, y - 1) + w * 0.4))), m); if (r > 7.6) pt[1] = 0.6; }
+      if (x > 0.6 && Math.abs(y) < 1.75) { g = Math.min(g, lerp(0.4, -0.9, sat((x - 6) / 8))); pt[1] = x < 10 ? 0.8 : 0; }
+      return g;
+    });
+    t.road([to(flora, slip, 9), ...lowRoad, to(slip, flora, 9.3), to(slip, flora, 7)], 4.4, [0.5, STREET, STREET, STREET, STREET, 1, 1], { edge: 2.4, only: 'raise', paint: 0.3 });
+    trail(t, [go(flora, 200, 3), to(flora, slip, 9), ...lowRoad, to(slip, flora, 6)]);
+  },
+  moon: { at: H.at(-16, -12), range: [0.72, 1], near: 0.76, speed: 0.5 },
+  hearth: H.at(-16, 14),
+  walkers: [{ id: 'ebba', at: H.at(-14, 17), age: 'elder' }, { id: 'flora', at: go(flora, 200, 3), age: 'woman', flame: true, speed: 2.25 }],
+  boats: [{ id: 'boat', at: S.at(4), heading: S.at(20) }],
+  rafts: [{ id: 'lift', at: H.at(LIFT[0], LIFT[1]), to: H.at(LIFT[0], LIFT[2]), r: 1.7 }, { id: 'well', at: H.at(WELL[0], WELL[1]), to: H.at(WELL[0], WELL[2]), r: 1.7 }],
+  sluices: [{ id: 'gate', at: Yd(GATE - 34, 7.1), from: go(Yd(GATE, 7.45), GATE, 1.2), to: go(Yd(GATE, 7.45), GATE + 180, 1.2), closed: WALL, openH: YARD, w: 2.2 }],
+  lamps: [
+    { id: 'home', at: go(flora, 160, 4.4), lit: true }, { id: 'door', at: H.at(-13.2, 14), kind: 'stone', h: 0.24 }, { id: 'bell', at: go(bell, 240, 1.8), h: 0.6 },
+    { id: 'quay', at: H.at(14.4, 5.6), h: 0.75 }, { id: 'step', at: H.at(-4.4, -1.3), h: 0.6 }, { id: 'bend', at: H.at(-7.7, -4.6), h: 0.6 }, { id: 'top', at: H.at(0.4, -6.2), h: 0.6 },
+  ],
+  finish: { at: H.at(0.4, -6.2), r: 1 },
+  camera: { at: go(HILL, 40, 9), zoom: 0 },
+  props: [
+    // the top of the hill, and everybody who got there first
+    P('lighthouse', H.at(3.4, -9.8), 200, { solid: 1.8 }), P('bench', H.at(3.6, -5.4), 180, { solid: 0.6 }), P('cat', H.at(3.9, -5.4), 180, { up: 0.17, s: 1.4 }),
+    ...[[6.8, -7.4], [8, -5.6], [6.2, -4.2]].map(([x, y], i) => P('sheep', H.at(x, y), 40 + i * 110, { v: i % 2 })), P('crate', H.at(-2.6, -10.8), 20, { solid: 0.5 }), P('barrel', H.at(-1.6, -11.4), 0, { solid: 0.4 }), P('table', H.at(-0.2, -11.2), 60, { solid: 0.6 }),
+    P('pine_bent', H.at(-4.6, -5.4), 70, { solid: 0.7 }), P('pine_bent', H.at(8.8, -9.6), 60, { s: 1.15, solid: 0.7 }),
+    // the green
+    P('house', H.at(14, 9.6), 200, { v: 1, solid: 2.4 }), P('longhouse', H.at(-14, 1.6), 170, { solid: 3 }), P('rowboat_old', H.at(6, 8.4), 60, { solid: 1.3 }), P('net_rack', H.at(17, 7.2), 90, { solid: 0.8 }), P('lantern_string', H.at(4.6, 13.2), 172),
+    // the yard
+    P('house', H.at(-17.4, 12.2), 140, { solid: 2.6 }), P('garden_bed', H.at(-18.6, 16.8), 60, { solid: 1.1 }), P('laundry', H.at(-15, 19.4), 100),
+    P('gatepost', Yd(GATE - 14, 9.6), 0), P('gatepost', Yd(GATE + 14, 9.6), 0),
+    // the village
+    P('chapel', H.at(4, 24), 350, { solid: 2 }), P('house', H.at(-4.2, 25), 10, { v: 2, solid: 2.2 }), P('hut', H.at(11.4, 23), 340, { solid: 1.7 }), P('well', H.at(0.2, 23), 0, { solid: 0.8 }),
+    P('gravestone', H.at(6.6, 25.8), 350), P('gravestone', H.at(1.2, 25.6), 8), P('kelp', H.at(-1.6, 22.4)), P('kelp', H.at(8.8, 21.4)), P('coral', H.at(14.6, 16)), P('crab', H.at(4.4, 20.8), 200),
+    // the bell
+    P('bell', go(bell, 40, 1.2), 230, { solid: 0.7, s: 1.2 }), P('pine_bent', go(bell, 110, 2.6), 60, { s: 0.8, solid: 0.6 }),
+    // Flora's
+    P('house', go(flora, 345, 3.6), 176, { v: 1, solid: 2.6 }), P('maple', go(flora, 28, 7), 0, { s: 1.4, v: 0, solid: 0.9 }), P('beehive', go(flora, 70, 6.4), 220, { solid: 0.6 }),
+    P('boatshed', S.at(-4.5, 1), S.brg, { solid: 2 }), P('mooring_post', S.at(7.4, 2.8), 0, { solid: 0.4 }), P('mooring_post', S.at(7.4, -2.8), 0, { solid: 0.4 }), P('pavilion', go(slerp(flora, slip, 0.5), 95, 4.4), 0, { solid: 0.8 }),
+  ],
+  beats: [
+    { on: 'start', after: 0.8, say: ['I should say how near I was by then.', "I hadn't meant it. You lean toward a thing for sixty years."] },
+    { on: 'lamp:door', after: 2.6, say: ['Flora built the wall. She put the wheel on top of it.', 'She said somebody ought to be outside when it shut.'] },
+    { on: 'sluice:gate', after: 0.6, look: { at: H.at(-3, 19), zoom: 0.42, secs: 3.2 }, say: 'The sea came over the doorstep that autumn.' },
+    { on: 'lamp:bell', after: 0.4, hint: 'Shut the gate again before the tide comes back.', until: 'seconds:7' },
+    { on: 'event:douse', after: 0.5, hint: 'Her lamp only stays lit at high water if the gate is shut.', until: 'seconds:8' },
+    { on: by(H.at(WELL[0], 9.4), 2), after: 0.5, say: ["The last step is higher than I've ever lifted anybody.", "I'd have to come right down."] },
+    { on: by(H.at(WELL[0], 9.4), 2), after: 5.5, hint: 'Bring the moon closer, right over the pontoon.', until: 'lamp:step' },
+    { on: 'idle:26', hint: 'Send Flora for the boat. She has to be on the hill first.', until: 'seconds:8' },
+    { on: 'complete', after: 0.4, say: ['Everyone got up the hill.', 'They looked at the water for a while. Then they looked at me.'] },
+    { on: 'complete', after: 1.2, look: { at: H.at(-2, 6), zoom: 0.3, secs: 60 } },
+  ],
+  solution: [
+    { wait: 7 }, { call: 'door', who: 'ebba' }, { call: 'boat', who: 'flora' }, { until: 'aboard:flora', max: 25 },
+    { moon: slip }, { until: 'afloat:boat', max: 12 }, { wait: 2 }, { call: 'quay', who: 'flora' }, { wait: 5 }, { moon: OVER }, { until: 'lit:quay', max: 25 },
+    { call: 'bell', who: 'ebba' }, { moon: AWAY }, { wait: 2 }, { call: 'gate', who: 'flora' }, { until: 'lit:bell', max: 30 }, { call: 'gate', who: 'flora' }, { call: 'step', who: 'ebba' }, { until: 'near:ebba lift', max: 15 }, { wait: 2.5 },
+    { moon: OVER }, { until: 'near:ebba well', max: 25 }, { call: 'top', who: 'flora' }, { wait: 4 }, { near: 1 }, { until: 'lit:step', max: 30 }, { call: 'bend', who: 'ebba' }, { until: 'lit:bend', max: 15 }, { call: 'top', who: 'ebba' }, { until: 'complete', max: 30 },
+  ],
 };

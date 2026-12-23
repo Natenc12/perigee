@@ -3,7 +3,7 @@ import { CELLS, R, cellAt, cellDir, cellsWithin, grid, sample } from '../core/gr
 import { DEG, V3, add, angle, clamp, cross, damp, dot, lerp, ll, mad, norm, rng, sat, scale, slerp, sub, tangent, turnToward } from '../core/math.ts';
 import { Enter, findPath, flood } from './path.ts';
 import { Paint, Terrain, polyline } from './terrain.ts';
-import type { Age, Beat, GameEvent, LevelDef } from './types.ts';
+import type { Age, Beat, GameEvent, LevelDef, WalkerDef } from './types.ts';
 import { DRY, P2, Water } from './water.ts';
 
 export const STEP = 1 / 60;
@@ -20,7 +20,7 @@ export interface Walker {
   state: 'idle' | 'walk' | 'wait' | 'flee' | 'swim' | 'light' | 'aboard' | 'crank' | 'hop';
   flame: boolean; t: number /* time in state */; stride: number; wet: number; sun: number;
   goal: null | { at: V3; cell: number; target?: string; then?: { at: V3; cell: number; target?: string } };
-  path: number[]; pi: number; repath: number; vessel: string | null; hopFrom?: V3; hopTo?: V3; hopT?: number; steps: number; reach: boolean; startled: number;
+  path: number[]; pi: number; repath: number; vessel: string | null; hopFrom?: V3; hopTo?: V3; hopT?: number; steps: number; reach: boolean; startled: number; waited: number;
 }
 export interface Lamp { id: string; at: V3; cell: number; ground: number; h: number; lit: boolean; glow: number; kind: string; t: number }
 export interface Boat { id: string; at: V3; dir: V3; alt: number; afloat: boolean; roll: number; pitch: number; v: number; rider: string | null; path: number[]; pi: number; repath: number }
@@ -86,14 +86,17 @@ export class World {
     this.lamps = def.lamps.map((l) => ({ id: l.id, at: l.at, cell: cellAt(l.at), ground: this.terrain.height(l.at), h: l.h ?? 0.42, lit: !!l.lit, glow: l.lit ? 1 : 0, kind: l.kind ?? 'post', t: 0 }));
     this.boats = (def.boats ?? []).map((b) => ({ id: b.id, at: [...b.at] as V3, dir: b.heading ? tangent(sub(b.heading, b.at), b.at) : tangent([0.3, 1, 0.2], b.at), alt: this.surfaceOr(b.at), afloat: false, roll: 0.2, pitch: 0, v: 0, rider: null, path: [], pi: 0, repath: 0 }));
     this.whales = (def.whales ?? []).map((w) => ({ id: w.id, at: [...w.at] as V3, dir: w.heading ? tangent(sub(w.heading, w.at), w.at) : tangent([0, 1, 0.1], w.at), alt: this.surfaceOr(w.at), v: 0, stranded: true, freed: false, rider: null, path: [], pi: 0, repath: 0, breath: 3, t: 0 }));
-    const SPD: Record<Age, number> = { child: 1.75, youth: 2.05, woman: 1.95, elder: 1.6, old: 1.05 };
-    this.walkers = def.walkers.map((w) => ({
-      id: w.id, age: w.age, pos: [...w.at] as V3, dir: tangent(def.moon.at, w.at), alt: this.terrain.height(w.at), speed: w.speed ?? SPD[w.age], v: 0, state: 'idle' as const, flame: w.flame ?? w.id === 'ebba',
-      t: 0, stride: 0, wet: 0, sun: 0, goal: null, path: [], pi: 0, repath: 0, vessel: null, steps: 0, reach: true, startled: -9,
-    }));
+    this.walkers = def.walkers.map((w) => this.person(w));
     this.beats = def.beats.slice();
     this.fire('start');
   }
+  private person(w: WalkerDef): Walker {
+    const SPD: Record<Age, number> = { child: 1.75, youth: 2.05, woman: 1.95, elder: 1.6, old: 1.05 };
+    return { id: w.id, age: w.age, pos: [...w.at] as V3, dir: tangent(this.def.moon.at, w.at), alt: this.terrain.height(w.at), speed: w.speed ?? SPD[w.age], v: 0, state: 'idle', flame: w.flame ?? w.id === 'ebba',
+      t: 0, stride: 0, wet: 0, sun: 0, goal: null, path: [], pi: 0, repath: 0, vessel: null, steps: 0, reach: true, startled: -9, waited: -9 };
+  }
+  /** Finale only: somebody arrives. */
+  join(w: WalkerDef) { if (!this.walkers.some((x) => x.id === w.id)) this.walkers.push(this.person(w)); }
   dispose() { this.water.dispose(); }
 
   // ---------------------------------------------------------------- queries
@@ -105,6 +108,8 @@ export class World {
   lower(to: number, dt: number) { const v = Math.min(Math.max(0, to - this.lowered), dt * 0.06); if (v <= 0) return; this.lowered += v; const d = this.water.d; for (let c = 0; c < CELLS; c++) if (d[c] > 0) d[c] = Math.max(0, d[c] - v); }
   /** Finale only: a lamp nobody in the story lit. */
   kindle(at: V3) { const id = 'f' + this.lamps.length; this.lamps.push({ id, at, cell: cellAt(at), ground: this.terrain.height(at), h: 9, lit: true, glow: 0, kind: 'post', t: this.t }); this.events.push({ type: 'light', id, at }); }
+  /** Highest ground a boat can be fetched back from by a calm high tide. */
+  private get keel() { const n = this.moon.range[1]; return this.sea + this.amp * (n < 0.5 ? lerp(0.45, 1, n * 2) : lerp(1, 1.75, n * 2 - 1)) + (this.sun?.amp ?? 0) - DRAFT - 0.02; }
   /** Distance of the moon from the planet's centre in world units (drawn scale). */
   get moonR() { return (1 + this.recede * 4.2) * (this.moon.near < 0.5 ? lerp(R * 2.15, R * 1.75, this.moon.near * 2) : lerp(R * 1.75, R * 1.46, this.moon.near * 2 - 1)); }
   /** Walkable height of a cell right now. */
@@ -226,30 +231,33 @@ export class World {
     }
   }
   private stepBoat(b: Boat) {
-    const c = cellAt(b.at), w = this.water, dep = sample(w.d, b.at), was = b.afloat; b.afloat = dep > (was ? DRAFT * 0.8 : DRAFT) && w.open[c] === 1;
+    const c = cellAt(b.at), w = this.water, dep = Math.max(w.d[c], sample(w.d, b.at)), was = b.afloat; b.afloat = dep > (was ? DRAFT * 0.8 : DRAFT) && w.open[c] === 1;
     if (was !== b.afloat && this.t > 1) { this.events.push({ type: b.afloat ? 'float' : 'ground', id: b.id, at: b.at }); this.fire('event:' + (b.afloat ? 'float' : 'ground')); }
+    // Never carry her higher than a calm high tide could fetch the boat back from: waves run further up a beach than the sea ever stands.
+    const top = this.keel, high = w.bed[c] > top, can = (q: number) => w.open[q] === 1 && (high || w.bed[q] <= top);
     const g = this.terrain.height(b.at), t = b.afloat ? w.surfaceAt(b.at) - 0.02 : Math.max(g, w.open[c] === 0 ? this.deck[c] : -99) + 0.02;
     b.alt = damp(b.alt, t, 7, STEP);
     b.roll = damp(b.roll, b.afloat ? Math.sin(this.t * 1.7 + b.at[0] * 9) * 0.05 : 0.22, 4, STEP); b.pitch = damp(b.pitch, b.afloat ? Math.sin(this.t * 1.3) * 0.04 - b.v * 0.03 : 0, 4, STEP);
     const r = b.rider && this.walkers.find((x) => x.id === b.rider); let push = 0;
     if (r && r.goal && b.afloat) {
       if ((b.repath -= STEP) <= 0) {
-        b.repath = 0.45; const e: Enter = (_f, q) => { const d = w.d[q]; return d > DRAFT && w.open[q] ? (d < DRAFT * 1.8 ? 1.7 : 1) : 9; };
+        b.repath = 0.45; const e: Enter = (_f, q) => { const d = w.d[q]; return d > DRAFT && can(q) ? (d < DRAFT * 1.8 ? 1.7 : 1) : 9; };
         b.path = findPath(c, r.goal.cell, e).cells; b.pi = 0;
       }
-      push = this.sail(b, 2.7, (q) => w.d[q] > DRAFT && w.open[q] === 1);
+      push = this.sail(b, 2.7, (q) => w.d[q] > DRAFT && can(q));
       if (push < 0.05) this.tryAlight(b, r);
     } else if (r && r.goal) this.tryAlight(b, r);
     b.v = damp(b.v, push * 2.7, 2.6, STEP);
-    this.glide(b, STEP, (p) => sample(w.d, p) > DRAFT * 0.85 && w.open[cellAt(p)] === 1);
-    if (r && b.afloat) { const v = cellAt(b.at) * 3, cur: V3 = [w.vel[v], w.vel[v + 1], w.vel[v + 2]], q = norm(mad(b.at, cur, (0.22 * STEP) / R)); if (sample(w.d, q) > DRAFT) b.at = q; }
+    this.glide(b, STEP, (p) => { const q = cellAt(p); return can(q) && (w.d[q] > DRAFT || sample(w.d, p) > DRAFT * 0.85); });
+    if (r && b.afloat) { const v = cellAt(b.at) * 3, cur: V3 = [w.vel[v], w.vel[v + 1], w.vel[v + 2]], q = norm(mad(b.at, cur, (0.22 * STEP) / R)); if (sample(w.d, q) > DRAFT && can(cellAt(q))) b.at = q; }
     if (r) { r.pos = b.at; r.alt = b.alt; r.dir = b.dir; }
   }
   /** Steer a vessel along its path; returns throttle 0..1. */
   private sail(b: { at: V3; dir: V3; path: number[]; pi: number }, turn: number, ok: (c: number) => boolean) {
     const p = b.path; while (b.pi < p.length - 1 && angle(b.at, cellDir(p[b.pi])) * R < 0.45) b.pi++;
-    let k = b.pi; while (k < p.length - 1 && k < b.pi + 7 && ok(p[k + 1])) k++;
     if (!p.length || !ok(p[b.pi])) return 0;
+    // Aim at the farthest nearby path cell in clear water, or she pins herself against the first headland.
+    let k = b.pi; for (let j = Math.min(p.length - 1, b.pi + 7); j > b.pi && k === b.pi; j--) { const to = cellDir(p[j]), n = Math.ceil((angle(b.at, to) * R) / 0.12); let i = 1; while (i <= n && ok(cellAt(slerp(b.at, to, i / n)))) i++; if (i > n) k = j; }
     const to = cellDir(p[k]), d = angle(b.at, to) * R; if (d < 0.3 && k >= p.length - 1) return 0; if (d < 0.35) return 0;
     const want = tangent(sub(to, b.at), b.at), dd = clamp(dot(b.dir, want), -1, 1), ang = Math.acos(dd), s = dot(cross(b.dir, want), b.at) >= 0 ? 1 : -1;
     b.dir = tangent(rot(b.dir, b.at, s * Math.min(ang, turn * STEP)), b.at);
@@ -304,14 +312,17 @@ export class World {
   }
   /** Can she take this step this instant? */
   private free(w: Walker, a: number, b: number) {
-    if (this.block[b] || this.wetAt(b) > WADE * 0.85) return false; const rise = this.floorAt(b) - this.floorAt(a), r = 0.2;
+    if (this.block[b] || this.wetAt(b) > WADE * 0.85) return false; const rise = this.floorAt(b) - this.floorAt(a), r = Math.max(0.2, angle(cellDir(a), cellDir(b)) * R); // never stricter than the planner, whose diagonal steps are longer
     if (rise > SLOPE * r + 0.05 || -rise > SLOPE * r * 1.25 + 0.05) return false;
     return !(this.sun?.scorch && this.sunlit(cellDir(b)));
   }
 
   private stepWalker(w: Walker) {
     w.t += STEP; if (w.vessel) { w.state = 'aboard'; w.v = 0; w.wet = 0; return; }
-    const c = cellAt(w.pos), wet = this.wetAt(c); w.wet = wet;
+    let c = cellAt(w.pos), wet = this.wetAt(c);
+    // Cutting the corner of a deep cell between two shallow ones is not falling in: count the path cell under her other foot.
+    if (wet > WADE && w.state !== 'swim') for (let k = Math.max(0, w.pi - 1); k <= w.pi && k < w.path.length; k++) { const q = w.path[k], d = this.wetAt(q); if (d <= WADE && Math.abs(this.floorAt(q) - w.alt) < 0.3 && angle(w.pos, cellDir(q)) * R < 0.17) { c = q; wet = d; break; } }
+    w.wet = wet;
     if (w.state === 'hop') {
       w.hopT = Math.min(1, w.hopT! + STEP / 0.55); w.pos = norm(slerp(w.hopFrom!, w.hopTo!, w.hopT)); w.dir = tangent(sub(w.hopTo!, w.hopFrom!), w.pos);
       w.alt = lerp(w.alt, this.footing(w.pos), 0.14) + Math.sin(w.hopT * Math.PI) * 0.03; if (w.hopT >= 1) this.set(w, 'idle'); return;
@@ -358,13 +369,13 @@ export class World {
       w.path = p.cells; w.pi = 0; w.reach = p.reached;
     }
     // Look a couple of cells ahead; stop dry-shod at the edge.
-    const P = w.path, need = w.state === 'wait' ? (w.t < 0.5 ? 99 : 5) : 2; let ahead = need < 99, prev = c;
+    const P = w.path, need = w.state === 'wait' ? (w.t < 0.5 ? 99 : 5) : 2; let ahead = need < 99, prev = w.pi > 0 ? P[w.pi - 1] : c;
     for (let k = w.pi, m = 0; ahead && k < P.length && m < need; k++) { if (P[k] === c) continue; if (!this.free(w, prev, P[k])) { ahead = false; break; } prev = P[k]; m++; }
     if (P.length <= 1 || !ahead) {
       w.v = damp(w.v, 0, 14, STEP);
       if (P.length > 1) w.dir = turnTan(w.dir, tangent(sub(cellDir(P[Math.min(P.length - 1, w.pi + 2)]), w.pos), w.pos), w.pos, 5 * STEP);
       if (P.length === 1 && w.reach && !g.target && near < 0.5) return this.done(w);
-      if (w.state !== 'wait') { this.set(w, 'wait'); if (this.t - w.startled > 3) this.events.push({ type: 'wait', who: w.id, at: w.pos }); this.fire('event:wait'); }
+      if (w.state !== 'wait') { this.set(w, 'wait'); if (this.t - w.startled > 3 && this.t - w.waited > 4) { w.waited = this.t; this.events.push({ type: 'wait', who: w.id, at: w.pos }); } this.fire('event:wait'); }
       return;
     }
     if (w.state !== 'walk') this.set(w, 'walk');

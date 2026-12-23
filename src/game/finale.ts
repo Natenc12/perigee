@@ -15,7 +15,7 @@ export class Finale {
   start() { if (this.running) return; this.running = true; this.speak().catch((e) => { if (!(e instanceof Left)) throw e; }); }
   private async speak() {
     const g = this.g, w = g.world, e = w.walkers[0]; g.input.release(); this.phase = 'speech'; this.locked = true; this.home = e.pos; w.steer(w.moon.dir); g.audio.scene('ending', w.def);
-    g.dir.override = { focus: e.pos, zoom: 0.97, tilt: 68 * DEG, rate: 0.7 }; await this.sleep(3.4);
+    g.dir.override = { focus: e.pos, zoom: 0.93, tilt: 73 * DEG, rate: 0.7, drop: 0.3 }; await this.sleep(5.5);
     await this.say(['She looked straight up and said something.', 'I can’t hear. But I’ve had seventy years to learn the shape of her mouth.']); await this.sleep(1);
     await this.say(['I know it was you.', 'I’ve known since I was seventeen.', 'You’ve been very kind. You’ve been much too close.', 'Go on, now. Go on, go on.'], { speaker: 'ebba' }); await this.sleep(1.6);
     // Hand over the one thing the whole game kept from the player: distance without end.
@@ -26,6 +26,7 @@ export class Finale {
   zoomed(f: number) { if (this.phase === 'letgo' && f < 1) this.g.near(this.g.world.moon.nearTarget + Math.log(f) * 0.7); }
   update(dt: number) {
     const g = this.g, w = g.world; for (const s of this.sleepers.slice()) if ((s.t -= dt) <= 0) { this.sleepers.splice(this.sleepers.indexOf(s), 1); s.f(); }
+    if (this.phase === 'speech') { this.t += dt; this.drift(dt, 0.44, 0.46, 0.5); }
     if (this.phase === 'letgo') {
       const near = w.moon.near; this.progress = Math.max(this.progress, sat((1 - near) * 0.5)); w.lower(this.progress * 0.9, dt); if ((this.nag += dt) > 14) { this.nag = 0; g.ui.hint('Let go: send the moon as far away as she will go'); }
       if (near < 0.8 && !this.spoke) { this.spoke = true; g.ui.hint(null); void g.say(['I can go further. I’ve known how for just as long.'], { slow: true }); }
@@ -34,13 +35,14 @@ export class Finale {
       this.t += dt; w.recede = smooth(0, 44, this.t); this.progress = 0.5 + 0.5 * smooth(0, 38, this.t); w.lower(lerp(0.45, 1, smooth(0, 24, this.t)), dt); g.cam.far = 240;
       // One slow turn of the whole world, home again at the end; the moon keeps to the edge of the frame as she goes.
       this.turn = smooth(0, 52, this.t); const O = g.dir.override; if (O) { O.focus = rotate(this.home, norm([0.16, 1, 0.1]), this.turn * Math.PI * 2); O.zoom = lerp(0.02, 0.9, this.close); O.tilt = lerp(30, 70, this.close) * DEG; }
-      this.drift(dt);
+      { const n = g.cam.aspect < 1.05; this.drift(dt, n ? 0.2 : 0.66, n ? 0.76 : 0.62, 2); }
     }
     if (this.phase === 'letgo' || this.phase === 'gone') { const n = Math.floor(this.order.length * smooth(0.1, 0.86, this.progress)); while (this.lit < n) w.kindle(w.def.lamps2![this.order[this.lit++]]); }
   }
-  private drift(dt: number) {
-    const g = this.g, w = g.world, c = g.cam, narrow = c.aspect < 1.05, d = c.ray(narrow ? 0.2 : 0.66, narrow ? 0.76 : 0.62), e = c.eye, r = w.moonR, b = dot(e, d), q = b * b - dot(e, e) + r * r; if (q <= 0) return;
-    const s = -b + Math.sqrt(q), to = norm([e[0] + d[0] * s, e[1] + d[1] * s, e[2] + d[2] * s]), a = angle(w.moon.dir, to); if (a > 1e-3) w.steer(slerp(w.moon.dir, to, Math.min(1, (0.34 * dt * smooth(0, 5, this.t) * 6) / a)));
+  /** Ease the moon round to where it would stand at a given spot in the frame, beyond the planet. */
+  private drift(dt: number, x: number, y: number, speed: number) {
+    const g = this.g, w = g.world, c = g.cam, d = c.ray(x, y), e = c.eye, r = w.moonR, b = dot(e, d), q = b * b - dot(e, e) + r * r; if (q <= 0) return;
+    const s = -b + Math.sqrt(q), to = norm([e[0] + d[0] * s, e[1] + d[1] * s, e[2] + d[2] * s]), a = angle(w.moon.dir, to); if (a > 1e-3) w.steer(slerp(w.moon.dir, to, Math.min(1, (speed * dt * smooth(0, 5, this.t)) / a)));
   }
   private async last() {
     const g = this.g, w = g.world; g.dir.override = { focus: this.home, zoom: 0.02, tilt: 30 * DEG, rate: 0.6 }; if (w.def.flora) w.join({ id: 'flora', at: w.def.flora.from, age: 'woman', speed: 0.85, flame: true });

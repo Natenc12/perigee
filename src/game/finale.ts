@@ -15,7 +15,7 @@ export class Finale {
   start() { if (this.running) return; this.running = true; this.speak().catch((e) => { if (!(e instanceof Left)) throw e; }); }
   private async speak() {
     const g = this.g, w = g.world, e = w.walkers[0]; g.input.release(); this.phase = 'speech'; this.locked = true; this.home = e.pos; w.steer(w.moon.dir); g.audio.scene('ending', w.def);
-    g.dir.override = { focus: e.pos, zoom: 0.93, tilt: 73 * DEG, rate: 0.7, drop: 0.3 }; await this.sleep(5.5);
+    g.dir.override = { focus: e.pos, zoom: 0.9, tilt: 73 * DEG, rate: 0.7, drop: 0.46 }; await this.sleep(5.5);
     await this.say(['She looked straight up and said something.', 'I can’t hear. But I’ve had seventy years to learn the shape of her mouth.']); await this.sleep(1);
     await this.say(['I know it was you.', 'I’ve known since I was seventeen.', 'You’ve been very kind. You’ve been much too close.', 'Go on, now. Go on, go on.'], { speaker: 'ebba' }); await this.sleep(1.6);
     // Hand over the one thing the whole game kept from the player: distance without end.
@@ -34,7 +34,7 @@ export class Finale {
     } else if (this.phase === 'gone') {
       this.t += dt; w.recede = smooth(0, 44, this.t); this.progress = 0.5 + 0.5 * smooth(0, 38, this.t); w.lower(lerp(0.45, 1, smooth(0, 24, this.t)), dt); g.cam.far = 240;
       // One slow turn of the whole world, home again at the end; the moon keeps to the edge of the frame as she goes.
-      this.turn = smooth(0, 52, this.t); const O = g.dir.override; if (O) { O.focus = rotate(this.home, norm([0.16, 1, 0.1]), this.turn * Math.PI * 2); O.zoom = lerp(0.02, 0.9, this.close); O.tilt = lerp(30, 70, this.close) * DEG; }
+      this.turn = smooth(0, 52, this.t); const O = g.dir.override; if (O) { O.focus = rotate(this.home, norm([0.16, 1, 0.1]), this.turn * Math.PI * 2); O.zoom = lerp(0.02, 0.9, this.close); O.tilt = lerp(30, 73, this.close) * DEG; O.drop = 0.46 * this.close; }
       { const n = g.cam.aspect < 1.05; this.drift(dt, n ? 0.2 : 0.66, n ? 0.76 : 0.62, 2); }
     }
     if (this.phase === 'letgo' || this.phase === 'gone') { const n = Math.floor(this.order.length * smooth(0.1, 0.86, this.progress)); while (this.lit < n) w.kindle(w.def.lamps2![this.order[this.lit++]]); }

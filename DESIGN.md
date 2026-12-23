@@ -76,3 +76,8 @@ Beat texts below are canonical — use them verbatim (split arrays on " / "). Yo
 12. **High Water** — *Ebba is seventy.* `storm`. id `high-water`. The moon has drifted close and cannot be sent far (range [0.72, 1]): everything is violent, everything earlier comes back.
    start: "I should say how near I was by then. / I hadn't meant it. You lean toward a thing for sixty years." · mid: "The sea came over the doorstep that autumn." · complete: "Everyone got up the hill. / They looked at the water for a while. Then they looked at me."
 13. **Perigee** — *Ebba is eighty-one.* `dawn`. id `perigee`. Written by the director. Ebba climbs to the lighthouse and says the only words anyone says: "I know it was you. / I've known since I was seventeen. / You've been very kind. You've been much too close. / Go on, now. Go on, go on." The player lets go. The sea goes down. Everything it covered comes back up, lit.
+
+## Working rules for the test-and-fix round
+- Build to your own file (`node tools/build.mjs --out .tmp/<you>.html`) and point the tools at it (`GAME=.tmp/<you>.html node tools/play.mjs start PORT …`). `dist/index.html` belongs to the director; never write it.
+- `LampDef.last` = nobody lights it until the others are lit. `event:saving` fires if she is sent to it early.
+- Unlit lamps glint (render/fx.ts `glints`). Water about to freeze shows frost (planet.ts, `world.cold`).

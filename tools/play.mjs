@@ -7,6 +7,7 @@
 //   node tools/play.mjs 7101 rest 4               the same at true speed, so captions keep pace
 //   node tools/play.mjs 7101 text                 what the screen says (captions, hints, buttons) · click "Button text" · eval "js; the game is window.perigee"
 //   node tools/play.mjs 7101 stop
+// Plays dist/index.html, or GAME=.tmp/mine.html if set when starting.
 // Several commands can be chained: node tools/play.mjs 7101 drag 480,300 200,310 , wait 4 , shot a
 import { createServer } from 'node:http'; const [,, port, ...rest] = process.argv;
 if (port === 'start') {

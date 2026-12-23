@@ -1,4 +1,4 @@
-// Drives the real built game (dist/index.html) in headless Chromium.
+// Drives the real built game in headless Chromium: dist/index.html, or the file named by the GAME environment variable (GAME=.tmp/mine.html node tools/…).
 //   import { open } from './drive.mjs'; const g = await open({ size: '960x600', save: {...} });
 //   g.ff(secs)  run the game that long without drawing (fast) · g.shot('name') → shots/name.png · g.js(fn, arg) · g.key('KeyA', secs) · g.drag([x0,y0],[x1,y1]) · g.close()
 //   Always `await g.close()`. From the shell: node tools/drive.mjs --chapter 1 --t 5 --shots play [--size 390x844 --touch] [--finished]
@@ -11,7 +11,7 @@ export async function open(o = {}) {
   if (o.save) await page.addInitScript((s) => localStorage.setItem('perigee.v1', JSON.stringify(s)), o.save);
   // Drawing is slow without a GPU: the page's own loop is parked, and tests turn the crank.
   await page.addInitScript(() => { const raf = window.requestAnimationFrame.bind(window); window.__park = true; window.requestAnimationFrame = (f) => raf((t) => { if (f.name === 'frame' || (window.perigee && f === window.perigee.frame)) { if (!window.__park) f(t); } else f(t); }); });
-  await page.goto(pathToFileURL(resolve(o.file ?? 'dist/index.html')).href); mkdirSync('shots', { recursive: true });
+  await page.goto(pathToFileURL(resolve(o.file ?? process.env.GAME ?? 'dist/index.html')).href); mkdirSync('shots', { recursive: true });
   const js = (f, a) => page.evaluate(f, a), g = {
     page, js, errors, async ready() { await page.waitForFunction(() => window.perigee && window.perigee.mode !== 'loading' && !window.perigee.busyLoading, null, { timeout: 45000 }); },
     /** Advance `secs` of game time without drawing; lets timers and promises run in between. */

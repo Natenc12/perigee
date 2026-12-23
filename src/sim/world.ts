@@ -289,7 +289,7 @@ export class World {
     return (a, b, dist) => {
       if (this.block[b]) return 0;
       const fa = this.floorAt(a), fb = this.floorAt(b), dyn = this.dyn[a] | this.dyn[b], rise = fb - fa;
-      if ((rise > 0 ? rise : -rise * 0.8) > slope * dist + 0.03) { if (dyn && !strict) { if (Math.abs(this.water.bed[b] - this.water.bed[a]) > slope * dist + 0.03) return 9; } else return 0; }
+      if ((rise > 0 ? rise : -rise * 0.8) > slope * dist + 0.03) { if (!strict && (dyn || this.def.ice || this.wetAt(b) > WADE)) return 12; return 0; }
       const wet = this.wetAt(b); let k = 1 + (rise > 0 ? rise / dist : 0) * 0.8;
       if (wet > WADE) { if (strict) return 0; k += 5 + wet * 26; } else if (wet > 0.03) k += 0.6;
       if (scorch && this.sunlit([D[b * 3], D[b * 3 + 1], D[b * 3 + 2]])) { if (strict) return 0; k += 5; }
@@ -327,7 +327,7 @@ export class World {
       if (p) { w.path = p; w.pi = 0; this.set(w, 'flee'); if (this.t - w.startled > 4) { this.events.push({ type: burn ? 'scorch' : 'flee', who: w.id, at: w.pos }); this.fire(burn ? 'event:scorch' : 'event:flee'); } w.startled = this.t; }
     }
     if (w.state === 'flee') {
-      if (w.pi >= w.path.length - 1 || w.t > 6) { this.set(w, w.goal ? 'wait' : 'idle'); w.repath = 0.5; w.path = []; }
+      if (w.pi >= w.path.length - 1 || w.t > 6) { this.set(w, w.goal ? 'wait' : 'idle'); w.repath = 0.35; w.path = []; w.reach = false; }
       else { this.follow(w, w.speed * 1.05, () => true, 2); return; }
     }
     const g = w.goal; if (!g) { w.v = 0; if (w.state !== 'idle') this.set(w, 'idle'); this.fire('idle'); return; }
@@ -357,7 +357,7 @@ export class World {
     if (P.length <= 1 || !ahead) {
       w.v = damp(w.v, 0, 14, STEP);
       if (P.length > 1) w.dir = turnTan(w.dir, tangent(sub(cellDir(P[Math.min(P.length - 1, w.pi + 2)]), w.pos), w.pos), w.pos, 5 * STEP);
-      if (P.length <= 1) return this.done(w);
+      if (P.length === 1 && w.reach && !g.target && near < 0.5) return this.done(w);
       if (w.state !== 'wait') { this.set(w, 'wait'); if (this.t - w.startled > 3) this.events.push({ type: 'wait', who: w.id, at: w.pos }); this.fire('event:wait'); }
       return;
     }

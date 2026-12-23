@@ -77,21 +77,21 @@ void main(){
   if(uPull>0.){ float hi=max(line(th*7.64,.8),0.)*smoothstep(1.0,.2,min(th,3.1416-th)); float lo=smoothstep(.016,.007,abs(th-1.5708)); float dash=step(.38,fract(az*18.)); c=mix(c,cFoam,uPull*(hi*.30+lo*dash*.75)); }
   // foam: white paper left uncut, torn into lace
   float lace=vn(d*34.+dr*2.+vec3(0,T*.25,0))*.6+vn(d*71.-vec3(T*.3,0,0))*.4;
-  float ed=1.-smoothstep(.010,.026+.03*r0,dep); float fm=smoothstep(.0,.10,s.z*.62+sp*.16*shore-.10-lace*.55)*smoothstep(.62,.40,lace); float lap=line(sqrt(max(dep,0.))*3.-T*.16,.8)*smoothstep(.20,.05,dep)*smoothstep(.48,.62,r0+.12);
+  float dsh=max(dep,0.)/max(length(vec2(dFdx(dep),dFdy(dep)))/max(length(dFdx(vP))+length(dFdy(vP)),1e-5)*2.,.02); float ed=1.-smoothstep(.02,.035+.06*r0,dsh); float fm=smoothstep(.0,.10,s.z*.62+sp*.16*shore-.10-lace*.55)*smoothstep(.62,.40,lace); float lap=line(sqrt(max(dep,0.))*3.-T*.16,.8)*smoothstep(.20,.05,dep)*smoothstep(.48,.62,r0+.12);
   float f=max(max(ed,fm*.85),lap*.75);
-  float sh=mix(1.,shadowAt(vP,up),.75)*eclipseAt(vP);
+  float sh=mix(1.,shadowAt(vP,up),.75*smoothstep(.05,.5,macro))*eclipseAt(vP);
   vec3 lit=c*(uLightCol.rgb*uLightCol.w*(.35+.55*day)*mix(.55,1.,sh)+uFill.rgb*uFill.w*.75);
   lit=mix(lit,cFoam*(uLightCol.rgb*.75*day*mix(.6,1.,sh)+uFill.rgb*uFill.w*.8+.06),f*(1.-ice));
   if(ice>.0){ float cr=line(vn(d*7.+2.)*3.+vn(d*19.)*.8,.5); vec3 ic=mix(cIce*.86,cIce,smoothstep(.3,.7,vn(d*11.)));ic=mix(ic,cSea,cr*.55); lit=mix(lit,shadeSurface(ic,vP,normalize(mix(n,up,.8)),.4,r0),ice); }
   // the light's road on the water: cut into glints
   vec3 H=normalize(L+V); float hu=max(0.,dot(up,H)); float road=pow(hu,70.)+.30*pow(hu,14.);
-  vec3 sr=normalize(vec3(uVP[0][0],uVP[1][0],uVP[2][0])), su=normalize(vec3(uVP[0][1],uVP[1][1],uVP[2][1])); vec2 sq=vec2(dot(vP,sr),dot(vP,su)/max(.25,dot(up,V)));
+  vec3 sr=normalize(vec3(uVP[0][0],uVP[1][0],uVP[2][0])), su=normalize(vec3(uVP[0][1],uVP[1][1],uVP[2][1])); vec2 sq=vec2(dot(vP,sr),dot(vP,su)*(1.+1.4*(1.-dot(up,V))));
   float bars=vn(vec3(sq.x*1.25+T*.12,sq.y*7.5,T*.45))*.62+vn(vec3(sq.x*3.1-T*.2,sq.y*15.,T*.7+3.))*.38; float gg=road*.60+.06-bars; float gw=fwidth(gg)+.004;
   float cutg=smoothstep(-gw,gw,gg)*smoothstep(.02,.16,road); lit+=uLightCol.rgb*cutg*.80*smoothstep(-.12,.12,macro)*sh*(1.-ice*.6)*(1.-f*.6);
   // lamplight: warm pools and long wavering streaks toward the eye
   for(int i=0;i<uCount.x;i++){ vec3 lp=uLampP[i].xyz-vP; float ll=length(lp), rr=uLampP[i].w*2.1; if(ll>rr) continue; vec3 l=lp/ll; vec3 rf=reflect(-V,normalize(mix(up,n,.55))); float a=1.-ll/rr;
     vec3 side=normalize(cross(up,V)); float across=dot(l-rf,side), along=dot(l-rf,normalize(cross(side,up))); float k=exp(-across*across*55.)*exp(-along*along*2.4); 
-    lit+=uLampCol.rgb*uLampI[i].rgb*uLampI[i].w*(smoothstep(.30,.5,k*(.6+.8*n0))*a*.9+a*a*.10); }
+    lit=mix(lit,uLampCol.rgb*uLampI[i].rgb*1.25,min(1.,uLampI[i].w)*smoothstep(.30,.5,k*(.6+.8*n0))*a*.95); lit+=uLampCol.rgb*uLampI[i].rgb*uLampI[i].w*a*a*.10; }
   float fr=pow(1.-max(0.,dot(up,V)),3.5); lit+=uHalo.rgb*fr*.32*(.25+.75*day);
   float al=mix(.42,.97,smoothstep(.0,.42,dep)); al=max(al,max(f,fr)); al=mix(al,1.,ice);
   al*=smoothstep(-.01,.012,dep); o=vec4(lit,al);

@@ -18,11 +18,15 @@ export interface WhaleDef { id: string; at: V3; heading?: V3 }
 export interface PropDef { kind: string; at: V3; /** degrees clockwise from north, or a point to face */ rot?: number | V3; s?: number; /** blocked radius in degrees */ solid?: number; /** variant seed */ v?: number; /** extra lift above ground */ up?: number }
 
 export interface Beat {
-  /** 'start' | 'time:12' | 'lamp:id' | 'lamps:3' | 'near:id' (walker reaches entity) | 'at:lat,lon,deg' | 'event:type' | 'idle:20' | 'complete' */
+  /** 'start' | 'time:12' | 'lamp:id' | 'lamps:3' | 'near:id' (walker reaches entity) | 'at:lat,lon,deg' | 'event:type' | 'idle:20' | 'complete' | 'call:id' (somebody is sent to it) | 'sluice:id'. Several joined with | mean: whichever comes first. */
   on: string;
+  /** Dropped, unspoken, if any of these (joined with |) has already happened when its moment comes. */
+  unless?: string;
+  /** May come round again, at most once in this many seconds. Without it a beat is spoken once. */
+  every?: number;
   /** The moon's narration. An array is spoken line by line. */
   say?: string | string[];
-  /** A short control prompt (UI voice, not the moon's). `until` clears it: 'moved' | 'called' | 'lamp' | 'boarded' | 'near' | 'seconds:6' */
+  /** A short control prompt (UI voice, not the moon's). `until` clears it: 'moved' | 'called' | 'lamp' | 'boarded' | 'near' | 'seconds:6'; several joined with | */
   hint?: string; until?: string;
   /** Look at something for a moment. */
   look?: { at: string | V3; zoom?: number; secs?: number };
@@ -57,7 +61,11 @@ export interface LevelDef {
   lamps2?: V3[]; flora?: { from: V3; to: V3 };
   beats: Beat[];
   /** Opening shot. zoom 0 = whole globe … 1 = close; yaw degrees around the focus */
-  camera?: { at?: V3; zoom?: number; tilt?: number; yaw?: number };
+  camera?: { at?: V3; zoom?: number; tilt?: number; yaw?: number; /** how far the picture leans from her toward where she is sent: 1 as usual, 0 not at all */ lead?: number };
+  /** Where they go of their own accord once the chapter is complete, before the last lines: e.g. to a bench, to sit and face the water. */
+  after?: { who?: string; to: V3; sit?: boolean; face?: V3 }[];
+  /** The closing picture held under the last lines and beside the end plate. Default: low and close on her. */
+  closing?: { at?: V3 | string; zoom?: number; tilt?: number; yaw?: number };
   /** A scripted solution. The test suite plays it; the hint system reads it. */
   solution: BotStep[];
 }
@@ -71,5 +79,8 @@ export type GameEvent =
   | { type: 'float' | 'ground' | 'strand' | 'freed' | 'breach' | 'bloom' | 'wilt' | 'sluice'; id: string; at: V3; open?: boolean }
   | { type: 'freeze' | 'thaw'; at: V3; n: number }
   | { type: 'scorch'; who: string; at: V3 }
+  /** She will not do it: that lamp is kept for the end. */ | { type: 'refuse'; who: string; at: V3; target?: string }
+  /** Asked to go by sea, but the boat she would use lies dry. */ | { type: 'aground'; who: string; id: string; at: V3 }
+  | { type: 'sit'; who: string; at: V3 }
   | { type: 'say'; lines: string[] } | { type: 'hint'; text: string; until?: string } | { type: 'look'; at: V3; zoom?: number; secs?: number }
   | { type: 'complete' };

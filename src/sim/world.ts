@@ -17,7 +17,7 @@ const NODECK = -99;
 
 export interface Walker {
   id: string; age: Age; pos: V3; dir: V3 /* heading, tangent */; alt: number; speed: number; v: number;
-  state: 'idle' | 'walk' | 'wait' | 'flee' | 'swim' | 'light' | 'aboard' | 'crank' | 'hop';
+  state: 'idle' | 'walk' | 'wait' | 'flee' | 'swim' | 'light' | 'aboard' | 'crank' | 'hop' | 'sit';
   flame: boolean; t: number /* time in state */; stride: number; wet: number; sun: number;
   goal: null | { at: V3; cell: number; target?: string; then?: { at: V3; cell: number; target?: string } };
   path: number[]; pi: number; repath: number; vessel: string | null; hopFrom?: V3; hopTo?: V3; hopT?: number; steps: number; reach: boolean; startled: number; waited: number;
@@ -167,7 +167,8 @@ export class World {
   }
   /** Could she walk to p right now without waiting for anything? */
   canWalk(w: Walker, p: V3) { return findPath(cellAt(w.pos), cellAt(p), this.enter(w, true), CELLS, REACH * 0.85).reached; }
-  private saved(l: Lamp) { return !!this.def.lamps.find((x) => x.id === l.id)?.last && this.lamps.some((o) => o !== l && !o.lit); }
+  /** Kept for the end, and it is not the end yet. */
+  saved(l: Lamp) { return !!this.def.lamps.find((x) => x.id === l.id)?.last && this.lamps.some((o) => o !== l && !o.lit); }
   private nearestFire(w: Walker) {
     let best: { id: string; at: V3 } | null = null, bd = 1e9;
     const c0 = cellAt(w.pos), strict = this.enter(w, true);

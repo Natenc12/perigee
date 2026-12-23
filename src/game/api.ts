@@ -20,6 +20,9 @@ export interface Host {
   hint(): void;                            // ask for the ghost-moon hint
   near(k: number): void;                   // moon distance control, 0 far … 1 near
   selectWalker(id: string): void;
+  /** Turn the world to a lamp (its mark in the counter was pressed), or to the moon (her marker was pressed). */
+  findLamp(id: string): void; findMoon(): void;
+  /** What the player last used: prompts are worded and drawn for it. */ readonly device: 'mouse' | 'touch' | 'keys' | 'pad';
   freePlay(index: number): void;           // after finishing: any planet, no goals
   erase(): void;
   sound(kind: UiSound): void;
@@ -27,11 +30,13 @@ export interface Host {
 export type UiSound = 'move' | 'press' | 'back' | 'open' | 'page' | 'tick';
 
 export interface HudState {
-  lamps: { id: string; lit: boolean }[]; walkers: { id: string; name: string; flame: boolean; active: boolean }[];
-  near: null | { value: number; min: number; max: number };   // null hides the distance control
-  /** The moon off-screen: direction in screen space, or null while visible */ moonAway: null | { x: number; y: number };
+  lamps: { id: string; lit: boolean; /** must be left till last, and it is not time yet */ saved?: boolean }[]; walkers: { id: string; name: string; flame: boolean; active: boolean }[];
+  near: null | { value: number; min: number; max: number; /** the help button is showing how far away to stand, 0..1 */ mark?: number | null };   // null hides the distance control
+  /** No part of the moon's disc can be seen. x, y: which way she is, in screen space (y down). hidden: she is behind the world, not past the frame; `at` is then the nearest point of the planet's rim in CSS px. */
+  moonAway: null | { x: number; y: number; hidden: boolean; at?: { x: number; y: number } };
   /** Projected pointer targets under the cursor, for a small label */ hover: null | { x: number; y: number; text: string };
   canHint: boolean; free: boolean; paused: boolean;
+  /** the ghost moon is on stage */ asking?: boolean; /** somebody below is standing at the water's edge, waiting for the moon */ waiting?: boolean;
 }
 export interface Ui {
   mount(root: HTMLElement, host: Host): void;
@@ -48,6 +53,8 @@ export interface Ui {
   complete(def: LevelDef, isLast: boolean): void;        // chapter finished panel → Host.next / toTitle
   ending(): Promise<void>;                               // credits over the dawn planet
   clear(): void;                                         // drop captions/prompts/panels
+  /** How much of the window's edges is covered by paper just now (the end plate), 0..1 each: the camera keeps the scene in what is left. */
+  cover?(): { left: number; right: number; top: number; bottom: number };
   busy(): boolean;                                       // a panel that should swallow input is open
 }
 

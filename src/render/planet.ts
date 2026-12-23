@@ -106,7 +106,7 @@ export class Planet {
   private tVao!: WebGLVertexArrayObject; private tCount = 0; private wVao!: WebGLVertexArrayObject; private wCount = 0;
   private bufs: WebGLBuffer[] = [];
   seaTex: WebGLTexture; flowTex: WebGLTexture; groundTex: WebGLTexture | null = null;
-  private sea = new Uint16Array(6 * M * M * 4); private flow = new Uint16Array(6 * M * M * 4); private wet = new Float32Array(6 * N * N);
+  private sea?: Uint16Array; private flow?: Uint16Array; private wet = new Float32Array(6 * N * N);
   private Q = 160;
   /** 0..1 strength of the tide-ring overlay */ pull = 0;
   constructor(private gl: GL) {
@@ -158,9 +158,11 @@ export class Planet {
   }
   /** Push the simulated sea to the GPU. */
   upload(w: World, dt: number) {
-    const gl = this.gl, B = grid().border, W = w.water, sea = this.sea, flow = this.flow, wet = this.wet, dry = Math.exp(-dt * 0.22), ice = !!w.def.ice;
-    for (let c = 0; c < wet.length; c++) wet[c] = W.d[c] > 0.015 ? 1 : wet[c] * dry;
-    for (let i = 0, o = 0; i < B.length; i++, o += 4) { const c = B[i]; sea[o] = half(W.surf[c]); sea[o + 1] = half(W.speed[c]); sea[o + 2] = half(W.foam[c]); sea[o + 3] = half(wet[c]); flow[o] = half(W.vel[c * 3]); flow[o + 1] = half(W.vel[c * 3 + 1]); flow[o + 2] = half(W.vel[c * 3 + 2]); flow[o + 3] = !ice ? 0 : W.open[c] ? half(w.cold[c] * 0.4) : 0x3c00; }
+    const gl = this.gl, W = w.water, dry = Math.exp(-dt * 0.22), ice = !!w.def.ice; let [sea, flow] = W.pack(dry, ice ? w.cold : null) ?? [];
+    if (!sea || !flow) { // no WebAssembly: the same thing by hand
+      const B = grid().border, wet = this.wet; sea = this.sea ??= new Uint16Array(B.length * 4); flow = this.flow ??= new Uint16Array(B.length * 4); for (let c = 0; c < wet.length; c++) wet[c] = W.d[c] > 0.015 ? 1 : wet[c] * dry;
+      for (let i = 0, o = 0; i < B.length; i++, o += 4) { const c = B[i]; sea[o] = half(W.surf[c]); sea[o + 1] = half(W.speed[c]); sea[o + 2] = half(W.foam[c]); sea[o + 3] = half(wet[c]); flow[o] = half(W.vel[c * 3]); flow[o + 1] = half(W.vel[c * 3 + 1]); flow[o + 2] = half(W.vel[c * 3 + 2]); flow[o + 3] = !ice ? 0 : W.open[c] ? half(w.cold[c] * 0.4) : 0x3c00; }
+    }
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.seaTex); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, M, M, 6, gl.RGBA, gl.HALF_FLOAT, sea);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.flowTex); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, M, M, 6, gl.RGBA, gl.HALF_FLOAT, flow);
   }

@@ -183,8 +183,10 @@ export class Game implements Host {
     return { lamps: this.finale?.phase === 'gone' ? [] : w.lamps.slice(0, w.def.lamps.length).map((l) => ({ id: l.id, lit: l.lit })), walkers: this.finale?.running ? [] : w.walkers.map((x, i) => ({ id: x.id, name: NAMES[x.id] ?? x.id, flame: x.flame, active: i === w.active })), near: m.range[1] - m.range[0] > 0.01 && !this.finale?.lockHud ? { value: m.nearTarget, min: m.range[0], max: m.range[1] } : null, moonAway: away, hover, canHint: this.mode === 'play' && !this.finale?.running && this.settings.hints && this.sinceProgress > 20 && !this.ghost, free: this.mode === 'free', paused: this.paused };
   }
   /** Auto quality: shed resolution before frames. */
+  private stalls = 0;
   private tune(raw: number) {
-    if (raw > 0.25 || this.settings.quality !== 'auto') return; this.emaDt += (raw - this.emaDt) * 0.05; if (this.emaDt > 1 / 48) { this.slow += raw; this.good = 0; } else { this.slow = Math.max(0, this.slow - raw * 0.5); this.good += raw; }
+    if (this.settings.quality !== 'auto') return; if (raw > 0.25) { if (++this.stalls < 3) return; raw = 0.25; } else this.stalls = 0; // one long frame is a hiccup; three are a slow machine
+    this.emaDt += (raw - this.emaDt) * 0.05; if (this.emaDt > 1 / 48) { this.slow += raw; this.good = 0; } else { this.slow = Math.max(0, this.slow - raw * 0.5); this.good += raw; }
     if (this.slow > 1.2 && this.r.scale > 0.5) { this.r.scale = Math.max(0.5, this.r.scale * 0.84); this.slow = 0; this.emaDt = 1 / 60; } else if (this.good > 14 && this.r.scale < 1 && this.emaDt < 1 / 57) { this.r.scale = Math.min(1, this.r.scale * 1.1); this.good = 0; }
   }
 }

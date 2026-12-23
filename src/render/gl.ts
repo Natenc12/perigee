@@ -2,17 +2,31 @@
 export type GL = WebGL2RenderingContext;
 export interface Prog { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null; use(): void }
 
+/** Shaders are handed over all at once and only looked at when first used, so drivers that can will build them side by side. */
 export function program(gl: GL, vs: string, fs: string, name = '', attribs: Record<string, number> = {}): Prog {
-  const mk = (type: number, src: string) => {
-    const s = gl.createShader(type)!; gl.shaderSource(s, '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2DArray;precision highp sampler2DShadow;\n' + src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) { const log = gl.getShaderInfoLog(s) ?? ''; const n = +(log.match(/0:(\d+)/)?.[1] ?? 1); throw new Error(`${name} ${type === gl.VERTEX_SHADER ? 'VS' : 'FS'}: ${log}\n` + src.split('\n').slice(Math.max(0, n - 5), n + 2).join('\n')); }
-    return s;
+  const head = '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2DArray;precision highp sampler3D;precision highp sampler2DShadow;\n';
+  const mk = (type: number, src: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, head + src); gl.compileShader(s); return s; };
+  const p = gl.createProgram()!, a = mk(gl.VERTEX_SHADER, vs), b = mk(gl.FRAGMENT_SHADER, fs);
+  gl.attachShader(p, a); gl.attachShader(p, b); for (const k in attribs) gl.bindAttribLocation(p, attribs[k], k); gl.linkProgram(p);
+  const c = new Map<string, WebGLUniformLocation | null>(); let fresh = true;
+  const check = () => {
+    fresh = false;
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) for (const [s, src, t] of [[a, vs, 'VS'], [b, fs, 'FS'], [null, '', 'link']] as const) {
+      const log = s ? gl.getShaderInfoLog(s) : gl.getProgramInfoLog(p); if (s && gl.getShaderParameter(s, gl.COMPILE_STATUS)) continue;
+      const n = +(log?.match(/0:(\d+)/)?.[1] ?? 1); throw new Error(`${name} ${t}: ${log}\n` + src.split('\n').slice(Math.max(0, n - 5), n + 2).join('\n'));
+    }
+    gl.deleteShader(a); gl.deleteShader(b); gl.useProgram(p);
+    const i = gl.getUniformBlockIndex(p, 'Frame'); if (i !== gl.INVALID_INDEX) gl.uniformBlockBinding(p, i, 0); const z = gl.getUniformLocation(p, 'uNoise'); if (z) gl.uniform1i(z, NOISE_UNIT);
   };
-  const p = gl.createProgram()!; const a = mk(gl.VERTEX_SHADER, vs), b = mk(gl.FRAGMENT_SHADER, fs);
-  gl.attachShader(p, a); gl.attachShader(p, b); for (const k in attribs) gl.bindAttribLocation(p, attribs[k], k); gl.linkProgram(p); gl.deleteShader(a); gl.deleteShader(b);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`${name} link: ${gl.getProgramInfoLog(p)}`);
-  const c = new Map<string, WebGLUniformLocation | null>();
-  return { p, use: () => gl.useProgram(p), u: (n) => { let l = c.get(n); if (l === undefined) c.set(n, (l = gl.getUniformLocation(p, n))); return l; } };
+  return { p, use: () => { if (fresh) check(); else gl.useProgram(p); }, u: (n) => { let l = c.get(n); if (l === undefined) { if (fresh) check(); c.set(n, (l = gl.getUniformLocation(p, n))); } return l; } };
+}
+/** Where the noise lives for good. */
+export const NOISE_UNIT = 7;
+/** A block of random numbers, wrapped at the edges: one filtered look-up does what eight hashes used to. */
+export function noiseTexture(gl: GL) {
+  const S = 64, d = new Uint8Array(S * S * S); let a = 0x2f6e2b1; for (let i = 0; i < d.length; i++) { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; d[i] = (t ^ (t >>> 14)) >>> 24; }
+  const t = gl.createTexture()!; gl.activeTexture(gl.TEXTURE0 + NOISE_UNIT); gl.bindTexture(gl.TEXTURE_3D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, S, S, S, 0, gl.RED, gl.UNSIGNED_BYTE, d); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.REPEAT); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.activeTexture(gl.TEXTURE0); return t;
 }
 export const buffer = (gl: GL, data: ArrayBufferView | number, target: number = gl.ARRAY_BUFFER, usage: number = gl.STATIC_DRAW) => {
   const b = gl.createBuffer()!; gl.bindBuffer(target, b); if (typeof data === 'number') gl.bufferData(target, data, usage); else gl.bufferData(target, data, usage); return b;

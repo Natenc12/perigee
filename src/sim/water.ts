@@ -15,7 +15,7 @@ export const DRY = 0.012; // depth below which a cell counts as dry
 /** Second Legendre polynomial: +1 beneath the body and at its antipode, −½ on the ring between. */
 export const P2 = (c: number) => 1.5 * c * c - 0.5;
 
-type Exports = { memory: WebAssembly.Memory; ptr(i: number): number; reset(): void; tide(x: number, y: number, z: number, a: number, clear: number): void; step(dt: number, sub: number, g: number, drag: number, fric: number): void; finish(dt: number, ks: number, kf: number, dry: number): void };
+type Exports = { memory: WebAssembly.Memory; ptr(i: number): number; reset(): void; tide(x: number, y: number, z: number, a: number, clear: number): void; step(dt: number, sub: number, g: number, drag: number, fric: number): void; finish(dt: number, ks: number, kf: number, dry: number): void; pack(dry: number, ice: number): void; packed(i: number): number };
 let mod: WebAssembly.Module | null = null;
 const pool: Exports[] = [];
 /** Compile the ocean core. Safe to skip: without it the TypeScript solver is used. */
@@ -42,6 +42,7 @@ export class Water {
   /** 1 = flows, 0 = frozen solid. */
   open: Float32Array;
   volume = 0;
+  private sheets: [Uint16Array, Uint16Array] | null = null; private cold: Float32Array | null = null;
   private x: Exports | null; private js: Fallback | null = null;
 
   constructor(terrain: Float32Array) {
@@ -50,7 +51,7 @@ export class Water {
       const f = (i: number, n: number) => new Float32Array(x.memory.buffer, x.ptr(i), n), I = (i: number, n: number) => new Int32Array(x.memory.buffer, x.ptr(i), n);
       [this.bed, this.d, this.eta, this.surf, this.speed, this.foam] = [0, 1, 2, 3, 4, 5].map((i) => f(i, CELLS));
       this.vel = f(6, CELLS * 3); this.open = f(7, CELLS);
-      setupGeometry(f, I); x.reset();
+      setupGeometry(f, I); const T = grid().border, b = x.memory.buffer; new Int32Array(b, x.packed(2), T.length).set(T); x.reset(); this.sheets = [new Uint16Array(b, x.packed(0), T.length * 4), new Uint16Array(b, x.packed(1), T.length * 4)]; this.cold = new Float32Array(b, x.packed(3), CELLS);
     } else {
       const a = (n = CELLS) => new Float32Array(n);
       this.bed = a(); this.d = a(); this.eta = a(); this.surf = a(); this.speed = a(); this.foam = a(); this.vel = a(CELLS * 3); this.open = a().fill(1);
@@ -97,6 +98,8 @@ export class Water {
     const ks = 1 - Math.exp(-6 * dt), kf = Math.exp(-0.9 * dt);
     if (this.x) this.x.finish(dt, ks, kf, DRY); else this.js!.finish(dt, ks, kf);
   }
+  /** The two textures the renderer wants (surface, speed, foam, wet sand · velocity, frost), as half floats; null without WebAssembly. */
+  pack(dry: number, cold: Float32Array | null) { if (!this.x) return null; if (cold) this.cold!.set(cold); this.x.pack(dry, cold ? 1 : 0); return this.sheets; }
   depthAt(p: ArrayLike<number>) { return sample(this.d, p); }
   surfaceAt(p: ArrayLike<number>) { return sample(this.surf, p); }
   /** Where the sea would settle at p given time: useful for hints and for authoring. */

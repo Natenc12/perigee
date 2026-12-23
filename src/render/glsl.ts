@@ -11,9 +11,9 @@ layout(std140) uniform Frame {
 export const NOISE = `
 float h31(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
 float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
-float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
- return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
-float vn2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
+uniform sampler3D uNoise;
+float vn(vec3 p){vec3 i=floor(p),f=p-i;return textureLod(uNoise,(i+f*f*(3.-2.*f)+.5)*.015625,0.).r;}
+float vn2(vec2 p){vec2 i=floor(p),f=p-i;return textureLod(uNoise,vec3((i+f*f*(3.-2.*f)+.5)*.015625,.3203125),0.).r;}
 float fbm3(vec3 p){return vn(p)*.55+vn(p*2.07+7.1)*.29+vn(p*4.3+3.3)*.16;}
 `;
 /** Key light + star fill + lamps, cut into printed tones with soft bokashi edges. Requires FRAME, NOISE and uShadowMap. */

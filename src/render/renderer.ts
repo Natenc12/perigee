@@ -3,7 +3,7 @@ import { R } from '../core/grid.ts';
 import { M4, V3, cross, dot, frame, len, lookAt, mad, mul4, norm, ortho, scale, sub, anyPerp, clamp, go, smooth, rng } from '../core/math.ts';
 import type { World } from '../sim/world.ts';
 import type { Camera } from './camera.ts';
-import { GL, bindTex, program, texture } from './gl.ts';
+import { GL, bindTex, noiseTexture, program, texture } from './gl.ts';
 import { Batches } from './kit.ts';
 import { MODELS } from './models/index.ts';
 import { Actors } from './actors.ts';
@@ -29,7 +29,7 @@ export class Renderer {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance', preserveDrawingBuffer: false }); if (!gl) throw new Error('webgl2');
     this.gl = gl; this.planet = new Planet(gl); this.batches = new Batches(gl, MODELS); this.post = new Post(gl); this.sky = new Sky(gl); this.actors = new Actors(this); this.fx = new Fx(this);
     this.ubo = gl.createBuffer()!; gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo); gl.bufferData(gl.UNIFORM_BUFFER, this.ub.byteLength, gl.DYNAMIC_DRAW); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.ubo);
-    for (const p of [...this.planet.programs(), ...this.batches.programs(), ...this.post.programs(), ...this.sky.programs(), ...this.actors.programs(), ...this.fx.programs()]) { const i = gl.getUniformBlockIndex(p.p, 'Frame'); if (i !== gl.INVALID_INDEX) gl.uniformBlockBinding(p.p, i, 0); }
+    noiseTexture(gl);
     this.shTex = texture(gl, { w: SH, h: SH, internal: gl.DEPTH_COMPONENT24, format: gl.DEPTH_COMPONENT, type: gl.UNSIGNED_INT, compare: true }); this.shFb = gl.createFramebuffer()!; gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shTex, 0); gl.drawBuffers([gl.NONE]); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); this.setPalette('prussian');
   }

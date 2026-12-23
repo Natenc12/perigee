@@ -9,7 +9,7 @@ typedef float f32;
 // Public, cell-indexed (face*N*N + j*N + i)
 static f32 bed[CELLS], d[CELLS], eta[CELLS], surf[CELLS], speed[CELLS], foam[CELLS], vel[CELLS * 3], openc[CELLS];
 static f32 dir[CELLS * 3], eu[CELLS * 3], ev[CELLS * 3];
-static int nb[CELLS * 4];
+static int nb[CELLS * 4], border[6 * M * M]; static f32 cold[CELLS];
 // Metric terms are identical on every face
 static f32 wx[N][N + 1], ix[N][N + 1], wy[N + 1][N], iy[N + 1][N], ia[N][N], ar[N][N];
 static int ghost[6][4][N];           // cell feeding each border: 0:-u 1:+u 2:-v 3:+v
@@ -36,7 +36,7 @@ static inline f32 ab(f32 a) { return a < 0 ? -a : a; }
 
 EXPORT("reset") void reset(void) {
   for (int i = 0; i < 6 * N * (N + 1); i++) { (&fx[0][0][0])[i] = 0; (&fy[0][0][0])[i] = 0; }
-  for (int i = 0; i < CELLS; i++) { speed[i] = foam[i] = 0; openc[i] = 1; }
+  for (int i = 0; i < CELLS; i++) { speed[i] = foam[i] = cold[i] = 0; openc[i] = 1; }
 }
 EXPORT("tide") void tide(f32 x, f32 y, f32 z, f32 a, int clear) {
   for (int c = 0; c < CELLS; c++) {
@@ -115,5 +115,24 @@ EXPORT("finish") void finish(f32 dt, f32 ks, f32 kf, f32 dry) {
     }
     for (int i = 0; i < n; i++) surf[ti[i]] = tmp[i];
   }
-  for (int c = 0; c < CELLS; c++) if (surf[c] > 1e8f) surf[c] = bed[c] - 0.15f;
+  // Dry ground: hide the sheet under the lowest neighbour, or it pokes out of every sheer step.
+  for (int c = 0; c < CELLS; c++) if (surf[c] > 1e8f) { f32 b = bed[c]; for (int m = 0; m < 4; m++) b = mn(b, bed[nb[c * 4 + m]]); surf[c] = b - 0.15f; }
 }
+
+// Pack the sea into two half-float textures: (surface, speed, foam, wet sand) and (velocity, frost or ice).
+typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long long u64;
+static inline u16 hf16(f32 v) {
+  union { f32 f; u32 u; } a, m; a.f = v; u32 s = (a.u >> 16) & 0x8000u; a.u &= 0x7fffffffu; m.f = a.f + 0.5f;
+  u32 lo = m.u - 0x3f000000u, hi = (a.u - 0x38000000u) >> 13; hi = hi > 0x7bffu ? 0x7bffu : hi; return s | (a.u < 0x38800000u ? lo : hi);
+}
+static f32 wet[CELLS]; static u16 cs[CELLS * 4] __attribute__((aligned(8))), cf[CELLS * 4] __attribute__((aligned(8))); static u64 ts[6 * M * M], tf[6 * M * M];
+EXPORT("pack") void pack(f32 dry, int ice) {
+  for (int c = 0; c < CELLS; c++) wet[c] = d[c] > 0.015f ? 1.0f : wet[c] * dry;
+  for (int c = 0; c < CELLS; c++) {
+    cs[c * 4] = hf16(surf[c]); cs[c * 4 + 1] = hf16(speed[c]); cs[c * 4 + 2] = hf16(foam[c]); cs[c * 4 + 3] = hf16(wet[c]);
+    cf[c * 4] = hf16(vel[c * 3]); cf[c * 4 + 1] = hf16(vel[c * 3 + 1]); cf[c * 4 + 2] = hf16(vel[c * 3 + 2]); cf[c * 4 + 3] = ice ? hf16(openc[c] != 0 ? cold[c] * 0.4f : 1.0f) : 0;
+  }
+  const u64 *s = (const u64 *)cs, *q = (const u64 *)cf; for (int i = 0; i < 6 * M * M; i++) { ts[i] = s[border[i]]; tf[i] = q[border[i]]; }
+}
+static void *const packed[] = { ts, tf, border, cold };
+EXPORT("packed") void *packedptr(int i) { return packed[i]; }

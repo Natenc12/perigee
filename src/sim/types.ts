@@ -54,7 +54,8 @@ export interface LevelDef {
   /** After every lamp is lit, walkers must also reach this point (default: chapter completes at once). */
   finish?: { at: V3; r?: number; who?: string };
   beats: Beat[];
-  camera?: { at?: V3; dist?: number };
+  /** Opening shot. zoom 0 = whole globe … 1 = close; yaw degrees around the focus */
+  camera?: { at?: V3; zoom?: number; tilt?: number; yaw?: number };
   /** A scripted solution. The test suite plays it; the hint system reads it. */
   solution: BotStep[];
 }

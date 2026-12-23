@@ -100,7 +100,7 @@ export class World {
   /** Tidal amplitude at the moon's present distance. near 0 → ×0.45, 0.5 → ×1, 1 → ×1.75 */
   get pull() { const n = this.moon.near; return this.amp * (n < 0.5 ? lerp(0.45, 1, n * 2) : lerp(1, 1.75, n * 2 - 1)); }
   /** Distance of the moon from the planet's centre in world units (drawn scale). */
-  get moonR() { return lerp(R * 2.45, R * 1.62, this.moon.near); }
+  get moonR() { return this.moon.near < 0.5 ? lerp(R * 2.15, R * 1.75, this.moon.near * 2) : lerp(R * 1.75, R * 1.46, this.moon.near * 2 - 1); }
   /** Walkable height of a cell right now. */
   floorAt(c: number) { const d = this.deck[c], b = this.water.bed[c]; return d > b ? d : b; }
   /** Depth of water over the walkable surface. */

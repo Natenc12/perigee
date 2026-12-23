@@ -66,9 +66,11 @@ export class Renderer {
       const mr = this.moonSize; gl.blendFunc(gl.ONE, gl.ONE); gl.enable(gl.DEPTH_TEST); const warm = C.light; this.sky.glow(mp, mr * 3.4, warm, 0.34 * (1 - fade * 0.75) * (1 + (o.pulse ?? 0) * 0.5), cam.right, cam.top, 0.2);
       gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(fade < 0.02); this.sky.moon(mp, mr, fade, o.pulse ?? 0, warm); gl.depthMask(false);
     }
+    if (this.ghost) { const g = scale(this.ghost.dir, w.moonR), a = this.ghost.a; gl.blendFunc(gl.ONE, gl.ONE); this.sky.glow(g, this.moonSize * 1.5, C.lamp, 0.55 * a, cam.right, cam.top, 0.55); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); this.sky.moon(g, this.moonSize, 1, 0, C.lamp); }
+    if (this.ghostTarget) { const t = this.ghostTarget, p = scale(t, R + w.terrain.height(t) + 0.5); gl.blendFunc(gl.ONE, gl.ONE); this.sky.glow(p, 1.1 + 0.25 * Math.sin(o.time * 4), C.lamp, 0.9, cam.right, cam.top, 0.5); }
     gl.depthMask(true); gl.disable(gl.BLEND); this.post.resolve();
     this.post.finish(this.canvas.width, this.canvas.height, { ink: C.ink, inkK: o.inkK ?? 1, bloom: P.bloom, time: o.time, near: cam.near, far: cam.far, fade: o.fade ?? 0, fadeCol: o.fadeCol ? rgb(o.fadeCol) : C.skyTop, vig: 0.5, sat: 1.06, scale: Math.max(1, this.post.h / 900) });
   }
-  moonSize = 1.75;
+  moonSize = 1.75; /** Hint moon and the spot it is pointing at. */ ghost: { dir: V3; a: number } | null = null; ghostTarget: V3 | null = null;
 }
 void mad; void cross; void clamp; void go; void frame; void rng; void program;

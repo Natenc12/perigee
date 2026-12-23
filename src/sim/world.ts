@@ -98,9 +98,15 @@ export class World {
 
   // ---------------------------------------------------------------- queries
   /** Tidal amplitude at the moon's present distance. near 0 → ×0.45, 0.5 → ×1, 1 → ×1.75 */
-  get pull() { const n = this.moon.near; return this.amp * (n < 0.5 ? lerp(0.45, 1, n * 2) : lerp(1, 1.75, n * 2 - 1)); }
+  get pull() { const n = this.moon.near; return this.amp * (n < 0.5 ? lerp(0.45, 1, n * 2) : lerp(1, 1.75, n * 2 - 1)) * (1 - this.recede * 0.72); }
+  /** Finale only: 0..1, the moon leaving for good. */
+  recede = 0; private lowered = 0;
+  /** Finale only: let mean sea level fall to `to` (world units below the start), gently. */
+  lower(to: number, dt: number) { const v = Math.min(Math.max(0, to - this.lowered), dt * 0.06); if (v <= 0) return; this.lowered += v; const d = this.water.d; for (let c = 0; c < CELLS; c++) if (d[c] > 0) d[c] = Math.max(0, d[c] - v); }
+  /** Finale only: a lamp nobody in the story lit. */
+  kindle(at: V3) { const id = 'f' + this.lamps.length; this.lamps.push({ id, at, cell: cellAt(at), ground: this.terrain.height(at), h: 9, lit: true, glow: 0, kind: 'post', t: this.t }); this.events.push({ type: 'light', id, at }); }
   /** Distance of the moon from the planet's centre in world units (drawn scale). */
-  get moonR() { return this.moon.near < 0.5 ? lerp(R * 2.15, R * 1.75, this.moon.near * 2) : lerp(R * 1.75, R * 1.46, this.moon.near * 2 - 1); }
+  get moonR() { return (1 + this.recede * 4.2) * (this.moon.near < 0.5 ? lerp(R * 2.15, R * 1.75, this.moon.near * 2) : lerp(R * 1.75, R * 1.46, this.moon.near * 2 - 1)); }
   /** Walkable height of a cell right now. */
   floorAt(c: number) { const d = this.deck[c], b = this.water.bed[c]; return d > b ? d : b; }
   /** Depth of water over the walkable surface. */

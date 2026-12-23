@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Perigee</title>
+<meta name="claude:search" content="Perigee is a 3D puzzle-adventure game about being the Moon. You drag the moon around a tiny planet and the sea follows it under real tidal physics, baring roads so that Ebba, a lamplighter, can cross and light her lamps. Thirteen chapters follow her life from seven to eighty-one. It looks like a moonlit woodblock print, plays with mouse, touch, keyboard or gamepad, and has an original adaptive score. Also known as the moon game, the tide game.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0a1836">
+<style>
+html,body{margin:0;height:100%;background:#0a1836;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#sea{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;cursor:grab}
+#ui{position:fixed;inset:0;pointer-events:none}
+#sorry{position:fixed;inset:0;display:grid;place-content:center;padding:2rem max(2rem,env(safe-area-inset-right)) 2rem max(2rem,env(safe-area-inset-left));color:#f3ecd9;background:#0a1836;font:18px/1.6 Georgia,serif;text-align:center}
+#sorry[hidden]{display:none}#sorry p{max-width:32ch;margin:0}
+</style>
+</head>
+<body>
+<canvas id="sea" aria-label="A small planet, its sea, and the moon"></canvas>
+<div id="ui"></div>
+<div id="sorry" hidden><p></p></div>
+<script>/*APP*/</script>
+</body>
+</html>

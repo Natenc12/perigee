@@ -53,6 +53,8 @@ export interface LevelDef {
   props?: PropDef[];
   /** After every lamp is lit, walkers must also reach this point (default: chapter completes at once). */
   finish?: { at: V3; r?: number; who?: string };
+  /** Chapter 13 only: places where lamps wake as the sea goes down, and where Flora walks to */
+  lamps2?: V3[]; finaleWalk?: V3;
   beats: Beat[];
   /** Opening shot. zoom 0 = whole globe … 1 = close; yaw degrees around the focus */
   camera?: { at?: V3; zoom?: number; tilt?: number; yaw?: number };

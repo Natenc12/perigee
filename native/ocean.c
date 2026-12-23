@@ -1,0 +1,119 @@
+// PERIGEE ocean core — the same local-inertial shallow-water scheme as src/sim/water.ts,
+// laid out per cube face so the compiler can vectorise it. Built with: npm run ocean
+#define N 80
+#define M (N + 2)
+#define CELLS (6 * N * N)
+typedef float f32;
+#define EXPORT(name) __attribute__((export_name(name)))
+
+// Public, cell-indexed (face*N*N + j*N + i)
+static f32 bed[CELLS], d[CELLS], eta[CELLS], surf[CELLS], speed[CELLS], foam[CELLS], vel[CELLS * 3], openc[CELLS];
+static f32 dir[CELLS * 3], eu[CELLS * 3], ev[CELLS * 3];
+static int nb[CELLS * 4];
+// Metric terms are identical on every face
+static f32 wx[N][N + 1], ix[N][N + 1], wy[N + 1][N], iy[N + 1][N], ia[N][N], ar[N][N];
+static int ghost[6][4][N];           // cell feeding each border: 0:-u 1:+u 2:-v 3:+v
+// Private, padded
+static f32 Pb[6][M][M], Pd[6][M][M], Pe[6][M][M], Po[6][M][M], Pk[6][M][M];
+static f32 fx[6][N][N + 1], fy[6][N + 1][N];
+static f32 tmp[CELLS]; static int ti[CELLS];
+
+static f32 *const table[] = { bed, d, eta, surf, speed, foam, vel, openc, dir, eu, ev, (f32 *)nb, &wx[0][0], &ix[0][0], &wy[0][0], &iy[0][0], &ia[0][0], &ar[0][0], (f32 *)ghost };
+EXPORT("ptr") f32 *ptr(int i) { return table[i]; }
+
+static void pad(f32 P[6][M][M], const f32 *restrict s) {
+  for (int f = 0; f < 6; f++) {
+    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) P[f][j + 1][i + 1] = s[f * N * N + j * N + i];
+    for (int k = 0; k < N; k++) {
+      P[f][k + 1][0] = s[ghost[f][0][k]]; P[f][k + 1][N + 1] = s[ghost[f][1][k]];
+      P[f][0][k + 1] = s[ghost[f][2][k]]; P[f][N + 1][k + 1] = s[ghost[f][3][k]];
+    }
+  }
+}
+static inline f32 mx(f32 a, f32 b) { return a > b ? a : b; }
+static inline f32 mn(f32 a, f32 b) { return a < b ? a : b; }
+static inline f32 ab(f32 a) { return a < 0 ? -a : a; }
+
+EXPORT("reset") void reset(void) {
+  for (int i = 0; i < 6 * N * (N + 1); i++) { (&fx[0][0][0])[i] = 0; (&fy[0][0][0])[i] = 0; }
+  for (int i = 0; i < CELLS; i++) { speed[i] = foam[i] = 0; openc[i] = 1; }
+}
+EXPORT("tide") void tide(f32 x, f32 y, f32 z, f32 a, int clear) {
+  for (int c = 0; c < CELLS; c++) {
+    f32 k = dir[c * 3] * x + dir[c * 3 + 1] * y + dir[c * 3 + 2] * z, v = a * (1.5f * k * k - 0.5f);
+    eta[c] = clear ? v : eta[c] + v;
+  }
+}
+
+EXPORT("step") void step(f32 dt, int sub, f32 g, f32 drag, f32 fric) {
+  pad(Pb, bed); pad(Pe, eta); pad(Pk, openc);
+  const f32 dtg = dt * g, dtf = dt * g * fric;
+  for (int s = 0; s < sub; s++) {
+    pad(Pd, d);
+#define FLUX(q, W, I, ba, bb, da, db, ea, eb, ka, kb) { \
+      f32 sa = (ba) + (da), sb = (bb) + (db), hf = mx(sa, sb) - mx(ba, bb), h = mx(hf, 1e-4f), q0 = q; \
+      f32 nq = (q0 + dtg * h * ((sa - (ea)) - (sb - (eb))) * (I)) * drag / (1.0f + dtf * ab(q0) / (h * h)); \
+      f32 lim = h * 7.0f; nq = mn(mx(nq, -lim), lim) * (ka) * (kb); \
+      nq = (hf > 1e-4f) & (ab(nq) > 1e-7f) ? nq : 0.0f; q = nq; }
+    for (int f = 0; f < 6; f++) {
+      for (int j = 0; j < N; j++) {
+        f32 *restrict q = fx[f][j]; const f32 *restrict b = Pb[f][j + 1], *restrict D = Pd[f][j + 1], *restrict e = Pe[f][j + 1], *restrict k = Pk[f][j + 1], *restrict I = ix[j];
+        for (int i = 0; i <= N; i++) FLUX(q[i], 0, I[i], b[i], b[i + 1], D[i], D[i + 1], e[i], e[i + 1], k[i], k[i + 1])
+      }
+      for (int j = 0; j <= N; j++) {
+        f32 *restrict q = fy[f][j]; const f32 *restrict b = Pb[f][j], *restrict b1 = Pb[f][j + 1], *restrict D = Pd[f][j], *restrict D1 = Pd[f][j + 1];
+        const f32 *restrict e = Pe[f][j], *restrict e1 = Pe[f][j + 1], *restrict k = Pk[f][j], *restrict k1 = Pk[f][j + 1], *restrict I = iy[j];
+        for (int i = 0; i < N; i++) FLUX(q[i], 0, I[i], b[i + 1], b1[i + 1], D[i + 1], D1[i + 1], e[i + 1], e1[i + 1], k[i + 1], k1[i + 1])
+      }
+    }
+    // Outflow limiter: no cell gives more than it has.
+    for (int f = 0; f < 6; f++) for (int j = 0; j < N; j++) {
+      f32 *restrict o = tmp + f * N * N + j * N; const f32 *restrict q = fx[f][j], *restrict y0 = fy[f][j], *restrict y1 = fy[f][j + 1], *restrict D = Pd[f][j + 1];
+      const f32 *restrict w = wx[j], *restrict v0 = wy[j], *restrict v1 = wy[j + 1], *restrict A = ar[j];
+      for (int i = 0; i < N; i++) {
+        f32 out = (mx(q[i + 1], 0) * w[i + 1] + mx(-q[i], 0) * w[i] + mx(y1[i], 0) * v1[i] + mx(-y0[i], 0) * v0[i]) * dt, v = D[i + 1] * A[i];
+        o[i] = out > v ? v / out : 1.0f;
+      }
+    }
+    pad(Po, tmp);
+    for (int f = 0; f < 6; f++) {
+      for (int j = 0; j < N; j++) { f32 *restrict q = fx[f][j]; const f32 *restrict o = Po[f][j + 1]; for (int i = 0; i <= N; i++) q[i] *= q[i] > 0 ? o[i] : o[i + 1]; }
+      for (int j = 0; j <= N; j++) { f32 *restrict q = fy[f][j]; const f32 *restrict o = Po[f][j], *restrict o1 = Po[f][j + 1]; for (int i = 0; i < N; i++) q[i] *= q[i] > 0 ? o[i + 1] : o1[i + 1]; }
+      for (int j = 0; j < N; j++) {
+        f32 *restrict D = d + f * N * N + j * N; const f32 *restrict q = fx[f][j], *restrict y0 = fy[f][j], *restrict y1 = fy[f][j + 1], *restrict w = wx[j], *restrict v0 = wy[j], *restrict v1 = wy[j + 1], *restrict A = ia[j];
+        for (int i = 0; i < N; i++) D[i] = mx(0, D[i] + dt * A[i] * (q[i] * w[i] - q[i + 1] * w[i + 1] + y0[i] * v0[i] - y1[i] * v1[i]));
+      }
+    }
+  }
+}
+
+// Derived fields. ks/kf are the per-step smoothing factors for speed and foam.
+EXPORT("finish") void finish(f32 dt, f32 ks, f32 kf, f32 dry) {
+  for (int f = 0; f < 6; f++) for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) {
+    int c = f * N * N + j * N + i; f32 h = d[c];
+    if (h > dry) {
+      f32 u = (fx[f][j][i] + fx[f][j][i + 1]) * 0.5f / (h + 0.02f), v = (fy[f][j][i] + fy[f][j + 1][i]) * 0.5f / (h + 0.02f);
+      f32 x = eu[c * 3] * u + ev[c * 3] * v, y = eu[c * 3 + 1] * u + ev[c * 3 + 1] * v, z = eu[c * 3 + 2] * u + ev[c * 3 + 2] * v;
+      vel[c * 3] = x; vel[c * 3 + 1] = y; vel[c * 3 + 2] = z;
+      f32 m = __builtin_sqrtf(x * x + y * y + z * z);
+      speed[c] += (m - speed[c]) * ks; if (speed[c] < 1e-6f) speed[c] = 0;
+      f32 src = m > 0.9f ? (m - 0.9f) * (h < 0.35f ? 1.3f : 0.35f) * dt : 0;
+      foam[c] = mn(1, foam[c] * kf + src); if (foam[c] < 1e-6f) foam[c] = 0;
+      surf[c] = bed[c] + h;
+    } else {
+      vel[c * 3] = vel[c * 3 + 1] = vel[c * 3 + 2] = 0; speed[c] *= 1 - ks; foam[c] *= kf;
+      if (speed[c] < 1e-6f) speed[c] = 0; if (foam[c] < 1e-6f) foam[c] = 0;
+      surf[c] = 1e9f;
+    }
+  }
+  for (int p = 0; p < 2; p++) {
+    int n = 0;
+    for (int c = 0; c < CELLS; c++) if (surf[c] > 1e8f) {
+      f32 s = 0; int k = 0;
+      for (int m = 0; m < 4; m++) { f32 v = surf[nb[c * 4 + m]]; if (v < 1e8f) { s += v; k++; } }
+      if (k) { ti[n] = c; tmp[n++] = mn(s / k, bed[c] + dry); }
+    }
+    for (int i = 0; i < n; i++) surf[ti[i]] = tmp[i];
+  }
+  for (int c = 0; c < CELLS; c++) if (surf[c] > 1e8f) surf[c] = bed[c] - 0.15f;
+}

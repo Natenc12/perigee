@@ -1,0 +1,72 @@
+// The contract between level authors, the simulation, and everything that draws, sounds or explains it.
+import type { V3 } from '../core/math.ts';
+import type { Terrain } from './terrain.ts';
+
+export type Age = 'child' | 'youth' | 'woman' | 'elder' | 'old';
+export type PaletteId = 'prussian' | 'farside' | 'kelp' | 'dusk' | 'locks' | 'wreck' | 'whale' | 'garden' | 'ice' | 'noon' | 'maple' | 'storm' | 'dawn';
+
+export interface LampDef { id: string; at: V3; kind?: 'post' | 'stone' | 'shrine' | 'light'; lit?: boolean; /** flame height above ground; water above it douses the lamp */ h?: number }
+export interface WalkerDef { id: 'ebba' | 'flora'; at: V3; age: Age; speed?: number; /** carries fire at the start (default true for ebba) */ flame?: boolean }
+export interface BoatDef { id: string; at: V3; heading?: V3 }
+/** Moored pontoon: rides the water between its keel resting height and `max`; a dry step at whatever height the sea holds it. */
+export interface RaftDef { id: string; at: V3; /** degrees */ r: number; max?: number; /** elongated pontoon toward this point */ to?: V3 }
+/** Moon-blossom bridge: a span that unfolds only while the moon stands within `angle`° of it (default 50). */
+export interface BloomDef { id: string; from: V3; to: V3; w?: number; angle?: number; h?: number }
+/** Gate she can crank. Cells along from→to are bed-raised to `closed` when shut, `openH` when open. */
+export interface SluiceDef { id: string; at: V3; from: V3; to: V3; closed: number; openH: number; w?: number; open?: boolean }
+export interface WhaleDef { id: string; at: V3; heading?: V3 }
+export interface PropDef { kind: string; at: V3; /** degrees clockwise from north, or a point to face */ rot?: number | V3; s?: number; /** blocked radius in degrees */ solid?: number; /** variant seed */ v?: number; /** extra lift above ground */ up?: number }
+
+export interface Beat {
+  /** 'start' | 'time:12' | 'lamp:id' | 'lamps:3' | 'near:id' (walker reaches entity) | 'at:lat,lon,deg' | 'event:type' | 'idle:20' | 'complete' */
+  on: string;
+  /** The moon's narration. An array is spoken line by line. */
+  say?: string | string[];
+  /** A short control prompt (UI voice, not the moon's). `until` clears it: 'moved' | 'called' | 'lamp' | 'boarded' | 'near' | 'seconds:6' */
+  hint?: string; until?: string;
+  /** Look at something for a moment. */
+  look?: { at: string | V3; zoom?: number; secs?: number };
+  after?: number;
+}
+export type BotStep =
+  /** Send the moon to a direction and wait until it arrives (plus `settle` seconds). */
+  | { moon: V3; settle?: number; speed?: number }
+  | { near: number; settle?: number }
+  /** Call a walker to an entity id or point; `wait` seconds max until she arrives/does it (default 0: do not wait). */
+  | { call: string | V3; who?: string; wait?: number }
+  /** Wait for a condition, failing after `max` seconds. */
+  | { until: string; max: number }
+  | { wait: number };
+
+export interface LevelDef {
+  id: string; n: number; title: string; /** e.g. "Ebba, seven" */ year: string; palette: PaletteId; seed: number;
+  terrain: (t: Terrain) => void;
+  floor?: { h?: number; amp?: number; freq?: number };
+  /** mean sea level (default 0) and tidal amplitude at normal distance (default 0.9) */
+  sea?: number; tide?: number;
+  moon: { at: V3; /** near/far slider unlocked, 0 = far, 0.5 = ordinary, 1 = perigee */ range?: [number, number]; near?: number; speed?: number };
+  sun?: { at: V3; amp?: number; scorch?: boolean; /** deg/s about +Y */ drift?: number; shade?: { at: V3; r: number }[] };
+  ice?: { angle?: number; time?: number; thaw?: number };
+  hearth?: V3; walkers: WalkerDef[]; lamps: LampDef[];
+  boats?: BoatDef[]; rafts?: RaftDef[]; blooms?: BloomDef[]; sluices?: SluiceDef[]; whales?: WhaleDef[];
+  pools?: { at: V3; r: number; level: number }[];
+  props?: PropDef[];
+  /** After every lamp is lit, walkers must also reach this point (default: chapter completes at once). */
+  finish?: { at: V3; r?: number; who?: string };
+  beats: Beat[];
+  camera?: { at?: V3; dist?: number };
+  /** A scripted solution. The test suite plays it; the hint system reads it. */
+  solution: BotStep[];
+}
+
+export type GameEvent =
+  | { type: 'light' | 'douse'; id: string; at: V3 }
+  | { type: 'lantern-out' | 'lantern-lit' | 'swim' | 'ashore' | 'flee' | 'wait' | 'arrive'; who: string; at: V3 }
+  | { type: 'step'; who: string; at: V3; ground: 'sand' | 'grass' | 'stone' | 'wet' | 'wood' | 'snow' | 'ice' }
+  | { type: 'call'; who: string; at: V3; target?: string; ok: boolean }
+  | { type: 'board' | 'alight'; who: string; id: string; at: V3 }
+  | { type: 'float' | 'ground' | 'strand' | 'freed' | 'breach' | 'bloom' | 'wilt' | 'sluice'; id: string; at: V3; open?: boolean }
+  | { type: 'freeze' | 'thaw'; at: V3; n: number }
+  | { type: 'scorch'; who: string; at: V3 }
+  | { type: 'say'; lines: string[] } | { type: 'hint'; text: string; until?: string } | { type: 'look'; at: V3; zoom?: number; secs?: number }
+  | { type: 'complete' };

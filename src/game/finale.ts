@@ -1,5 +1,5 @@
 // Chapter thirteen's last act. Ebba speaks; the player lets go; the sea goes down and everything it covered comes back up, lit.
-import { DEG, V3, angle, clamp, dot, lerp, norm, rotate, sat, slerp, smooth } from '../core/math.ts';
+import { DEG, V3, angle, dot, lerp, norm, rotate, sat, slerp, smooth } from '../core/math.ts';
 import type { World } from '../sim/world.ts';
 import type { Game } from './game.ts';
 class Left extends Error {}
@@ -59,4 +59,3 @@ export class Finale {
     if (w.def.flora) w.join({ id: 'flora', at: w.def.flora.to, age: 'woman', flame: true }); w.walkers[0].pos = w.def.flora ? norm(slerp(w.def.flora.to, w.lamps[w.lamps.length - 1].at, 0.5)) : w.walkers[0].pos; for (let i = 0; i < 90; i++) w.step(); w.events.length = 0;
   }
 }
-void clamp;

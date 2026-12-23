@@ -44,6 +44,8 @@ export class World {
   events: GameEvent[] = [];
   /** Story beats still waiting. */
   beats: Beat[]; private queued: { t: number; b: Beat }[] = [];
+  /** A line is on its way but has not been spoken yet. */
+  get pending() { return this.queued.some((q) => !!q.b.say); }
   private happened = new Set<string>();
   frozenCount = 0;
 
@@ -165,6 +167,7 @@ export class World {
   }
   /** Could she walk to p right now without waiting for anything? */
   canWalk(w: Walker, p: V3) { return findPath(cellAt(w.pos), cellAt(p), this.enter(w, true), CELLS, REACH * 0.85).reached; }
+  private saved(l: Lamp) { return !!this.def.lamps.find((x) => x.id === l.id)?.last && this.lamps.some((o) => o !== l && !o.lit); }
   private nearestFire(w: Walker) {
     let best: { id: string; at: V3 } | null = null, bd = 1e9;
     const c0 = cellAt(w.pos), strict = this.enter(w, true);
@@ -387,6 +390,7 @@ export class World {
     if (iced && near < REACH) this.fire('event:iced');
     if (g.target && !vessel && !iced && near < REACH && Math.abs(this.floorAt(g.cell) - w.alt) < 0.5) {
       const l = this.lamps.find((x) => x.id === g.target), s = this.sluices.find((x) => x.id === g.target), o = this.walkers.find((x) => x.id === g.target);
+      if (l && !l.lit && this.saved(l)) { w.dir = tangent(sub(g.at, w.pos), w.pos); this.fire('event:saving'); return this.done(w); }
       w.dir = tangent(sub(g.at, w.pos), w.pos); w.v = 0;
       if ((l && ((!l.lit && w.flame) || (l.lit && !w.flame))) || (g.target === 'hearth' && !w.flame) || (o && !w.flame && o.flame)) return this.set(w, 'light');
       if (s) return this.set(w, 'crank');

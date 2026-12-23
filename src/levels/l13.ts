@@ -27,8 +27,8 @@ const lamps2: V3[] = (() => {
 const P: PropDef[] = [], put = (kind: string, at: V3, brg: number, dist: number, rot: number | V3 = 0, o: Partial<PropDef> = {}) => P.push({ kind, at: go(at, brg, dist), rot, ...o });
 
 // The hill: her old island, all that is left of it.
-put('lighthouse', hill, 20, 2.6, 0, { solid: 1.6 }); put('bench', hill, 190, 3.4, 180, { solid: 0.5 }); put('pine_bent', hill, 300, 6, 40, { solid: 0.7 }); put('pine_bent', hill, 330, 7.5, 60, { solid: 0.7 }); put('fence', hill, 150, 6, 60); put('fence', hill, 128, 6, 38); put('sheep', hill, 95, 6.5, 200); put('sheep', hill, 84, 7.6, 20);
-put('house', yard, 20, 2.4, door, { solid: 3 }); put('bench', yard, 262, 3.2, 200, { solid: 0.5 }); put('laundry', yard, 84, 4.4, 30); put('barrel', yard, 338, 4.2, 0, { solid: 0.5 }); put('cat', yard, 236, 3.4, 220); put('garden_bed', yard, 122, 4.6, 120); put('gatepost', yard, 232, 6, 0); put('gatepost', yard, 246, 6.2, 0); put('stairs', yard, 348, 7, 350); put('maple', yard, 60, 6, 0, { solid: 0.8 });
+put('bench', hill, 190, 3.4, 180, { solid: 0.5 }); put('pine_bent', hill, 300, 6, 40, { solid: 0.7 }); put('pine_bent', hill, 330, 7.5, 60, { solid: 0.7 }); put('fence', hill, 150, 6, 60); put('fence', hill, 128, 6, 38); put('sheep', hill, 95, 6.5, 200); put('sheep', hill, 84, 7.6, 20);
+put('house', yard, 20, 2.4, door, { solid: 3 }); put('bench', yard, 262, 3.2, 200, { solid: 0.5 }); put('laundry', yard, 84, 4.4, 30); put('barrel', yard, 338, 4.2, 0, { solid: 0.5 }); put('cat', yard, 236, 3.4, 220); put('garden_bed', yard, 122, 4.6, 120); put('gatepost', yard, 232, 6, 0); put('gatepost', yard, 246, 6.2, 0); put('maple', yard, 60, 6, 0, { solid: 0.8 });
 put('gravestone', signe, 236, 4.6, 60, { solid: 0.5 }); put('flowers', signe, 226, 4.2); put('willow', signe, 330, 4.6, 0, { solid: 0.9 }); put('stone_wall', signe, 180, 5, 0, { solid: 0.5 }); put('rock', signe, 110, 5.4, 0, { solid: 0.6 }); put('gull', signe, 140, 5);
 put('olive', orchard, 20, 4.4, 0, { solid: 0.8 }); put('olive', orchard, 62, 5.6, 0, { solid: 0.8 }); put('beehive', orchard, 336, 4.4, 160, { solid: 0.5 }); put('beehive', orchard, 350, 5, 160, { solid: 0.5 }); put('scarecrow', orchard, 200, 4.6, 40); put('fence', orchard, 230, 6, 45); put('table', orchard, 150, 4, 20, { solid: 0.6 });
 put('chapel', shoulder, 20, 4.4, shoulder, { solid: 2.2 }); put('birch', shoulder, 255, 5, 0, { solid: 0.7 }); put('birch', shoulder, 272, 6, 0, { solid: 0.7 }); put('cairn', shoulder, 130, 5.4, 0, { solid: 0.6 });
@@ -58,14 +58,15 @@ export const L13: LevelDef = {
   },
   moon: { at: go(yard, 200, 38), near: 1, range: [1, 1], speed: 1.2 },
   hearth: door, walkers: [{ id: 'ebba', at: go(yard, 215, 3.4), age: 'old' }],
-  lamps: [{ id: 'a', at: a, kind: 'stone', h: 0.95 }, { id: 'b', at: b }, { id: 'c', at: c, kind: 'shrine' }, { id: 'light', at: light, kind: 'light' }],
+  lamps: [{ id: 'a', at: a, kind: 'stone', h: 9 }, { id: 'b', at: b, h: 9 }, { id: 'c', at: c, kind: 'shrine', h: 9 }, { id: 'light', at: light, kind: 'light', h: 9, last: true }],
   props: P, lamps2, flora: { from: go(N.flora, 210, 2), to: go(hill, 170, 1.5) },
   camera: { at: yard, zoom: 0.5 },
   beats: [
     { on: 'start', say: ['It takes her all night now.', 'I’ve nowhere to be.'], after: 1.5 },
     { on: 'lamp:a', say: 'That one’s Signe’s. It’s been the first one for seventy years.', after: 0.8 },
     { on: 'lamp:b', say: 'Flora offered to come and carry the oil. She’s been told where to put the oil.', after: 0.8 },
-    { on: 'lamp:c', say: 'That leaves the big one. She’s been saving it.', look: { at: 'light', zoom: 0.4, secs: 3.4 }, after: 0.8 },
+    { on: 'event:saving', say: 'Not that one yet. That one’s for the end.', after: 0.3 },
+    { on: 'lamps:3', say: 'That leaves the big one. She’s been saving it.', look: { at: 'light', zoom: 0.4, secs: 3.4 }, after: 0.8 },
   ],
   solution: [
     { moon: go(yard, 148, 84) }, { call: 'a', wait: 45 }, { moon: go(signe, 48, 88) }, { call: 'b', wait: 45 }, { moon: go(orchard, 98, 88) }, { call: 'c', wait: 45 }, { moon: go(slerp(shoulder, hill, 0.5), 95, 86) }, { call: 'light', wait: 60 },

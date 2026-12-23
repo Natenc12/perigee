@@ -5,7 +5,7 @@ import type { Terrain } from './terrain.ts';
 export type Age = 'child' | 'youth' | 'woman' | 'elder' | 'old';
 export type PaletteId = 'prussian' | 'farside' | 'kelp' | 'dusk' | 'locks' | 'wreck' | 'whale' | 'garden' | 'ice' | 'noon' | 'maple' | 'storm' | 'dawn';
 
-export interface LampDef { id: string; at: V3; kind?: 'post' | 'stone' | 'shrine' | 'light'; lit?: boolean; /** flame height above ground; water above it douses the lamp */ h?: number }
+export interface LampDef { id: string; at: V3; kind?: 'post' | 'stone' | 'shrine' | 'light'; lit?: boolean; /** flame height above ground; water above it douses the lamp */ h?: number; /** kept for the end: nobody lights it until every other lamp is lit (fires `event:saving`) */ last?: boolean }
 export interface WalkerDef { id: 'ebba' | 'flora'; at: V3; age: Age; speed?: number; /** carries fire at the start (default true for ebba) */ flame?: boolean }
 export interface BoatDef { id: string; at: V3; heading?: V3 }
 /** Moored pontoon: rides the water between its keel resting height and `max`; a dry step at whatever height the sea holds it. */

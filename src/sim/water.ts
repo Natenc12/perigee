@@ -177,6 +177,7 @@ class Fallback {
       for (let c = 0; c < CELLS; c++) if (surf[c] > 1e8) { let s = 0, k = 0; for (let m = 0; m < 4; m++) { const v = surf[nb[c * 4 + m]]; if (v < 1e8) { s += v; k++; } } if (k) { di[n] = c; out[n++] = Math.min(s / k, bed[c] + DRY); } }
       for (let i = 0; i < n; i++) surf[di[i]] = out[i];
     }
-    for (let c = 0; c < CELLS; c++) if (surf[c] > 1e8) surf[c] = bed[c] - 0.15;
+    // Dry ground: hide the sheet under the lowest neighbour, or it pokes out of every sheer step.
+    for (let c = 0; c < CELLS; c++) if (surf[c] > 1e8) { let b = bed[c]; for (let m = 0; m < 4; m++) { const v = bed[nb[c * 4 + m]]; if (v < b) b = v; } surf[c] = b - 0.15; }
   }
 }

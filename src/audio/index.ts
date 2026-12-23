@@ -47,7 +47,7 @@ export class Engine {
     for (const l of w.lamps) if (l.lit && !this.slots.includes(l.id)) { const i = this.slots.indexOf(null); if (i >= 0) { this.slots[i] = l.id; ch = true; } } if (ch) this.player?.lit(this.slots.map((x) => x !== null));
   }
   frame(f: AudioFrame) {
-    this.f = f; const given = (f as AudioFrame & { right?: V3 }).right; this.right = given ?? (Math.abs(f.focus[1]) > 0.985 ? null : norm(cross(PLAIN, f.focus))); this.sea.set(f, Math.min(0.1, f.dt)); this.fx.look(f, this.right); this.fx.frame(f);
+    this.f = f; const given = f.right; this.right = given ?? (Math.abs(f.focus[1]) > 0.985 ? null : norm(cross(PLAIN, f.focus))); this.sea.set(f, Math.min(0.1, f.dt)); this.fx.look(f, this.right); this.fx.frame(f);
     const p = this.player, w = f.world; if (!p) return; const id = p.song.id, inPlay = id !== 'title' && id !== 'between' && id !== 'release'; if (w && inPlay) this.lamps(w);
     if (f.ending > 0.002 && id !== 'release' && inPlay) { this.begin(RELEASE, 0, 0.5, 3, 1); this.player!.let = f.ending; }
     if (this.player!.song.id === 'release') { this.player!.let = Math.max(this.player!.let, f.ending); if (f.ending >= 0.9) this.player!.finish(); }

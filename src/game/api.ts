@@ -52,6 +52,7 @@ export interface Ui {
 }
 
 export interface AudioFrame {
+  /** Camera right, for panning. */ right?: [number, number, number];
   dt: number; time: number; world: World | null;
   focus: V3;                       // where the camera is looking (unit)
   zoom: number;                    // 0 whole planet … 1 close

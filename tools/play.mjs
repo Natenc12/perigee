@@ -5,7 +5,7 @@
 //   node tools/play.mjs 7101 rdrag / wheel N / tap 300,220 / key KeyA 1.5 / move 300,220 (hover)
 //   node tools/play.mjs 7101 wait 4               let 4 s of game time pass (fast; captions are on the real clock and will lag)
 //   node tools/play.mjs 7101 rest 4               the same at true speed, so captions keep pace
-//   node tools/play.mjs 7101 text                 what the screen says (captions, hints, buttons) · click "Button text" · eval "js using window.perigee"
+//   node tools/play.mjs 7101 text                 what the screen says (captions, hints, buttons) · click "Button text" · eval "js; the game is window.perigee"
 //   node tools/play.mjs 7101 stop
 // Several commands can be chained: node tools/play.mjs 7101 drag 480,300 200,310 , wait 4 , shot a
 import { createServer } from 'node:http'; const [,, port, ...rest] = process.argv;

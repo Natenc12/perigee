@@ -82,6 +82,8 @@ void main(){
   float sh=mix(1.,shadowAt(vP,up),.75*smoothstep(.05,.5,macro))*eclipseAt(vP);
   vec3 lit=c*(uLightCol.rgb*uLightCol.w*(.50+.40*day)*mix(.55,1.,sh)+uFill.rgb*uFill.w*.75);
   lit=mix(lit,cFoam*(uLightCol.rgb*.75*day*mix(.6,1.,sh)+uFill.rgb*uFill.w*.8+.06),f*(1.-ice));
+  // skin ice: frost ferns creeping over water that is about to freeze
+  float fz=clamp(fl.w*2.6,0.,1.); if(fz>.02&&ice<1.){ float fn=vn(d*24.)*.5+vn(d*58.+7.)*.32+vn(d*8.)*.18, th2=mix(.86,.34,fz), fe=smoothstep(th2-.035,th2+.035,fn); lit=mix(lit,cIce*(uLightCol.rgb*(.30+.5*day)*mix(.6,1.,sh)+uFill.rgb*uFill.w*.8),fe*.72); }
   if(ice>.0){ float cr=line(vn(d*7.+2.)*3.+vn(d*19.)*.8,.5); vec3 ic=mix(cIce*.86,cIce,smoothstep(.3,.7,vn(d*11.)));ic=mix(ic,cSea,cr*.55); lit=mix(lit,shadeSurface(ic,vP,normalize(mix(n,up,.8)),.4,r0),ice); }
   // the light's road on the water: cut into glints
   vec3 H=normalize(L+V); float hu=max(0.,dot(up,H)); float road=pow(hu,70.)+.30*pow(hu,14.);
@@ -156,9 +158,9 @@ export class Planet {
   }
   /** Push the simulated sea to the GPU. */
   upload(w: World, dt: number) {
-    const gl = this.gl, B = grid().border, W = w.water, sea = this.sea, flow = this.flow, wet = this.wet, dry = Math.exp(-dt * 0.22);
+    const gl = this.gl, B = grid().border, W = w.water, sea = this.sea, flow = this.flow, wet = this.wet, dry = Math.exp(-dt * 0.22), ice = !!w.def.ice;
     for (let c = 0; c < wet.length; c++) wet[c] = W.d[c] > 0.015 ? 1 : wet[c] * dry;
-    for (let i = 0, o = 0; i < B.length; i++, o += 4) { const c = B[i]; sea[o] = half(W.surf[c]); sea[o + 1] = half(W.speed[c]); sea[o + 2] = half(W.foam[c]); sea[o + 3] = half(wet[c]); flow[o] = half(W.vel[c * 3]); flow[o + 1] = half(W.vel[c * 3 + 1]); flow[o + 2] = half(W.vel[c * 3 + 2]); flow[o + 3] = W.open[c] ? 0 : 0x3c00; }
+    for (let i = 0, o = 0; i < B.length; i++, o += 4) { const c = B[i]; sea[o] = half(W.surf[c]); sea[o + 1] = half(W.speed[c]); sea[o + 2] = half(W.foam[c]); sea[o + 3] = half(wet[c]); flow[o] = half(W.vel[c * 3]); flow[o + 1] = half(W.vel[c * 3 + 1]); flow[o + 2] = half(W.vel[c * 3 + 2]); flow[o + 3] = !ice ? 0 : W.open[c] ? half(w.cold[c] * 0.4) : 0x3c00; }
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.seaTex); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, M, M, 6, gl.RGBA, gl.HALF_FLOAT, sea);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.flowTex); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, M, M, 6, gl.RGBA, gl.HALF_FLOAT, flow);
   }

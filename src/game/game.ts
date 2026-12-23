@@ -141,7 +141,7 @@ export class Game implements Host {
     { const t = this.mode === 'title' ? 1 : 0, wide = this.vw / Math.max(1, this.vh) > 1.05; this.aside = this.busyLoading ? t : damp(this.aside, t, 1.1, dt); this.cam.shift = wide ? [-0.4 * this.aside, 0] : [0, -0.3 * this.aside]; this.cam.shift[1] += this.dir.drop; this.cam.back = 1 + (wide ? 0.16 : 0.1) * this.aside; } this.cam.update(this.vw / Math.max(1, this.vh));
     this.r.render(w, this.cam, { dt: live ? dt : 0, time: this.time, fade: this.fade, pulse: this.pulse });
     const f = this.cam.focus, tide = P2(dot(w.moon.dir, f)); let surf = 0; { const v = w.water.vel, c = this.focusCells(f); for (const q of c) surf += Math.hypot(v[q * 3], v[q * 3 + 1], v[q * 3 + 2]); surf /= Math.max(1, c.length); }
-    this.audio.frame({ dt, time: this.time, world: w, focus: f, zoom: this.cam.zoom, dragging: moving, moonSpeed: Math.hypot(...w.moon.vel), tide, surf, ending: this.finale?.progress ?? 0 });
+    this.audio.frame({ right: this.cam.right, dt, time: this.time, world: w, focus: f, zoom: this.cam.zoom, dragging: moving, moonSpeed: Math.hypot(...w.moon.vel), tide, surf, ending: this.finale?.progress ?? 0 });
     if ((this.hudT -= dt) <= 0) { this.hudT = 0.1; if (this.mode === 'play' || this.mode === 'free') this.ui.hud(this.hud()); }
   }
   private cells: number[] = []; private cellsAt: V3 = [0, 0, 0];
@@ -159,7 +159,7 @@ export class Game implements Host {
     const w = this.world;
     switch (e.type) {
       case 'say': this.speech = this.ui.say(e.lines); break;
-      case 'hint': if (this.settings.hints) { this.ui.hint(e.text); this.hintUntil = { until: e.until, t: 0 }; } break;
+      case 'hint': if (this.settings.hints) { this.ui.hint(e.text); this.hintUntil = { until: e.until, t: 0 }; this.r.fx.pointing = /\blamp\b/i.test(e.text); } break;
       case 'look': this.dir.lookAt(e.at, e.zoom ?? 0.45, e.secs ?? 3); break;
       case 'light': this.sinceProgress = 0; this.dir.nudge(); break;
       case 'douse': this.stats.douses++; break; case 'swim': this.stats.swims++; break; case 'board': case 'freed': case 'sluice': this.sinceProgress = 0; break;
@@ -168,13 +168,13 @@ export class Game implements Host {
   }
   private async finish(w: World) {
     const def = w.def, p = this.progress, old = p.done[def.id]; p.done[def.id] = old && old.secs < this.stats.secs ? old : { ...this.stats }; p.unlocked = Math.max(p.unlocked, Math.min(LEVELS.length - 1, this.index + 1)); p.last = Math.min(LEVELS.length - 1, this.index + 1); store(this.save);
-    this.ui.hint(null); await wait(700); await this.speech; await wait(900); if (this.world !== w || this.mode !== 'play') return; this.mode = 'complete'; this.input.release(); this.dragging = false; this.audio.scene('between', def); this.ui.complete(def, this.index === LEVELS.length - 1);
+    this.ui.hint(null); await wait(700); for (let s: unknown = null; this.world === w && this.mode === 'play' && (s !== this.speech || w.pending); ) { await (s = this.speech); await wait(120); } await wait(700); if (this.world !== w || this.mode !== 'play') return; this.mode = 'complete'; this.input.release(); this.dragging = false; this.audio.scene('between', def); this.ui.complete(def, this.index === LEVELS.length - 1);
   }
   /** The last chapter ends itself: called by the finale once the moon has gone. */
   async ended() { const p = this.progress; p.finished = true; p.done.perigee = { ...this.stats }; p.unlocked = LEVELS.length - 1; p.last = 0; store(this.save); this.mode = 'ending'; this.audio.scene('ending'); await this.ui.ending(); await this.toTitle(); }
   say(lines: string[], opt?: { speaker?: 'moon' | 'ebba'; slow?: boolean }) { return (this.speech = this.ui.say(lines, opt)); }
   private checkHint(dt: number) {
-    const h = this.hintUntil; if (!h) return; h.t += dt; const u = h.until ?? 'seconds:7', w = this.world; if ((u.startsWith('seconds:') && h.t > +u.slice(8)) || (h.t > 0.8 && w.has(u)) || (u === 'moved' && h.t > 1 && this.dragIdle < 0.3 && this.dragging)) { this.ui.hint(null); this.hintUntil = null; }
+    const h = this.hintUntil; if (!h) return; h.t += dt; const u = h.until ?? 'seconds:7', w = this.world; if ((u.startsWith('seconds:') && h.t > +u.slice(8)) || (h.t > 0.8 && w.has(u)) || (u === 'moved' && h.t > 1 && this.dragIdle < 0.3 && this.dragging)) { this.ui.hint(null); this.hintUntil = null; this.r.fx.pointing = false; }
   }
   private hud(): HudState {
     const w = this.world, m = w.moon, mp = scale(m.dir, w.moonR), p = project(this.cam.vp, mp); let away: HudState['moonAway'] = null; const out = Math.max(Math.abs(p[0]), Math.abs(p[1])); if (p[2] <= 0 || out > 1.02) { const x = dot(mp, this.cam.right), y = dot(mp, this.cam.top), l = Math.hypot(x, y) || 1; away = { x: x / l, y: -y / l }; }

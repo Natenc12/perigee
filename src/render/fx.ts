@@ -8,6 +8,7 @@ import type { Camera } from './camera.ts';
 import { Air } from './fx-air.ts';
 import { F, G, MV, O, Pool, Wind, basis, isSea, lay, reseed, rnd, rr, smoothAt, topAt } from './fx-pool.ts';
 import { H, Press, S } from './fx-print.ts';
+import { FLAME_Y } from './models/cast-things.ts';
 import type { Prog } from './gl.ts';
 import type { FrameOpts, Renderer } from './renderer.ts';
 import { rgb } from './palette.ts';
@@ -80,7 +81,7 @@ export class Fx {
     this.air.view(cam, w); const zoom = cam.zoom, scale = 1 + 0.75 * (1 - zoom);
     if (this.fresh) { this.fresh = false; for (let i = 70; i > 0; i--) { this.air.populate(0.1, this.calm, w); this.pool.step(0.1, t - i * 0.1, w, this.wind, this.press, cam.vp, i, scale); this.press.clear(); } } // the weather was here before you were
     this.air.step(dt, t, this.calm, this.press, w);
-    this.emitters(dt, w); this.embers(dt, t, w); this.vessels(dt, w); this.swimmers(dt, w); this.waters(dt, w);
+    this.emitters(dt, w); this.embers(dt, t, w); this.vessels(dt, w); this.swimmers(dt, w); this.waters(dt, w); this.glints(t, w);
     this.flat.step(dt, t, w, this.wind, this.press, cam.vp, this.tick, 1); this.air.birds(t, w, this.press, scale); this.pool.step(dt, t, w, this.wind, this.press, cam.vp, this.tick, scale);
   }
   /** Blended pass: depth test on, depth write off. */
@@ -241,6 +242,13 @@ export class Fx {
     const sx = d[1] * at[2] - d[2] * at[1], sy = d[2] * at[0] - d[0] * at[2], sz = d[0] * at[1] - d[1] * at[0], u = this.ut, f = (out ? -0.21 : 0.19) / R;
     for (let q = -1; q <= 1; q += 2) { const k = (q * 0.56) / R, x = at[0] + sx * k + d[0] * f, y = at[1] + sy * k + d[1] * f, z = at[2] + sz * k + d[2] * f, l = 1 / Math.hypot(x, y, z); u[0] = x * l; u[1] = y * l; u[2] = z * l; if (!isSea(w, u[0], u[1], u[2])) continue; const h = R + topAt(w, u[0], u[1], u[2]); this.ring(u, w, 0.03, out ? 0.30 : 0.20, out ? 1.5 : 0.9, 0.8); for (let m = 0; m < (out ? 4 : 2); m++) this.drop(u[0] * h, u[1] * h, u[2] * h, u, rr(0.35, 0.8), 0.25, rr(0.010, 0.016), h); }
   }
+  /** Unlit lamp glass catches the moon every few seconds: enough to find them by. */
+  private glints(t: number, w: World) {
+    const n = w.lamps.length, beat = Math.floor(t / (this.pointing ? 0.55 : 1.3)); if (beat === this.beat || w.complete || !n) return; this.beat = beat; const l = w.lamps[beat % n]; if (l.lit || (w.water.open[l.cell] === 0 && w.def.ice)) return;
+    const h = R + l.ground + (FLAME_Y[l.kind] ?? FLAME_Y.post) + 0.06, s = l.kind === 'light' ? 2.2 : this.pointing ? 2.5 : 1.5; if (w.water.bed[l.cell] + w.water.d[l.cell] + R > h) return;
+    this.pool.add(S.STAR, l.at[0] * h, l.at[1] * h, l.at[2] * h).size(0.05 * s, 0.17 * s).ink(this.r.col.foam, 1, 1, 1.3).turn(rr(0, 0.6)).life(0.85, 0.3, 0.6).move(MV.STILL);
+  }
+  private beat = -1; /** the player has just been told about lamps: glint harder */ pointing = false;
   private swimmers(dt: number, w: World) {
     for (let i = 0; i < w.walkers.length && i < 4; i++) { const q = w.walkers[i]; if (q.state !== 'swim') continue; if ((this.swimT[i] -= dt) > 0) continue; this.swimT[i] = rr(0.42, 0.6); const h = R + topAt(w, q.pos[0], q.pos[1], q.pos[2]); this.ring(q.pos, w, 0.10, rr(0.5, 0.75), 1.4, 0.85); for (let m = 0; m < 3; m++) this.drop(q.pos[0] * h, q.pos[1] * h, q.pos[2] * h, q.pos, rr(0.5, 1), 0.45, rr(0.012, 0.02), h); }
   }

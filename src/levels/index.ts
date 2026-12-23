@@ -1,4 +1,16 @@
 import type { LevelDef } from '../sim/types.ts';
 import { L01 } from './l01.ts';
-export const LEVELS: LevelDef[] = [L01];
-export const levelById = (id: string) => LEVELS.find((l) => l.id === id);
+import { L02 } from './l02.ts';
+import { L03 } from './l03.ts';
+import { L04 } from './l04.ts';
+import { L05 } from './l05.ts';
+import { L06 } from './l06.ts';
+import { L07 } from './l07.ts';
+import { L08 } from './l08.ts';
+import { L09 } from './l09.ts';
+import { L10 } from './l10.ts';
+import { L11 } from './l11.ts';
+import { L12 } from './l12.ts';
+import { L13 } from './l13.ts';
+export const LEVELS: LevelDef[] = [L01, L02, L03, L04, L05, L06, L07, L08, L09, L10, L11, L12, L13];
+export const levelById = (id: string) => LEVELS.find((l) => l.id === id || String(l.n) === id);

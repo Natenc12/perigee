@@ -1,6 +1,7 @@
 // Turns world state into instances, lights and glows. (First pass: enough to see the game.)
 import { R } from '../core/grid.ts';
-import { V3, frame, rotate, scale, tangent } from '../core/math.ts';
+import { V3, frame, scale } from '../core/math.ts';
+import type { GameEvent } from '../sim/types.ts';
 import type { World } from '../sim/world.ts';
 import type { Camera } from './camera.ts';
 import type { Prog } from './gl.ts';
@@ -8,9 +9,8 @@ import type { FrameOpts, Renderer } from './renderer.ts';
 export class Actors {
   constructor(private r: Renderer) {}
   programs(): Prog[] { return []; }
-  load(w: World) {
-    for (const p of w.def.props ?? []) { const h = w.terrain.height(p.at) + (p.up ?? 0), n = tangent([0, 1, 0], p.at), f = Array.isArray(p.rot) ? tangent([p.rot[0] - p.at[0], p.rot[1] - p.at[1], p.rot[2] - p.at[2]], p.at) : rotate(n, p.at, (-(p.rot ?? 0) * Math.PI) / 180); this.r.batches.addStatic(p.kind, frame(scale(p.at, R + h - 0.02), p.at, f, p.s ?? 1)); }
-  }
+  load(_w: World) {}
+  event(_e: GameEvent, _w: World) {}
   private glows: { at: V3; r: number; a: number }[] = [];
   collect(w: World, _cam: Camera, o: FrameOpts) {
     const { batches: b, lights } = this.r; this.glows.length = 0;

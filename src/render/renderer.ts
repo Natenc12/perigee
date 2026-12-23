@@ -7,6 +7,9 @@ import { GL, bindTex, program, texture } from './gl.ts';
 import { Batches } from './kit.ts';
 import { MODELS } from './models/index.ts';
 import { Actors } from './actors.ts';
+import { dress } from './dress.ts';
+import { Fx } from './fx.ts';
+import type { GameEvent } from '../sim/types.ts';
 import { PALETTES, Palette, rgb } from './palette.ts';
 import { Planet } from './planet.ts';
 import { Post } from './post.ts';
@@ -17,16 +20,16 @@ export interface FrameOpts { dt: number; fade?: number; fadeCol?: string; inkK?:
 const SH = 2048;
 
 export class Renderer {
-  readonly gl: GL; readonly planet: Planet; readonly batches: Batches; readonly post: Post; readonly sky: Sky; readonly actors: Actors;
+  readonly gl: GL; readonly planet: Planet; readonly batches: Batches; readonly post: Post; readonly sky: Sky; readonly actors: Actors; readonly fx: Fx;
   pal!: Palette; col: Record<string, number[]> = {}; quality: Quality = 2; scale = 1; lost = false;
   private ubo: WebGLBuffer; private ub = new Float32Array(16 + 16 + 4 * 12 + 16 * 8 + 4); private shTex: WebGLTexture; private shFb: WebGLFramebuffer; private shRes = SH; private shM: M4 = new Float32Array(16);
   /** Lights gathered for this frame: position, radius, tint, intensity. Actors/props may push before draw. */
   lights: { p: V3; r: number; c: number[]; k: number }[] = [];
   constructor(readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance', preserveDrawingBuffer: false }); if (!gl) throw new Error('webgl2');
-    this.gl = gl; this.planet = new Planet(gl); this.batches = new Batches(gl, MODELS); this.post = new Post(gl); this.sky = new Sky(gl); this.actors = new Actors(this);
+    this.gl = gl; this.planet = new Planet(gl); this.batches = new Batches(gl, MODELS); this.post = new Post(gl); this.sky = new Sky(gl); this.actors = new Actors(this); this.fx = new Fx(this);
     this.ubo = gl.createBuffer()!; gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo); gl.bufferData(gl.UNIFORM_BUFFER, this.ub.byteLength, gl.DYNAMIC_DRAW); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.ubo);
-    for (const p of [...this.planet.programs(), ...this.batches.programs(), ...this.post.programs(), ...this.sky.programs(), ...this.actors.programs()]) { const i = gl.getUniformBlockIndex(p.p, 'Frame'); if (i !== gl.INVALID_INDEX) gl.uniformBlockBinding(p.p, i, 0); }
+    for (const p of [...this.planet.programs(), ...this.batches.programs(), ...this.post.programs(), ...this.sky.programs(), ...this.actors.programs(), ...this.fx.programs()]) { const i = gl.getUniformBlockIndex(p.p, 'Frame'); if (i !== gl.INVALID_INDEX) gl.uniformBlockBinding(p.p, i, 0); }
     this.shTex = texture(gl, { w: SH, h: SH, internal: gl.DEPTH_COMPONENT24, format: gl.DEPTH_COMPONENT, type: gl.UNSIGNED_INT, compare: true }); this.shFb = gl.createFramebuffer()!; gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shTex, 0); gl.drawBuffers([gl.NONE]); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); this.setPalette('prussian');
   }
@@ -34,13 +37,15 @@ export class Renderer {
   /** Prepare GPU state for a world: mesh, static props. Generator yields progress 0..1. */
   *load(w: World) {
     this.setPalette(w.def.palette); this.batches.clear(); const g = this.planet.build(w, this.quality); for (let s = g.next(); !s.done; s = g.next()) yield s.value * 0.95;
-    this.actors.load(w); yield 1;
+    dress(w, this.batches); this.actors.load(w); this.fx.load(w); yield 1;
   }
+  /** World events, forwarded by the shell each step. */
+  event(e: GameEvent, w: World) { this.actors.event(e, w); this.fx.event(e, w); }
   resize(cssW: number, cssH: number, dpr: number) { const w = Math.max(2, Math.round(cssW * dpr)), h = Math.max(2, Math.round(cssH * dpr)); if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; } this.post.resize(Math.max(2, Math.round(w * this.scale)), Math.max(2, Math.round(h * this.scale)), this.quality > 1 ? 4 : this.quality ? 2 : 0); }
 
   render(w: World, cam: Camera, o: FrameOpts) {
     const gl = this.gl; if (gl.isContextLost()) return; const P = this.pal, C = this.col, { batches } = this;
-    this.lights.length = 0; batches.begin(); this.actors.collect(w, cam, o); batches.upload(); this.planet.upload(w, o.dt);
+    this.lights.length = 0; batches.begin(); this.actors.collect(w, cam, o); this.fx.collect(w, cam, o); batches.upload(); this.planet.upload(w, o.dt);
     const mp = scale(w.moon.dir, w.moonR), key = w.sun?.scorch ? w.sun.dir : w.moon.dir;
     // shadow camera: parallel rays over the whole globe
     const eye = scale(key, 30), up = Math.abs(key[1]) > 0.95 ? anyPerp(key) : ([0, 1, 0] as V3), S = R + 1.9; mul4(ortho(-S, S, -S, S, 16, 33), lookAt(eye, [0, 0, 0], up), this.shM);
@@ -54,7 +59,7 @@ export class Renderer {
     this.post.begin(); bindTex(gl, 0, this.shTex);
     this.planet.drawTerrain(C, P === PALETTES.ice ? 1 : 0); batches.draw(); this.actors.drawOpaque(w, cam, o); gl.depthFunc(gl.LEQUAL); this.sky.draw(cam.inv, C, P.stars); gl.depthFunc(gl.LESS);
     gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); bindTex(gl, 0, this.shTex); this.planet.drawWater(C);
-    gl.depthMask(false); this.actors.drawBlend(w, cam, o);
+    gl.depthMask(false); this.actors.drawBlend(w, cam, o); this.fx.drawBlend(w, cam, o);
     if (!o.hideMoon) {
       // When she stands between the eye and the ground she thins to a ring, so she never hides what she is moving.
       const toEye = sub(cam.eye, mp), along = dot(norm(toEye), scale(norm(mp), 1)); const q = cam.vp, ww = q[3] * mp[0] + q[7] * mp[1] + q[11] * mp[2] + q[15]; void q; void along; const t = cam.dist / Math.max(1, ww), rel = sub(mad(cam.eye, sub(mp, cam.eye), t), [0, 0, 0]); const cx = Math.hypot(dot(rel, cam.right), dot(rel, cam.top)); const fade = dot(mp, cam.dir) > 0 ? 1 - smooth(R * 0.7, R * 1.0, cx) : 0;

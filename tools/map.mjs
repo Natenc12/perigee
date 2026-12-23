@@ -2,7 +2,7 @@
 //   Fast CPU map (no browser). Default: equirectangular chart, north up, lon −180..180. --view gives an orthographic globe from that point.
 //   blue = water (darker = deeper), sand/green/grey = land by height & slope, red dots = lamps, yellow = walkers, white = moon, magenta = boats/whales/rafts, cyan lines = 0-contour.
 import { load, args } from './lib.mjs'; import { deflateSync, crc32 } from 'node:zlib'; import { writeFileSync, mkdirSync } from 'node:fs'; import { dirname } from 'node:path';
-const a = args(), { levelById, LEVELS, World, initOcean, M, G } = await load('tools/headless.ts', 'map'); await initOcean();
+const a = args(), { levelById, LEVELS, World, initOcean, M, G } = await load('tools/headless.ts', 'map', a._); await initOcean();
 const def = levelById(a._[0]) ?? LEVELS.find((l) => String(l.n) === a._[0]); if (!def) { console.error('no such level; have', LEVELS.map((l) => l.id).join(' ')); process.exit(1); }
 const w = new World(def); if (a.moon) { const m = M.ll(...a.moon.split(',').map(Number)); w.moon.dir = w.moon.target = m; } if (a.near) w.moon.near = w.moon.nearTarget = +a.near;
 for (let i = 0; i < 60 * (+a.t || 8); i++) { w.step(); w.events.length = 0; }

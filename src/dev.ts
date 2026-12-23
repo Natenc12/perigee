@@ -13,7 +13,7 @@ const api: any = { M, LEVELS, ready: false };
   await initOcean(); const r = new Renderer(cv), cam = new Camera(); let time = 0;
   api.r = r; api.cam = cam;
   api.load = (id: string, q = 2) => { api.w?.dispose(); r.quality = q as 0 | 1 | 2; const w = (api.w = new World(levelById(id) ?? LEVELS[0])); for (const _ of r.load(w)); const e = w.def.camera?.at ?? w.walkers[0].pos; cam.focus = M.norm(e as any); cam.up = M.tangent([0, 1, 0], cam.focus); cam.zoom = w.def.camera?.zoom ?? 0; };
-  api.sim = (secs: number) => { for (let i = 0; i < secs * 60; i++) { api.w.step(); api.w.events.length = 0; } };
+  api.sim = (secs: number) => { for (let i = 0; i < secs * 60; i++) { api.w.step(); for (const e of api.w.events) r.event(e, api.w); api.w.events.length = 0; } };
   /** Run the chapter's own solution up to game time t, leaving the world there. */
   api.solve = (t: number) => { const res = play(api.w.def, api.w.def.solution, { limit: t }); api.w.dispose(); api.w = res.world; };
   api.draw = (dt = 1 / 60) => { time += dt; r.resize(innerWidth, innerHeight, devicePixelRatio); cam.update(innerWidth / innerHeight); r.render(api.w, cam, { dt, time }); r.gl.finish(); };

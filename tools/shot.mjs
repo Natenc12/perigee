@@ -1,9 +1,9 @@
 // node tools/shot.mjs <level-id> [--out shots/x.png] [--moon lat,lon] [--near k] [--t secs settle] [--solve gameSecs] [--look lat,lon | --on entityId] [--zoom 0 (whole globe) .. 1 (close)] [--tilt deg] [--yaw deg] [--size WxH] [--dpr 1] [--q 0..2] [--js "code using P"] 
 //   Renders the real WebGL frame in headless Chromium (software GL: a 1280x720 frame takes a few seconds).
-import { build } from 'esbuild'; import { args } from './lib.mjs'; import { mkdirSync, writeFileSync } from 'node:fs'; import { dirname } from 'node:path'; import { createRequire } from 'node:module';
+import { build } from 'esbuild'; import { args, only } from './lib.mjs'; import { mkdirSync, writeFileSync } from 'node:fs'; import { dirname } from 'node:path'; import { createRequire } from 'node:module';
 const { chromium } = createRequire('/opt/node22/lib/node_modules/')('playwright');
 const a = args(), out = a.out ?? `shots/${a._[0] ?? 'dev'}.png`; mkdirSync(dirname(out), { recursive: true });
-const b = await build({ entryPoints: ['src/dev.ts'], bundle: true, format: 'iife', write: false, target: 'es2022', logLevel: 'error' });
+const b = await build({ entryPoints: ['src/dev.ts'], bundle: true, format: 'iife', write: false, target: 'es2022', logLevel: 'error', plugins: only(a._) });
 const [W, H] = (a.size ?? '1280x720').split('x').map(Number);
 const br = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), pg = await br.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: +(a.dpr ?? 1) });
 pg.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|swiftshader/i.test(m.text())) console.log(m.type() + ':', m.text()); }); pg.on('pageerror', (e) => console.log('pageerror:', e.message));

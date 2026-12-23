@@ -10,7 +10,7 @@ export class Camera {
   fov = 30 * DEG; near = 1; far = 140; aspect = 1.6;
   dir: V3 = [0, 0, 1]; dist = 46; eye: V3 = [0, 0, 46]; at: V3 = [0, 0, 0];
   view: M4 = new Float32Array(16); proj: M4 = new Float32Array(16); vp: M4 = new Float32Array(16); inv: M4 = new Float32Array(16);
-  right: V3 = [1, 0, 0]; top: V3 = [0, 1, 0]; shift: [number, number] = [0, 0];
+  right: V3 = [1, 0, 0]; top: V3 = [0, 1, 0]; shift: [number, number] = [0, 0]; back = 1;
   /** Turn around the focus / change tilt, radians. */
   orbit(yaw: number, tilt: number) { this.up = tangent(rotate(this.up, this.focus, yaw), this.focus); this.tilt = clamp(this.tilt + tilt, 0, 78 * DEG); }
   /** Glide the focus toward a direction by at most `max` radians, carrying `up` along without twist. */
@@ -19,7 +19,7 @@ export class Camera {
   level(dt: number, rate = 0.6) { const k = clamp(1 - Math.abs(this.focus[1]) * 1.1, 0, 1); if (k <= 0) return; this.up = tangent(slerp(this.up, tangent([0, 1, 0], this.focus), 1 - Math.exp(-rate * k * dt)), this.focus); }
   update(aspect: number) {
     this.aspect = aspect; const z = this.zoom, narrow = aspect < 1.05;
-    const lean = lerp(0.16, 0.97, smooth(0, 1, Math.pow(z, 0.7))), D = 45 * Math.pow(13 / 45, z), ct = Math.cos(this.tilt), st = Math.sin(this.tilt);
+    const lean = lerp(0.16, 0.97, smooth(0, 1, Math.pow(z, 0.7))), D = 45 * Math.pow(13 / 45, z) * this.back, ct = Math.cos(this.tilt), st = Math.sin(this.tilt);
     this.at = scale(this.focus, R * lean); this.dir = norm([0, 1, 2].map((i) => this.focus[i] * ct - this.up[i] * st) as V3); this.eye = mad(this.at, this.dir, D); this.dist = Math.hypot(...this.eye);
     const fy = narrow ? 2 * Math.atan(Math.tan(this.fov / 2) * Math.min(1.95, 1.05 / aspect)) : this.fov;
     this.view.set(lookAt(this.eye, this.at, this.up)); this.proj.set(perspective(fy, aspect, this.near, this.far)); this.proj[8] = this.shift[0]; this.proj[9] = this.shift[1];

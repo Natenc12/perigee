@@ -25,6 +25,6 @@ export async function open(o = {}) {
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const a = {}; for (let i = 2; i < process.argv.length; i++) if (process.argv[i].startsWith('--')) { const v = process.argv[i + 1]; a[process.argv[i].slice(2)] = !v || v.startsWith('--') ? true : v; }
-  const save = a.finished ? { progress: { unlocked: 12, done: {}, finished: true, last: 0 }, settings: {} } : a.chapter ? { progress: { unlocked: 12, done: {}, finished: false, last: 0 }, settings: {} } : undefined;
+  const save = a.finished ? { progress: { unlocked: 12, done: {}, finished: true, last: 0 }, settings: { quality: a.hq ? 'high' : 'medium' } } : a.chapter ? { progress: { unlocked: 12, done: {}, finished: false, last: 0 }, settings: { quality: a.hq ? 'high' : 'medium' } } : undefined;
   const g = await open({ size: a.size, touch: a.touch, save }); try { const n = a.shots === true || !a.shots ? 'drive' : a.shots; if (a.chapter) { await g.begin(+a.chapter - 1); await g.page.waitForFunction(() => window.perigee.mode === 'play', null, { timeout: 40000 }); } await g.ff(+(a.t ?? 2)); if (a.js) console.log(await g.js((s) => (0, eval)(s), a.js)); await g.shot(n); } finally { await g.close(); }
 }

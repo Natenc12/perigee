@@ -21,7 +21,7 @@ const SH = 2048;
 
 export class Renderer {
   readonly gl: GL; readonly planet: Planet; readonly batches: Batches; readonly post: Post; readonly sky: Sky; readonly actors: Actors; readonly fx: Fx;
-  pal!: Palette; col: Record<string, number[]> = {}; quality: Quality = 2; scale = 1; lost = false;
+  pal!: Palette; col: Record<string, number[]> = {}; quality: Quality = 2; scale = 1; /** internal pixels per screen pixel before auto-scaling: ordinary monitors get a finer plate than they can show */ plate = 1; lost = false;
   private ubo: WebGLBuffer; private ub = new Float32Array(16 + 16 + 4 * 12 + 16 * 8 + 4); private shTex: WebGLTexture; private shFb: WebGLFramebuffer; private shRes = SH; private shM: M4 = new Float32Array(16);
   /** Lights gathered for this frame: position, radius, tint, intensity. Actors/props may push before draw. */
   lights: { p: V3; r: number; c: number[]; k: number }[] = [];
@@ -41,7 +41,7 @@ export class Renderer {
   }
   /** World events, forwarded by the shell each step. */
   event(e: GameEvent, w: World) { this.actors.event(e, w); this.fx.event(e, w); }
-  resize(cssW: number, cssH: number, dpr: number) { const w = Math.max(2, Math.round(cssW * dpr)), h = Math.max(2, Math.round(cssH * dpr)); if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; } this.post.resize(Math.max(2, Math.round(w * this.scale)), Math.max(2, Math.round(h * this.scale)), this.quality > 1 ? 4 : this.quality ? 2 : 0); }
+  resize(cssW: number, cssH: number, dpr: number) { const w = Math.max(2, Math.round(cssW * dpr)), h = Math.max(2, Math.round(cssH * dpr)); if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; } this.post.resize(Math.max(2, Math.round(w * this.scale * this.plate)), Math.max(2, Math.round(h * this.scale * this.plate)), this.quality > 1 ? 4 : this.quality ? 2 : 0); }
 
   render(w: World, cam: Camera, o: FrameOpts) {
     const gl = this.gl; if (gl.isContextLost()) return; const P = this.pal, C = this.col, { batches } = this;
@@ -69,7 +69,7 @@ export class Renderer {
     if (this.ghost) { const g = scale(this.ghost.dir, w.moonR), a = this.ghost.a; gl.blendFunc(gl.ONE, gl.ONE); this.sky.glow(g, this.moonSize * 1.5, C.lamp, 0.55 * a, cam.right, cam.top, 0.55); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); this.sky.moon(g, this.moonSize, 1, 0, C.lamp); }
     if (this.ghostTarget) { const t = this.ghostTarget, p = scale(t, R + w.terrain.height(t) + 0.5); gl.blendFunc(gl.ONE, gl.ONE); this.sky.glow(p, 1.1 + 0.25 * Math.sin(o.time * 4), C.lamp, 0.9, cam.right, cam.top, 0.5); }
     gl.depthMask(true); gl.disable(gl.BLEND); this.post.resolve();
-    this.post.finish(this.canvas.width, this.canvas.height, { ink: C.ink, inkK: o.inkK ?? 1, bloom: P.bloom, time: o.time, near: cam.near, far: cam.far, fade: o.fade ?? 0, fadeCol: o.fadeCol ? rgb(o.fadeCol) : C.skyTop, vig: 0.5, sat: 1.06, scale: Math.max(1, this.post.h / 900) });
+    this.post.finish(this.canvas.width, this.canvas.height, { ink: C.ink, inkK: o.inkK ?? 1, bloom: P.bloom, time: o.time, near: cam.near, far: cam.far, fade: o.fade ?? 0, fadeCol: o.fadeCol ? rgb(o.fadeCol) : C.skyTop, vig: 0.5, sat: 1.06, scale: Math.max(1, this.post.h / 900), taps: [1, 2, 4][this.quality] });
   }
   moonSize = 1.75; /** Hint moon and the spot it is pointing at. */ ghost: { dir: V3; a: number } | null = null; ghostTarget: V3 | null = null;
 }

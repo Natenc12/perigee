@@ -19,7 +19,7 @@ const NAMES: Record<string, string> = { ebba: 'Ebba', flora: 'Flora' };
 export class Game implements Host {
   readonly levels: LevelDef[] = LEVELS; readonly cam = new Camera(); readonly dir = new Director(this.cam); readonly input: Input;
   world!: World; mode: Mode = 'loading'; index = 0; paused = false; time = 0;
-  private acc = 0; private lastT = 0; private fade = 1; private fadeTo = 1; private fadeRate = 1.6; private busyLoading = false; private token = 0;
+  private acc = 0; private aside = 1; private lastT = 0; private fade = 1; private fadeTo = 1; private fadeRate = 1.6; private busyLoading = false; private token = 0;
   private dragging = false; private dragSign = 1; private dragIdle = 0; private pulse = 0; private hoverAt: { x: number; y: number } | null = null; private cycleId: string | null = null; private cycleT = 0; private hudT = 0; private lastTick = 0;
   private hintUntil: { until?: string; t: number } | null = null; private stats = { secs: 0, douses: 0, swims: 0 }; private sinceProgress = 0;
   private ghost: { steps: { moon?: V3; near?: number; target?: V3 }[]; i: number; t: number; dir: V3; a: number } | null = null; private emaDt = 1 / 60; private slow = 0; private good = 0; private speech: Promise<void> = Promise.resolve();
@@ -137,7 +137,8 @@ export class Game implements Host {
     this.dragIdle += dt; this.sinceProgress += dt; this.stepGhost(dt); this.checkHint(dt);
     const moving = this.dragging || this.dragIdle < 0.35, rings = this.settings.rings; this.r.planet.pull = damp(this.r.planet.pull, this.mode === 'title' || rings === 'never' ? 0 : rings === 'always' ? 0.8 : moving && (this.mode === 'play' || this.mode === 'free') ? 1 : 0, moving ? 5 : 1.4, dt); this.pulse = damp(this.pulse, moving && this.mode !== 'title' ? 1 : 0, 4, dt);
     this.fade = damp2(this.fade, this.fadeTo, this.fadeRate, dt);
-    this.r.resize(this.vw, this.vh, Math.min(devicePixelRatio || 1, this.r.quality > 1 ? 2 : 1.75)); this.cam.update(this.vw / Math.max(1, this.vh));
+    const dpr = devicePixelRatio || 1; this.r.plate = this.r.quality > 1 && dpr < 1.4 ? 1.45 : 1; this.r.resize(this.vw, this.vh, Math.min(dpr, this.r.quality > 1 ? 2 : 1.75));
+    { const t = this.mode === 'title' ? 1 : 0, wide = this.vw / Math.max(1, this.vh) > 1.05; this.aside = this.busyLoading ? t : damp(this.aside, t, 1.1, dt); this.cam.shift = wide ? [-0.4 * this.aside, 0] : [0, -0.3 * this.aside]; this.cam.back = 1 + (wide ? 0.16 : 0.1) * this.aside; } this.cam.update(this.vw / Math.max(1, this.vh));
     this.r.render(w, this.cam, { dt: live ? dt : 0, time: this.time, fade: this.fade, pulse: this.pulse });
     const f = this.cam.focus, tide = P2(dot(w.moon.dir, f)); let surf = 0; { const v = w.water.vel, c = this.focusCells(f); for (const q of c) surf += Math.hypot(v[q * 3], v[q * 3 + 1], v[q * 3 + 2]); surf /= Math.max(1, c.length); }
     this.audio.frame({ dt, time: this.time, world: w, focus: f, zoom: this.cam.zoom, dragging: moving, moonSpeed: Math.hypot(...w.moon.vel), tide, surf, ending: this.finale?.progress ?? 0 });

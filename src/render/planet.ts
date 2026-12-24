@@ -9,6 +9,21 @@ import { GL, Prog, bindTex, buffer, half, program, texture } from './gl.ts';
 import { FRAME, LIGHT, NOISE } from './glsl.ts';
 
 const M = N + 2;
+/** Both meshes are cut up, and only the pieces are drawn that somebody could see: the ground into 6 × 6 patches on each face, the sea into 6 bands. */
+const CUT = 6;
+/** For each patch: the direction of its middle, its reach, the largest radius in it; then the ball round it (middle, radius); cosine and sine of how far beyond the edge of the world it still shows. `at`: its first index, one more than there are patches. */
+interface Patches { d: Float32Array; at: Uint32Array; n: number }
+const FLAT = 11, planes = new Float32Array(16), runs = new Int32Array(6 * CUT * CUT * 2 + 2);
+/** `rows(t)`: which corners a patch has: the first, how many in a row, how many rows, and from one row to the next. */
+function patches(n: number, at: Uint32Array, pos: Float32Array, more: number, rows: (t: number) => [number, number, number, number]): Patches {
+  const d = new Float32Array(n * FLAT); for (let t = 0; t < n; t++) {
+    const [first, wide, high, step] = rows(t); let x = 0, y = 0, z = 0, hi = 0, lo = 1e9, co = 1;
+    for (let j = 0; j < high; j++) for (let i = 0, q = (first + j * step) * 3; i < wide; i++, q += 3) { const a = pos[q], b = pos[q + 1], c = pos[q + 2], l = Math.sqrt(a * a + b * b + c * c); x += a / l; y += b / l; z += c / l; if (l > hi) hi = l; if (l < lo) lo = l; }
+    const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
+    for (let j = 0; j < high; j++) for (let i = 0, q = (first + j * step) * 3; i < wide; i++, q += 3) { const a = pos[q], b = pos[q + 1], c = pos[q + 2], k = (a * x + b * y + c * z) / Math.sqrt(a * a + b * b + c * c); if (k < co) co = k; }
+    hi += more; lo -= more; const mid = (hi + lo) / 2, r = Math.sqrt(Math.max(hi * hi + mid * mid - 2 * hi * mid * co, lo * lo + mid * mid - 2 * lo * mid * co)); d.set([x, y, z, Math.acos(Math.min(1, co)) + 0.002, hi, x * mid, y * mid, z * mid, r + 0.02, 1, 0], t * FLAT);
+  } return { d, at, n };
+}
 
 const TERRAIN_VS = `${FRAME}
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec4 aPaint; layout(location=3) in vec4 aST; /* s,t,face,height */ layout(location=4) in vec3 aCrag; /* which way the whole wall faces */
@@ -59,12 +74,13 @@ const WATER_FS = `${FRAME}${NOISE}${LIGHT}
 in vec3 vP,vD; in vec3 vST; layout(location=0) out vec4 o;
 uniform sampler2DArray uSea,uGround,uFlow,uFloe; uniform vec3 cDeep,cSea,cShallow,cFoam,cIce; uniform float uTH,uPull,uIce,uMean;
 uniform int uGn; uniform vec4 uGf[16]; /* foot of a lamp, its tint's strength */ uniform vec3 uGa[16]; /* along the water toward the eye */ uniform uint uGm[16]; /* its strength at eight distances, four bits each */
-uniform vec4 uSunk[4];
+uniform vec4 uSunk[4]; uniform int uDeep; /* 1: only where nothing can be seen through it, ahead of the ground, which then need not be painted there */ uniform vec4 uHull[8]; /* and not where a boat or a raft lies: what keeps the sea out of them is drawn later */
 float line(float v,float w){ float f=fwidth(v); return 1.-smoothstep(w*f,(w+1.1)*f,abs(fract(v-.5)-.5)); }
 void main(){
   vec2 uv=(vST.xy*${N}.+1.)/${M}.; vec4 s=texture(uSea,vec3(uv,vST.z)); float gh=texture(uGround,vec3((vST.xy*uTH+1.)/(uTH+2.),vST.z)).x;
   float dep=length(vP)-${R.toFixed(1)}-gh; if(dep<-.01) discard;
   vec3 up=normalize(vP), V=normalize(uEye.xyz-vP), L=keyDir(), d=vD, px=dFdx(vP), py=dFdy(vP); float pw=max(length(px),length(py)), lie=abs(dot(normalize(cross(px,py)),up));
+  if(uDeep>0){ bool bare=dep<.53||lie<.901||dot(up,V)<.30; for(int i=0;i<4;i++) bare=bare||(uSunk[i].w>0.&&1.-dot(up,uSunk[i].xyz)<.0053); for(int i=0;i<8;i++) bare=bare||dot(up,uHull[i].xyz)>uHull[i].w; if(bare) discard; } // (the limits are those of al and clear below: this is where it comes to exactly 1. Toward the rim one sheet lies behind another, and there the order in which they are drawn must stay what it was)
   // The edge of the ice is torn by a noise as wide as the edge is soft, which also leaves loose floes outside. fl.w: how near the open water is to freezing.
   float i0=0.,i1=0.,ice=0.,lip=0.; vec4 fl=texture(uFlow,vec3(uv,vST.z)), fo=vec4(0); if(uIce>.5){ i0=vn(d*9.); i1=vn(d*30.+3.); fo=texture(uFloe,vec3(uv,vST.z));
     float e=mix(min(fo.y-.50+(i1-.5)*1.05+(i0-.5)*.4,fo.y*4.-.15),.4,smoothstep(.95,.99,fo.y)); ice=smoothstep(-.012,.02,e); lip=smoothstep(.16,.05,e); fl.w=fo.z*.4; }
@@ -142,11 +158,12 @@ const TERRAIN_DEPTH_VS = `${FRAME} layout(location=0) in vec3 aPos; void main(){
 
 export class Planet {
   private tp: Prog; private wp: Prog; private dp: Prog;
-  private tVao!: WebGLVertexArrayObject; private tCount = 0; private wVao!: WebGLVertexArrayObject; private wCount = 0;
+  private tVao!: WebGLVertexArrayObject; private tCut!: Patches; private wVao!: WebGLVertexArrayObject; private wCut!: Patches;
+  /** no ground lies deeper than this */ private low = R - 2; private sent: World | null = null; private sentAt = -1; private owed = 0;
   private bufs: WebGLBuffer[] = [];
-  readonly floes: Floes; seaTex: WebGLTexture; flowTex: WebGLTexture; groundTex: WebGLTexture | null = null;
+  private clear = new Float32Array(32); readonly floes: Floes; seaTex: WebGLTexture; flowTex: WebGLTexture; groundTex: WebGLTexture | null = null;
   private sea?: Uint16Array; private flow?: Uint16Array; private wet = new Float32Array(6 * N * N);
-  private Q = 160;
+  private Q = 160; /** whose ground the mesh shows */ private made: object | null = null;
   /** 0..1 strength of the tide-ring overlay */ pull = 0;
   /** lamps on the water: foot + strength, bearing of the eye, strength along it; and up to four drowned lamps */
   private gn = 0; private gf = new Float32Array(64); private ga = new Float32Array(48); private gm = new Uint32Array(16); private sunk = new Float32Array(16); private icy = 0; private mean = 0;
@@ -159,15 +176,17 @@ export class Planet {
 
   /** Sculpt the mesh for a world. Yields between faces so the chapter card can keep breathing. */
   *build(w: World, quality: number): Generator<number> {
-    const gl = this.gl, Q = (this.Q = quality > 1 ? 168 : quality > 0 ? 128 : 96), S = Q + 3, V = Q + 1, vn = 6 * V * V;
+    const gl = this.gl, Q = quality > 1 ? 168 : quality > 0 ? 128 : 96; this.wet.fill(0); this.floes.reset(); this.sent = null; this.owed = 0; if (w.def.ice) for (const _ of this.floes.ready(w)) { void _; yield 0; } // (the first sheet takes as long as four frames: not in one of them)
+    if (this.made === w.terrain && this.Q === Q) return; this.made = null; this.Q = Q; // begun again, or from the title: the same ground is still here
+    const S = Q + 3, V = Q + 1, vn = 6 * V * V;
     const pos = new Float32Array(vn * 3), nor = new Int8Array(vn * 4), crag = new Int8Array(vn * 4), paint = new Uint8Array(vn * 4), st = new Float32Array(vn * 4), idx = new Uint32Array(6 * Q * Q * 6), hs = new Uint16Array(6 * (Q + 2) * (Q + 2));
-    const ext = new Float32Array(S * S * 3), eh = new Float32Array(S * S), pt: Paint = [0, 0, 0, 0], sl = new Float32Array(V * V); let vi = 0, ii = 0;
+    const ext = new Float32Array(S * S * 3), eh = new Float32Array(S * S), pt: Paint = [0, 0, 0, 0], sl = new Float32Array(V * V), n: V3 = [0, 0, 0], cutAt = new Uint32Array(6 * CUT * CUT + 1); let vi = 0, ii = 0;
     for (let f = 0; f < 6; f++) {
       const pc = new Uint8Array(S * S * 4);
       for (let j = 0; j < S; j++) { for (let i = 0; i < S; i++) {
         const d = faceDir(f, (i - 1) / Q, (j - 1) / Q), h = w.terrain.height(d, pt), k = j * S + i, r = R + h;
         eh[k] = h; ext[k * 3] = d[0] * r; ext[k * 3 + 1] = d[1] * r; ext[k * 3 + 2] = d[2] * r; for (let m = 0; m < 4; m++) pc[k * 4 + m] = Math.min(255, pt[m] * 255);
-      } if (j % 40 === 39) yield (f + j / S) / 6; }
+      } if (j % 40 === 39) yield (f + (0.5 * j) / S) / 6; }
       const base = vi, at2: [number, number] = [0, 0];
       // Where a crag runs slantwise through the grid its lip would come out as a row of teeth. Each corner beside a steep drop slides along the ground to the lip (or, from below, to the foot) of it; those on the rim of a face stay, the next face must meet them.
       const slip = (i: number, j: number) => {
@@ -177,24 +196,24 @@ export class Planet {
         let [x, y] = T; if (!x && !y) return false; if (x && y) { const q = x * x + y * y, X = (x * y * y) / q; y = (y * x * x) / q; x = X; } at2[0] += clamp(x, -0.8, 0.8) / Q; at2[1] += clamp(y, -0.8, 0.8) / Q; return true;
       };
       for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
-        const k = (j + 1) * S + i + 1, P = (q: number): V3 => [ext[q * 3], ext[q * 3 + 1], ext[q * 3 + 2]];
-        const n = norm(cross(sub(P(k + 1), P(k - 1)), sub(P(k + S), P(k - S))));
-        if (slip(i, j)) { const d = faceDir(f, at2[0], at2[1]), h = w.terrain.height(d, pt), v = vi * 4; pos.set(scale(d, R + h), vi * 3); for (let m = 0; m < 4; m++) paint[v + m] = Math.min(255, pt[m] * 255); st.set([at2[0], at2[1], f, h], v); } else { pos.set(P(k), vi * 3); paint.set(pc.subarray(k * 4, k * 4 + 4), vi * 4); st.set([i / Q, j / Q, f, eh[k]], vi * 4); }
+        const k = (j + 1) * S + i + 1, k3 = k * 3, S3 = S * 3, ax = ext[k3 + 3] - ext[k3 - 3], ay = ext[k3 + 4] - ext[k3 - 2], az = ext[k3 + 5] - ext[k3 - 1], bx = ext[k3 + S3] - ext[k3 - S3], by = ext[k3 + S3 + 1] - ext[k3 - S3 + 1], bz = ext[k3 + S3 + 2] - ext[k3 - S3 + 2];
+        n[0] = ay * bz - az * by; n[1] = az * bx - ax * bz; n[2] = ax * by - ay * bx; const nl = Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) || 1; n[0] /= nl; n[1] /= nl; n[2] /= nl;
+        if (slip(i, j)) { const d = faceDir(f, at2[0], at2[1]), h = w.terrain.height(d, pt), v = vi * 4; pos.set(scale(d, R + h), vi * 3); for (let m = 0; m < 4; m++) paint[v + m] = Math.min(255, pt[m] * 255); st.set([at2[0], at2[1], f, h], v); } else { const v = vi * 4, w3 = vi * 3; for (let m = 0; m < 3; m++) pos[w3 + m] = ext[k3 + m]; for (let m = 0; m < 4; m++) paint[v + m] = pc[k * 4 + m]; st[v] = i / Q; st[v + 1] = j / Q; st[v + 2] = f; st[v + 3] = eh[k]; }
         nor[vi * 4] = n[0] * 127; nor[vi * 4 + 1] = n[1] * 127; nor[vi * 4 + 2] = n[2] * 127;
-        sl[j * V + i] = 1 - dot(n, faceDir(f, i / Q, j / Q)); vi++;
+        sl[j * V + i] = 1 - dot(n, faceDir(f, i / Q, j / Q)); vi++; if (i === Q && j % 24 === 23) yield (f + 0.5 + (0.3 * j) / V) / 6;
       }
       // A cliff is cut slantwise through the grid, so the normals along it flicker from corner to corner and the light would run down it in splinters. Every steep corner also learns which way its whole neighbourhood leans.
       const D = 3; crag.set(nor.subarray(base * 4, vi * 4), base * 4);
       for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
-        let near = 0; for (let y = Math.max(0, j - 1); y <= Math.min(V - 1, j + 1); y++) for (let x = Math.max(0, i - 1); x <= Math.min(V - 1, i + 1); x++) near = Math.max(near, sl[y * V + x]); if (near < 0.12) continue;
+        if (!i && j % 24 === 23) yield (f + 0.8 + (0.1 * j) / V) / 6; let near = 0; for (let y = Math.max(0, j - 1); y <= Math.min(V - 1, j + 1); y++) for (let x = Math.max(0, i - 1); x <= Math.min(V - 1, i + 1); x++) near = Math.max(near, sl[y * V + x]); if (near < 0.12) continue;
         const o = (base + j * V + i) * 4, u = faceDir(f, i / Q, j / Q), a0 = nor[o], a1 = nor[o + 1], a2 = nor[o + 2], k0 = a0 * u[0] + a1 * u[1] + a2 * u[2]; let X = 0, Y = 0, Z = 0;
         for (let y = Math.max(0, j - D); y <= Math.min(V - 1, j + D); y++) for (let x = Math.max(0, i - D); x <= Math.min(V - 1, i + D); x++) {
           const q = y * V + x, e = sl[q]; if (e < 0.08) continue; const p = (base + q) * 4, b0 = nor[p], b1 = nor[p + 1], b2 = nor[p + 2], kb = b0 * u[0] + b1 * u[1] + b2 * u[2], side = (a0 - u[0] * k0) * (b0 - u[0] * kb) + (a1 - u[1] * k0) * (b1 - u[1] * kb) + (a2 - u[2] * k0) * (b2 - u[2] * kb); if (side < 0) continue; // the far wall of a narrow ridge has its own opinion
           const W = e * e * side; X += b0 * W; Y += b1 * W; Z += b2 * W; }
         if (X || Y || Z) { const c = norm([X, Y, Z]); crag[o] = c[0] * 127; crag[o + 1] = c[1] * 127; crag[o + 2] = c[2] * 127; }
       }
-      for (let j = 0; j < Q; j++) for (let i = 0; i < Q; i++) { const a = base + j * V + i, b = a + 1, c = a + V, e = c + 1, H = (q: number) => st[q * 4 + 3], t = Math.abs(H(a) - H(e)) - Math.abs(H(b) - H(c)); if (Math.abs(t) > 0.04 ? t < 0 : (i + j) & 1) { // fold each square along the level: lips run straight instead of in teeth
-           idx.set([a, b, e, a, e, c], ii); } else idx.set([a, b, c, b, e, c], ii); ii += 6; }
+      for (let t = 0; t < CUT * CUT; t++) { cutAt[f * CUT * CUT + t] = ii; const i0 = t % CUT, j0 = (t / CUT) | 0; for (let j = ((j0 * Q) / CUT) | 0, J = (((j0 + 1) * Q) / CUT) | 0; j < J; j++) for (let i = ((i0 * Q) / CUT) | 0, I = (((i0 + 1) * Q) / CUT) | 0; i < I; i++) { const a = base + j * V + i, b = a + 1, c = a + V, e = c + 1, H = (q: number) => st[q * 4 + 3], t = Math.abs(H(a) - H(e)) - Math.abs(H(b) - H(c)); if (Math.abs(t) > 0.04 ? t < 0 : (i + j) & 1) { // fold each square along the level: lips run straight instead of in teeth
+           idx.set([a, b, e, a, e, c], ii); } else idx.set([a, b, c, b, e, c], ii); ii += 6; } }
       // height texture: texel centres at (i+.5)/Q with a one-texel border
       const T2 = Q + 2, u = (x: number) => x * Q + 1;
       for (let j = 0; j < T2; j++) for (let i = 0; i < T2; i++) {
@@ -207,19 +226,22 @@ export class Planet {
     this.tVao = gl.createVertexArray()!; gl.bindVertexArray(this.tVao); this.bufs = [];
     const at = (l: number, data: ArrayBufferView, size: number, type: number, nrm = false) => { this.bufs.push(buffer(gl, data)); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, type, nrm, 0, 0); };
     at(0, pos, 3, gl.FLOAT); gl.bindBuffer(gl.ARRAY_BUFFER, null); this.bufs.push(buffer(gl, nor)); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.BYTE, true, 4, 0);
-    at(2, paint, 4, gl.UNSIGNED_BYTE, true); at(3, st, 4, gl.FLOAT); this.bufs.push(buffer(gl, crag)); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.BYTE, true, 4, 0); this.bufs.push(buffer(gl, idx, gl.ELEMENT_ARRAY_BUFFER)); gl.bindVertexArray(null); this.tCount = idx.length;
+    at(2, paint, 4, gl.UNSIGNED_BYTE, true); at(3, st, 4, gl.FLOAT); this.bufs.push(buffer(gl, crag)); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.BYTE, true, 4, 0); this.bufs.push(buffer(gl, idx, gl.ELEMENT_ARRAY_BUFFER)); gl.bindVertexArray(null);
+    cutAt[6 * CUT * CUT] = ii; const edge = (k: number) => ((k * Q) / CUT) | 0; this.tCut = patches(6 * CUT * CUT, cutAt, pos, 0, (t) => { const f = (t / (CUT * CUT)) | 0, i = t % CUT, j = ((t / CUT) | 0) % CUT; return [f * V * V + edge(j) * V + edge(i), edge(i + 1) - edge(i) + 1, edge(j + 1) - edge(j) + 1, V]; }); let low = 1e9; for (let i = 0; i < vn; i++) low = Math.min(low, st[i * 4 + 3]); this.low = R + low - 0.01; this.beyond(this.tCut); this.beyond(this.wCut);
     if (this.groundTex) gl.deleteTexture(this.groundTex);
-    this.groundTex = texture(gl, { w: Q + 2, h: Q + 2, layers: 6, internal: gl.R16F, format: gl.RED, type: gl.HALF_FLOAT, data: hs }); this.wet.fill(0); this.floes.reset();
+    this.groundTex = texture(gl, { w: Q + 2, h: Q + 2, layers: 6, internal: gl.R16F, format: gl.RED, type: gl.HALF_FLOAT, data: hs }); this.made = w.terrain;
   }
   private buildWater() {
-    const gl = this.gl, Q = 96, V = Q + 1, dir = new Float32Array(6 * V * V * 3), st = new Float32Array(6 * V * V * 3), idx = new Uint32Array(6 * Q * Q * 6); let v = 0, k = 0;
-    for (let f = 0; f < 6; f++) { const b = v; for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) { dir.set(faceDir(f, i / Q, j / Q), v * 3); st.set([i / Q, j / Q, f], v * 3); v++; } for (let j = 0; j < Q; j++) for (let i = 0; i < Q; i++) { const a = b + j * V + i; idx.set([a, a + 1, a + V, a + 1, a + V + 1, a + V], k); k += 6; } }
-    this.wVao = gl.createVertexArray()!; gl.bindVertexArray(this.wVao); buffer(gl, dir); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); buffer(gl, st); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0); buffer(gl, idx, gl.ELEMENT_ARRAY_BUFFER); gl.bindVertexArray(null); this.wCount = idx.length;
+    const gl = this.gl, Q = 96, V = Q + 1, dir = new Float32Array(6 * V * V * 3), st = new Float32Array(6 * V * V * 3), idx = new Uint32Array(6 * Q * Q * 6), at = new Uint32Array(6 * CUT + 1), W = Q / CUT; let v = 0, k = 0;
+    for (let f = 0; f < 6; f++) { const b = v; for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) { dir.set(faceDir(f, i / Q, j / Q), v * 3); st.set([i / Q, j / Q, f], v * 3); v++; } for (let j = 0; j < Q; j++) { if (j % W === 0) at[f * CUT + j / W] = k; for (let i = 0; i < Q; i++) { const a = b + j * V + i; idx.set([a, a + 1, a + V, a + 1, a + V + 1, a + V], k); k += 6; } } } // (in bands of whole rows: where one sheet of water lies over another, what is seen depends on which was drawn first)
+    this.wVao = gl.createVertexArray()!; gl.bindVertexArray(this.wVao); buffer(gl, dir); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); buffer(gl, st); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0); buffer(gl, idx, gl.ELEMENT_ARRAY_BUFFER); gl.bindVertexArray(null); at[6 * CUT] = k; for (let i = 0; i < dir.length; i++) dir[i] *= R; this.wCut = patches(6 * CUT, at, dir, 3, (t) => [((t / CUT) | 0) * V * V + (t % CUT) * W * V, V, W + 1, V]); // (no sea stands three above or below its rest)
   }
   /** Push the simulated sea to the GPU. */
   upload(w: World, dt: number) {
-    const gl = this.gl, W = w.water, dry = Math.exp(-dt * 0.22), ice = !!w.def.ice; this.icy = ice ? 1 : 0; this.mean = w.sea; if (ice) this.floes.update(w);
-    { let n = 0; this.sunk.fill(0); for (const l of w.lamps) if (n < 4 && !l.lit) { const k = smooth(0.12, 0.45, sample(W.d, l.at)); if (k > 0) { this.sunk.set(l.at, n * 4); this.sunk[n++ * 4 + 3] = k; } } } let [sea, flow] = W.pack(dry, ice ? w.cold : null) ?? [];
+    const gl = this.gl, W = w.water, ice = !!w.def.ice; this.icy = ice ? 1 : 0; this.mean = w.sea; const still = w === this.sent && w.steps === this.sentAt; if (ice && !(still && this.floes.idle)) this.floes.update(w);
+    { let n = 0; this.sunk.fill(0); for (const l of w.lamps) if (n < 4 && !l.lit) { const k = smooth(0.12, 0.45, sample(W.d, l.at)); if (k > 0) { this.sunk.set(l.at, n * 4); this.sunk[n++ * 4 + 3] = k; } } } 
+    this.owed += dt; if (still && this.owed < 0.05) return; const dry = Math.exp(-this.owed * 0.22); this.owed = 0; this.sent = w; this.sentAt = w.steps; // no step since: the same sea (screens faster than sixty, or a game at rest)
+    let [sea, flow] = W.pack(dry, ice ? w.cold : null) ?? [];
     if (!sea || !flow) { // no WebAssembly: the same thing by hand
       const B = grid().border, wet = this.wet; sea = this.sea ??= new Uint16Array(B.length * 4); flow = this.flow ??= new Uint16Array(B.length * 4); for (let c = 0; c < wet.length; c++) wet[c] = W.d[c] > 0.015 ? 1 : wet[c] * dry;
       for (let i = 0, o = 0; i < B.length; i++, o += 4) { const c = B[i]; sea[o] = half(W.surf[c]); sea[o + 1] = half(W.speed[c]); sea[o + 2] = half(W.foam[c]); sea[o + 3] = half(wet[c]); flow[o] = half(W.vel[c * 3]); flow[o + 1] = half(W.vel[c * 3 + 1]); flow[o + 2] = half(W.vel[c * 3 + 2]); flow[o + 3] = !ice ? 0 : W.open[c] ? half(w.cold[c] * 0.4) : 0x3c00; }
@@ -245,18 +267,33 @@ export class Planet {
     this.gn = n;
   }
   private day = 1;
-  drawShadow() { this.dp.use(); this.gl.bindVertexArray(this.tVao); this.gl.drawElements(this.gl.TRIANGLES, this.tCount, this.gl.UNSIGNED_INT, 0); }
-  drawTerrain(col: Record<string, number[]>, snow: number) {
+  /** How far round the ball of solid ground each patch can be seen. */
+  private beyond(c: Patches) { for (let t = 0, o = 0; t < c.n; t++, o += FLAT) { const a = c.d[o + 3] + Math.acos(Math.min(1, this.low / c.d[o + 4])); c.d[o + 9] = Math.cos(a); c.d[o + 10] = Math.sin(a); } }
+  /** Draw the patches of a mesh that can be seen from `eye`, or, without `vp`, along parallel rays from that direction. What is left out lies wholly behind the ball of solid ground, or outside the picture. */
+  private patchwork(c: Patches, eye: ArrayLike<number>, vp?: Float32Array) {
+    const gl = this.gl, { d, at, n } = c, D = Math.hypot(eye[0], eye[1], eye[2]), cr = vp ? Math.min(1, this.low / D) : 0, sr = Math.sqrt(1 - cr * cr), ex = eye[0] / D, ey = eye[1] / D, ez = eye[2] / D; let k = 0;
+    if (vp) for (let i = 0; i < 4; i++) { const s = i & 1 ? -1 : 1, a = i >> 1, o = i * 4; for (let j = 0; j < 4; j++) planes[o + j] = vp[j * 4 + 3] + s * vp[j * 4 + a]; const l = 1 / Math.hypot(planes[o], planes[o + 1], planes[o + 2]); for (let j = 0; j < 4; j++) planes[o + j] *= l; }
+    for (let t = 0, o = 0; t < n; t++, o += FLAT) {
+      let see = cr < -d[o + 9] /* it reaches all the way round */ || d[o] * ex + d[o + 1] * ey + d[o + 2] * ez >= cr * d[o + 9] - sr * d[o + 10] - 1e-4;
+      if (see && vp) for (let p = 0; p < 16; p += 4) if (planes[p] * d[o + 5] + planes[p + 1] * d[o + 6] + planes[p + 2] * d[o + 7] + planes[p + 3] < -d[o + 8]) { see = false; break; }
+      if (!see) continue; if (k && runs[k - 1] === at[t]) runs[k - 1] = at[t + 1]; else { runs[k++] = at[t]; runs[k++] = at[t + 1]; }
+    }
+    for (let i = 0; i < k; i += 2) gl.drawElements(gl.TRIANGLES, runs[i + 1] - runs[i], gl.UNSIGNED_INT, runs[i] * 4);
+  }
+  drawShadow(key: V3) { this.dp.use(); this.gl.bindVertexArray(this.tVao); this.patchwork(this.tCut, key); }
+  drawTerrain(col: Record<string, number[]>, snow: number, eye: V3, vp: Float32Array) {
     const gl = this.gl, p = this.tp; p.use(); bindTex(gl, 1, this.seaTex, gl.TEXTURE_2D_ARRAY); bindTex(gl, 2, this.groundTex, gl.TEXTURE_2D_ARRAY); gl.uniform1i(p.u('uSea'), 1); gl.uniform1i(p.u('uGround'), 2); gl.uniform1f(p.u('uTH'), this.Q); gl.uniform1i(p.u('uShadowMap'), 0); gl.uniform1f(p.u('uSnow'), snow);
     for (const [k, v] of [['cSand', 'sand'], ['cWet', 'wet'], ['cGrass', 'grass'], ['cMeadow', 'meadow'], ['cRock', 'rock'], ['cPath', 'path'], ['cStone', 'stone'], ['cGarden', 'garden'], ['cSnow', 'snow']]) gl.uniform3fv(p.u(k), col[v]);
-    gl.bindVertexArray(this.tVao); gl.drawElements(gl.TRIANGLES, this.tCount, gl.UNSIGNED_INT, 0);
+    gl.bindVertexArray(this.tVao); this.patchwork(this.tCut, eye, vp);
   }
-  drawWater(col: Record<string, number[]>) {
+  /** With `hulls` (see Actors): only the open sea nothing shows through, before the ground is painted (depth on, no blending); afterwards, without them, the rest. */
+  drawWater(col: Record<string, number[]>, eye: V3, vp: Float32Array, hulls: number[] | null = null) {
+    const deep = !!hulls; if (hulls && hulls.length > 32) return; // (more than the shader can keep clear of: then all of it comes afterwards)
     const gl = this.gl, p = this.wp, S = col.sky; p.use(); this.day = 1 - 0.75 * Math.min(1, Math.max(0, (0.21 * S[0] + 0.72 * S[1] + 0.07 * S[2] - 0.12) / 0.28));
-    gl.uniform1i(p.u('uGn'), this.gn); if (this.gn) { gl.uniform4fv(p.u('uGf'), this.gf); gl.uniform3fv(p.u('uGa'), this.ga); gl.uniform1uiv(p.u('uGm'), this.gm); } gl.uniform4fv(p.u('uSunk'), this.sunk); gl.uniform1f(p.u('uIce'), this.icy); gl.uniform1f(p.u('uMean'), this.mean); bindTex(gl, 1, this.seaTex, gl.TEXTURE_2D_ARRAY); bindTex(gl, 2, this.groundTex, gl.TEXTURE_2D_ARRAY); bindTex(gl, 3, this.flowTex, gl.TEXTURE_2D_ARRAY); bindTex(gl, 4, this.floes.tex, gl.TEXTURE_2D_ARRAY); gl.uniform1i(p.u('uFloe'), 4);
+    gl.uniform1i(p.u('uDeep'), deep ? 1 : 0); if (hulls) { for (let i = 0; i < 32; i++) this.clear[i] = i < hulls.length ? hulls[i] : i % 4 === 3 ? 2 : 0; gl.uniform4fv(p.u('uHull'), this.clear); } gl.uniform1i(p.u('uGn'), this.gn); if (this.gn) { gl.uniform4fv(p.u('uGf'), this.gf); gl.uniform3fv(p.u('uGa'), this.ga); gl.uniform1uiv(p.u('uGm'), this.gm); } gl.uniform4fv(p.u('uSunk'), this.sunk); gl.uniform1f(p.u('uIce'), this.icy); gl.uniform1f(p.u('uMean'), this.mean); bindTex(gl, 1, this.seaTex, gl.TEXTURE_2D_ARRAY); bindTex(gl, 2, this.groundTex, gl.TEXTURE_2D_ARRAY); bindTex(gl, 3, this.flowTex, gl.TEXTURE_2D_ARRAY); bindTex(gl, 4, this.floes.tex, gl.TEXTURE_2D_ARRAY); gl.uniform1i(p.u('uFloe'), 4);
     gl.uniform1i(p.u('uShadowMap'), 0); gl.uniform1i(p.u('uSea'), 1); gl.uniform1i(p.u('uGround'), 2); gl.uniform1i(p.u('uFlow'), 3); gl.uniform1f(p.u('uTH'), this.Q); gl.uniform1f(p.u('uPull'), this.pull);
     for (const [k, v] of [['cDeep', 'deep'], ['cSea', 'sea'], ['cShallow', 'shallow'], ['cFoam', 'foam'], ['cIce', 'snow']]) gl.uniform3fv(p.u(k), col[v]);
-    gl.bindVertexArray(this.wVao); gl.drawElements(gl.TRIANGLES, this.wCount, gl.UNSIGNED_INT, 0);
+    gl.bindVertexArray(this.wVao); this.patchwork(this.wCut, eye, vp);
   }
 }
 void FACES;

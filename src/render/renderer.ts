@@ -73,10 +73,10 @@ export class Renderer {
     const L = this.lights.map((l) => ({ l, s: l.k * l.r - Math.max(0, len(sub(l.p, cam.eye)) - cam.dist + R * 0.3) * 0.12 })).sort((a, b) => b.s - a.s).slice(0, 16).map((x) => x.l);
     for (let i = 0; i < 16; i++) L[i] ? v4(L[i].p, L[i].r) : v4([0, 0, 0], 0); for (let i = 0; i < 16; i++) L[i] ? v4(L[i].c, L[i].k) : v4([0, 0, 0], 0); new Int32Array(u.buffer, k * 4, 1)[0] = L.length;
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, u); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.ubo);
-    bindTex(gl, 0, null); gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb); gl.viewport(0, 0, this.shRes, this.shRes); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3); this.planet.drawShadow(); batches.draw(true); gl.disable(gl.POLYGON_OFFSET_FILL);
+    bindTex(gl, 0, null); gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb); gl.viewport(0, 0, this.shRes, this.shRes); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3); this.planet.drawShadow(key); batches.draw(true); gl.disable(gl.POLYGON_OFFSET_FILL);
     this.post.begin(); bindTex(gl, 0, this.shTex);
-    this.planet.drawTerrain(C, P === PALETTES.ice ? 1 : 0); batches.draw(); this.actors.drawOpaque(w, cam, o); gl.depthFunc(gl.LEQUAL); this.sky.draw(cam.inv, C, P.stars); gl.depthFunc(gl.LESS);
-    gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); this.planet.lamps(w, L, cam.eye); bindTex(gl, 0, this.shTex); this.planet.drawWater(C);
+    this.planet.lamps(w, L, cam.eye); bindTex(gl, 0, this.shTex); this.planet.drawWater(C, cam.eye, cam.vp, this.actors.hulls); this.planet.drawTerrain(C, P === PALETTES.ice ? 1 : 0, cam.eye, cam.vp); batches.draw(); this.actors.drawOpaque(w, cam, o); gl.depthFunc(gl.LEQUAL); this.sky.draw(cam.inv, C, P.stars); gl.depthFunc(gl.LESS);
+    gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); bindTex(gl, 0, this.shTex); this.planet.drawWater(C, cam.eye, cam.vp);
     gl.depthMask(false); this.actors.drawBlend(w, cam, o); this.fx.drawBlend(w, cam, o);
     this.heavens(w, cam, o);
     gl.depthMask(true); gl.disable(gl.BLEND); this.post.resolve();

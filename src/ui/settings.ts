@@ -19,7 +19,7 @@ export class SettingsPanel implements Panel {
   constructor(private c: Ctx, private done: () => void, private changed: () => void, controls: () => void) {
     this.leaf.style.backgroundImage = paperTile(); trim(this.leaf, 12); this.leaf.append(h('h2', 'cn', 'Settings'), this.rows, this.end, this.markEl); this.el.append(h('div', 'wash'), this.leaf);
     for (const r of ROWS) this.rows.append(r.opts ? this.choice(r.k, r.label, r.opts) : this.slider(r.k as 'music' | 'sound', r.label));
-    const row = h('div', 'row', '<span class="lab"><span>Controls</span></span>'), go = h('button', 'go', '<span>Look them up</span>', { 'data-f': '', 'aria-label': 'Look up the controls' }); go.onclick = controls; row.append(go); this.rows.append(row); this.foot();
+    const row = h('div', 'row', '<span class="lab"><span>Controls</span></span>'), go = h('button', 'go', '<span>Look them up</span>', { 'data-f': '', 'aria-label': 'Look up the controls' }); go.onclick = controls; row.append(go); this.rows.append(row, h('p', 'about', 'Perigee. A lamplighter, a moon, thirteen nights. Everything in it is made in code, and set in the Fell Types, after Igino Marini. What you have lit is remembered by this browser and by nobody else.')); this.foot();
     this.rows.addEventListener('scroll', () => { if (this.cur && this.rows.contains(this.cur)) this.stand(this.cur, true); }, { passive: true });
   }
   back = () => { if (this.asking) { this.asking = false; this.foot('erase'); } else this.done(); };

@@ -96,6 +96,12 @@ export class Terrain {
 
   private pt: Paint = [0, 0, 0, 0];
   /** Height at unit direction p. If `paint` is given it receives the paint channels. */
+  private memo = new Float64Array(4096).fill(NaN); private known = -1;
+  /** `height` of a place that will be asked about again: every frame somebody wants to know what a post or a moored boat stands on. The same number, remembered until another place takes its seat. */
+  spot(p: V3): number {
+    const m = this.memo; if (this.known !== this.ops.length) { m.fill(NaN); this.known = this.ops.length; } const k = Math.imul((p[0] * 1e7) | 0, 73856093) ^ Math.imul((p[1] * 1e7) | 0, 19349663) ^ Math.imul((p[2] * 1e7) | 0, 83492791), o = ((k ^ (k >>> 11) ^ (k >>> 22)) & 1023) << 2;
+    if (m[o] !== p[0] || m[o + 1] !== p[1] || m[o + 2] !== p[2]) { m[o + 3] = this.height(p); m[o] = p[0]; m[o + 1] = p[1]; m[o + 2] = p[2]; } return m[o + 3];
+  }
   height(p: V3, paint?: Paint): number {
     const pt = paint ?? this.pt; pt[0] = pt[1] = pt[2] = pt[3] = 0;
     const s = this.seed, F = this.floorFreq;
@@ -132,15 +138,16 @@ export function polyline(pts: V3[], hs: number[], curve = true) {
   let c: V3 = [0, 0, 0]; for (const p of P) c = [c[0] + p[0], c[1] + p[1], c[2] + p[2]];
   c = Math.hypot(...c) < 1e-3 ? P[0] : norm(c);
   let r = 0; for (const p of P) r = Math.max(r, angle(c, p) / DEG);
+  const S = new Float64Array((P.length - 1) * 7); for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], x = b[0] - a[0], y = b[1] - a[1], z = b[2] - a[2]; S.set([a[0], a[1], a[2], x, y, z, x * x + y * y + z * z || 1], i * 7); }
   return {
     pts: P, hs: H, c, r,
     near(p: V3) {
-      let best = 9, bh = 0, bt = 0;
-      for (let i = 0; i < P.length - 1; i++) {
-        const a = P[i], b = P[i + 1], x = b[0] - a[0], y = b[1] - a[1], z = b[2] - a[2];
-        const t = sat(((p[0] - a[0]) * x + (p[1] - a[1]) * y + (p[2] - a[2]) * z) / (x * x + y * y + z * z || 1));
-        const q = Math.hypot(p[0] - a[0] - x * t, p[1] - a[1] - y * t, p[2] - a[2] - z * t);
-        if (q < best) { best = q; bh = H[i] + (H[i + 1] - H[i]) * t; bt = (i + t) / (P.length - 1); }
+      let best = 9, most = 81.1, bh = 0, bt = 0; const px = p[0], py = p[1], pz = p[2];
+      for (let i = 0, o = 0; i < P.length - 1; i++, o += 7) {
+        const u = px - S[o], v = py - S[o + 1], w = pz - S[o + 2], x = S[o + 3], y = S[o + 4], z = S[o + 5];
+        const t = sat((u * x + v * y + w * z) / S[o + 6]), e = u - x * t, f = v - y * t, g = w - z * t;
+        if (e * e + f * f + g * g > most) continue; const q = Math.hypot(e, f, g); // (slow, and its last digit counts: only for those that may be nearer)
+        if (q < best) { best = q; most = q * q * (1 + 1e-12); bh = H[i] + (H[i + 1] - H[i]) * t; bt = (i + t) / (P.length - 1); }
       }
       if (P.length === 1) { best = Math.hypot(p[0] - P[0][0], p[1] - P[0][1], p[2] - P[0][2]); bh = H[0]; }
       return { d: (2 * Math.asin(Math.min(1, best / 2))) / DEG, h: bh, t: bt };

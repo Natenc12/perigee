@@ -88,7 +88,7 @@ export class Fx {
     if (w !== this.w) { this.w = w; for (const e of this.em) e.on = false; }
     const dt = Math.min(0.1, Math.max(0, o.dt)), t = (this.now = o.time); this.tick++; this.press.clear(); this.wind.tick(t);
     this.air.view(cam, w); const zoom = cam.zoom, scale = 1 + 0.75 * (1 - zoom);
-    if (this.fresh) { this.fresh = false; for (let i = 70; i > 0; i--) { this.air.populate(0.1, this.calm, w); this.pool.step(0.1, t - i * 0.1, w, this.wind, this.press, cam.vp, i, scale); this.press.clear(); } } // the weather was here before you were
+    if (this.fresh) { this.fresh = false; for (let i = 70; i > 0; i--) { this.air.populate(0.1, this.calm, w); this.pool.step(0.1, t - i * 0.1, w, this.wind, this.press, cam.vp, i, 0); this.press.clear(); } } // the weather was here before you were
     this.air.step(dt, t, this.calm, this.press, w);
     this.emitters(dt, w); this.embers(dt, t, w); this.vessels(dt, w); this.swimmers(dt, w); this.waters(dt, w); this.signs(dt, t, w, cam);
     this.flat.step(dt, t, w, this.wind, this.press, cam.vp, this.tick, 1); this.air.birds(t, w, this.press, scale); this.pool.step(dt, t, w, this.wind, this.press, cam.vp, this.tick, scale);

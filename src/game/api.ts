@@ -24,6 +24,7 @@ export interface Host {
   /** Turn the world to a lamp (its mark in the counter was pressed), or to the moon (her marker was pressed). */
   findLamp(id: string): void; findMoon(): void;
   /** What the player last used: prompts are worded and drawn for it. */ readonly device: 'mouse' | 'touch' | 'keys' | 'pad';
+  /** The pause menu's way to a picture with nothing printed over it. */ alone?(): void;
   freePlay(index: number): void;           // after finishing: any planet, no goals
   erase(): void;
   /** The credits count how far away the moon has got; 0..1, as they count, so that the one in the sky goes with it. */ distance?(u: number): void;
@@ -40,6 +41,7 @@ export interface HudState {
   /** Projected pointer targets under the cursor, for a small label */ hover: null | { x: number; y: number; text: string };
   canHint: boolean; free: boolean; paused: boolean;
   /** the ghost moon is on stage */ asking?: boolean; /** somebody below is standing at the water's edge, waiting for the moon */ waiting?: boolean;
+  /** Somebody who has never moved the moon has just been asked to: a hand shows how, taking her this far across the picture, CSS px. */ lead?: [number, number] | null;
 }
 export interface Ui {
   mount(root: HTMLElement, host: Host): void;
@@ -58,6 +60,9 @@ export interface Ui {
   clear(): void;                                         // drop captions/prompts/panels
   /** How much of the window's edges is covered by paper just now (the end plate), 0..1 each: the camera keeps the scene in what is left. */
   cover?(): { left: number; right: number; top: number; bottom: number };
+  /** The part of the window that the title leaves for the world, CSS px: beside the word, or above it. Null when there is no title. */
+  /** Everything printed over the picture goes, or comes back. */ bare?(on: boolean): void;
+  room?(): { left: number; right: number; top: number; bottom: number } | null;
   busy(): boolean;                                       // a panel that should swallow input is open
 }
 

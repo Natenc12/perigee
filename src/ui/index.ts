@@ -7,7 +7,7 @@ import type { LevelDef } from '../sim/types.ts';
 import type { Host, HudState, Ui } from '../game/api.ts';
 import { Almanac, ageAt } from './almanac.ts';
 import { ControlsPanel } from './controls.ts';
-import { Clock, Nav, cap, esc, h, typo, words, yearLine, type Ctx, type Panel } from './core.ts';
+import { Clock, Nav, cap, esc, h, took, typo, words, yearLine, type Ctx, type Panel } from './core.ts';
 import { Ending } from './ending.ts';
 import { SEAL, figure, moon, phaseOf } from './glyphs.ts';
 import { Hud } from './hud.ts';
@@ -21,11 +21,6 @@ import { Voice } from './voice.ts';
 import { Wordmark } from './wordmark.ts';
 
 const markOn = (box: HTMLElement, mark: HTMLElement) => (e: HTMLElement) => { box.querySelectorAll('.now').forEach((x) => x.classList.remove('now')); e.classList.add('now'); mark.style.transform = `translate(${e.offsetLeft}px,${(e.offsetTop + e.offsetHeight / 2 - mark.offsetHeight * 0.54).toFixed(1)}px)`; };
-/** A plain sentence about how long it took. There is no score; it is only an observation. */
-function took(secs: number, swims: number, douses: number): string {
-  const m = Math.round(secs / 60), t = secs < 50 ? 'Less than a minute.' : m <= 1 ? 'About a minute.' : m < 55 ? `About ${words(m)} minutes.` : m < 75 ? 'About an hour.' : 'Most of a night.';
-  const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${words(n)} times`); return t + (swims > 0 && swims < 20 ? ` She got wet ${times(swims)}.` : douses > 0 && douses < 20 ? ` ${cap(words(douses))} ${douses === 1 ? 'lamp' : 'lamps'} had to be lit again.` : '');
-}
 
 export function createUi(): Ui {
   let c: Ctx, host: Host, root: HTMLElement, voice: Voice, hud: Hud, plates: Plates, almanac: Almanac, settings: SettingsPanel, controls: ControlsPanel, ending: Ending, word: Wordmark, /** what touched the interface last, and whether a pointer has been seen at all */ hand: Device = 'mouse', pointed = false, def: LevelDef | null = null, free = false;
@@ -38,7 +33,8 @@ export function createUi(): Ui {
   const button = (label: string, act: () => void, cls = '', snd: 'press' | 'back' | null = 'press') => { const b = h('button', cls, `<span>${label}</span>`, { 'data-f': '' }); b.onclick = () => { if (snd) host.sound(snd); act(); }; return b; };
   /** The word stands at the same height whatever the menu has in it: the room is measured for three entries, and what a finished game adds hangs below. */
   const hang = () => { const bs = [...titleMenu.querySelectorAll('button')], st = titleMenu.style, many = bs.length > 3; st.marginBottom = ''; titleMenu.classList.remove('many'); if (!many) return; const mid = bs.slice(1, -2); for (const b of mid) b.hidden = true; const three = titleMenu.offsetHeight; for (const b of mid) b.hidden = false; titleMenu.classList.add('many'); const below = parseFloat(getComputedStyle(titleMenu.parentElement!).bottom); st.marginBottom = Math.max(three - titleMenu.offsetHeight, innerHeight > innerWidth ? 8 - below : -1e3) + 'px'; }; // (never out of the window: rather than that, the word gives way)
-  const layWord = () => { if (!wordOn) return; hang(); const e = title.el.querySelector<HTMLElement>('.entry')!, w = e.clientWidth, left = e.getBoundingClientRect().left; word.layout(w, left, Math.max(30, Math.min(innerWidth - left - w, w * 0.34))); };
+  const layWord = () => { if (!wordOn) return; hang(); const e = title.el.querySelector<HTMLElement>('.entry')!, w = e.clientWidth, left = e.getBoundingClientRect().left; word.layout(w, left, Math.max(30, Math.min(innerWidth - left - w, w * 0.34))); const r = word.el.getBoundingClientRect(); free_ = innerHeight > innerWidth ? { left: 0, right: innerWidth, top: 0, bottom: r.top + word.head } : { left: r.right, right: innerWidth, top: 0, bottom: innerHeight }; };
+  const note = h('p', 'note tab', '', { 'aria-hidden': 'true' }); let noteT = 0; let free_: { left: number; right: number; top: number; bottom: number } | null = null; /* what the word leaves of the window: measured with it, not sixty times a second */
   const age = () => ageAt(def ? def.n - 1 : lastPlayed()), openSettings = () => { settings.age(age()); open(settings); }, openControls = () => { controls.age(age()); open(controls); };
   /** The chapter somebody was in most recently. When the story has been told to its end the shell starts counting again from nought, and that end is where they were. */
   const lastPlayed = () => { const p = host.progress, n = host.levels.length - 1; return p.finished && !p.last ? n : Math.min(Math.max(0, p.last | 0), n); };
@@ -58,7 +54,7 @@ export function createUi(): Ui {
     mount(r, hst) {
       host = hst; root = h('div', 'pg'); const st = document.createElement('style'); st.textContent = css(); document.head.append(st); r.append(root); hand = matchMedia('(pointer:coarse)').matches ? 'touch' : 'mouse'; root.tabIndex = -1; root.style.outline = 'none';
       c = { root, host, clock, nav, calm: () => host.settings.motion === 'calm' || still.matches, device: () => ((host.device ?? 'mouse') !== 'mouse' ? host.device : hand === 'touch' || (!pointed && hand !== 'mouse') ? hand : 'mouse'), marks: () => hud.boxes(), words: () => voice.boxes() }; nav.wire(root);
-      hud = new Hud(c); voice = new Voice(c, (g) => hud.prompted(g));
+      root.append(note); hud = new Hud(c); voice = new Voice(c, (g) => hud.prompted(g));
       // title
       word = new Wordmark(clock, c.calm, { touchable: true }); const el = h('section', 'screen title night', '<div class="wash"></div>', { 'aria-label': 'Perigee' }), entry = h('div', 'entry'), h1 = h('h1', '', '<span class="vh">Perigee</span>'); h1.append(word.el); titleMenu = h('nav', 'menu', '', { 'aria-label': 'Title' }); titleMark = h('span', 'mark');
       entry.append(h1, h('p', 'def', '<i>n.</i> the point at which the Moon comes closest to the Earth.'), titleMenu); el.append(entry); title = { el, first: () => titleMenu.querySelector('button'), mark: (e) => { if (titleMenu.contains(e)) markOn(titleMenu, titleMark)(e); } };
@@ -92,7 +88,7 @@ export function createUi(): Ui {
       if (!on) { const at = nav.stack.indexOf(pauseP); if (at >= 0) { for (const p of nav.stack.slice(at).reverse()) if (p !== doneP) nav.close(p); held(); } return; } // the end plate may have arrived meanwhile, above or below: it stays
       if (nav.stack.includes(pauseP)) return;
       const d = def, i = d ? d.n - 1 : 0; pauseP.el.querySelector('.ti')!.textContent = d ? typo(d.title) : 'Paused'; pauseP.el.querySelector('.yr')!.innerHTML = free ? 'Wandering' : d ? yearLine(d.year) : ''; pauseMark.innerHTML = figure(ageAt(i));
-      pauseMenu.replaceChildren(pauseMark, button('Resume', () => host.resume(), '', 'back'), button('Controls', openControls, 'minor', null), button('Settings', openSettings, 'minor', null), button(free ? 'Start over' : 'Restart chapter', () => host.restart(), 'minor'), button('Leave to title', () => host.toTitle(), 'minor')); pauseP.cur = null; nav.open(pauseP); held();
+      pauseMenu.replaceChildren(pauseMark, button('Resume', () => host.resume(), '', 'back'), ...(host.alone ? [button('Just the picture', () => host.alone!(), 'minor')] : []), button('Controls', openControls, 'minor', null), button('Settings', openSettings, 'minor', null), button(free ? 'Start over' : 'Restart chapter', () => host.restart(), 'minor'), button('Leave to title', () => host.toTitle(), 'minor')); pauseP.cur = null; nav.open(pauseP); held();
     },
     complete(d, isLast) {
       const i = d.n - 1, r = host.progress.done[d.id], leaf = doneP.el.querySelector<HTMLElement>('.leaf')!, nx = host.levels[i + 1], menu = h('nav', 'menu', '', { 'aria-label': 'What next' }); voice.hint(null); if (innerWidth > innerHeight) voice.linger(doneP.el.querySelector('.slip')!.getBoundingClientRect().left);
@@ -105,6 +101,8 @@ export function createUi(): Ui {
       const o = { left: 0, right: 0, top: 0, bottom: 0 }; if (nav.top !== doneP) return o; const s = doneP.el.querySelector<HTMLElement>('.slip')!, r = s.getBoundingClientRect();
       if (innerWidth > innerHeight) o.right = Math.min(1, Math.max(0, (innerWidth - r.left) / innerWidth)); else o.bottom = Math.min(1, Math.max(0, (innerHeight - r.top) / innerHeight)); return o;
     },
+    bare(on) { root.classList.toggle('bare', on); window.clearTimeout(noteT); note.classList.remove('on'); if (!on) return; const d = c.device(); note.textContent = d === 'touch' ? 'Tap to come back' : d === 'keys' ? 'V to come back' : d === 'pad' ? 'A to come back' : 'Click to come back'; note.classList.add('on'); noteT = window.setTimeout(() => note.classList.remove('on'), 2600); },
+    room: () => (wordOn ? free_ : null),
     busy: () => nav.busy || plates.active,
   };
   return ui;

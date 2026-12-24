@@ -30,7 +30,7 @@ const SILLS = new WeakMap<World, { key: string; sill: Float32Array<ArrayBuffer> 
 /** The sea as it would lie, settled, under a given moon. */
 export class Calm {
   /** the lowest sill between a cell and the open sea: the tide gets in only over it… */ private sill = new Float32Array(CELLS); /** …and what stays behind when it has gone, −99 where nothing does */ private trap = new Float32Array(CELLS); private D = grid().dir; /** a thirteenth of the cells, each with its direction and its height above the sea at rest: enough to weigh the ocean with */ private some = new Float32Array(Math.ceil(CELLS / 13) * 4); private L = 0; private volume = 0;
-  private mark = new Int32Array(CELLS); private gen = 0; private queue = new Int32Array(CELLS); private deckOf = new Int16Array(CELLS); private rafts: number[] = [];
+  private mark = new Int32Array(CELLS); private gen = 0; private queue = new Int32Array(CELLS); private came = new Int32Array(CELLS); private stop = 0; private deckOf = new Int16Array(CELLS); private rafts: number[] = [];
   m: V3 = [0, 1, 0]; amp = 0; level = 0; private s: V3 | null = null; private sa = 0; private ice = 0; private thaw = 0; private open = new Uint8Array(0);
   constructor(private w: World) {
     const W = w.water, A = W.bed; let n = 0, sum = 0; for (let c = 0; c < CELLS; c++) if (W.d[c] > 0.4 && W.open[c]) { sum += A[c] + W.d[c] - w.sea - W.eta[c]; n++; } this.L = n ? clamp(sum / n, -0.5, 0.5) : 0;
@@ -67,11 +67,13 @@ export class Calm {
   reach(from: number, goal: V3, r: number, lim: number, ebb: number): number {
     const g = grid(), D = this.D, w = this.w, Q = this.queue, M = this.mark, gen = ++this.gen, near = 2 - 2 * Math.cos(r / R); let a = 0, b = 0, best = 9; if (this.wet(from) > 0.1) return 9; Q[b++] = from; M[from] = gen;
     while (a < b) {
-      const c = Q[a++], k = c * 3, x = D[k] - goal[0], y = D[k + 1] - goal[1], z = D[k + 2] - goal[2], d = x * x + y * y + z * z; if (d < best) best = d; if (d <= near) return 0; const fa = this.floor(c);
-      for (let e = 0; e < 8; e++) { const q = g.nb8[c * 8 + e]; if (q < 0 || M[q] === gen || w.block[q]) continue; const fb = this.floor(q), rise = fb - fa; if (fb < ebb && !w.dyn[q]) { M[q] = gen; continue; } if ((rise > 0 ? rise : -rise * (w.dyn[c] | w.dyn[q] ? 0.8 : 1)) > SLOPE * g.nbDist[c * 8 + e] + 0.02) continue; if (this.wet(q) > lim) { M[q] = gen; continue; } M[q] = gen; Q[b++] = q; }
+      const c = Q[a++], k = c * 3, x = D[k] - goal[0], y = D[k + 1] - goal[1], z = D[k + 2] - goal[2], d = x * x + y * y + z * z; if (d < best) best = d; if (d <= near) { this.stop = c; return 0; } const fa = this.floor(c);
+      for (let e = 0; e < 8; e++) { const q = g.nb8[c * 8 + e]; if (q < 0 || M[q] === gen || w.block[q]) continue; const fb = this.floor(q), rise = fb - fa; if (fb < ebb && !w.dyn[q]) { M[q] = gen; continue; } if ((rise > 0 ? rise : -rise * (w.dyn[c] | w.dyn[q] ? 0.8 : 1)) > SLOPE * g.nbDist[c * 8 + e] + 0.02) continue; if (this.wet(q) > lim) { M[q] = gen; continue; } M[q] = gen; this.came[q] = c; Q[b++] = q; }
     }
     return Math.sqrt(best);
   }
+  /** The cells she would walk over (after `reach` has said 0). */
+  way(from: number): number[] { const p = [this.stop]; while (p[p.length - 1] !== from && p.length < 4000) p.push(this.came[p[p.length - 1]]); return p.reverse(); }
   /** Never mind the water: do the walls themselves let anybody through from here to there? `door`: as if that one stood open. */
   walled(from: number, goal: V3, r: number, door?: { cells: number[]; openH: number }): boolean {
     const g = grid(), D = this.D, w = this.w, Q = this.queue, M = this.mark, gen = ++this.gen, near = 2 - 2 * Math.cos(r / R), F = (c: number) => (door && door.cells.includes(c) ? door.openH : Math.max(w.water.bed[c], w.deck[c])); let a = 0, b = 0; Q[b++] = from; M[from] = gen;
@@ -164,10 +166,23 @@ export class Planner {
       this.memo.push({ k: name(a), at: now, sig, a, done: a.kind === 'watch' });
     }
     // The ground under everybody has to last: whoever stands on ice that is going to melt, or where the sea is going to come, has to be got away first.
-    if (a.kind === 'moon' && a.moon && !a.lead) { const C = new Calm(w), near = a.near ?? m.near; yield; for (let i = 0; i < w.walkers.length; i++) { const x = w.walkers[i], c = cellAt(x.pos); if (x.vessel || w.wetAt(c) > 0.12 || w.rafts.some((r) => r.cells.includes(c))) continue; const ice = w.water.open[c] === 0 && w.deck[c] > w.water.bed[c]; C.set(a.moon, near); let melts = ice ? !C.solid(c) : C.wet(c) > 0.3; if (ice && !melts) { let over = 0; const all = angle(m.dir, a.moon); for (let t = 0; t <= 1; t += 0.05) if (angle(slerp(m.dir, a.moon, t), x.pos) < (w.def.ice?.thaw ?? 66) * DEG) over += 0.05 * all; melts = over > 1.4; } if (!melts) continue; const to = this.refuge(C, x); if (to && angle(to, x.pos) * R > (ice ? 0.4 : 1)) { this.then = { a, t: w.t }; return { kind: 'send', who: i, to, at: to, back: true }; } } }
+    if (a.kind === 'moon' && a.moon && !a.lead) { const C = new Calm(w), near = a.near ?? m.near; yield; { const b = w.walkers[a.who], o = b.goal && !b.vessel && b.state === 'wait' ? yield* this.unhurried(C, b, a) : null; if (o) a = o; if (!a.moon) return a; } for (let i = 0; i < w.walkers.length; i++) { const x = w.walkers[i], c = cellAt(x.pos); if (x.vessel || w.wetAt(c) > 0.12 || w.rafts.some((r) => r.cells.includes(c))) continue; const ice = w.water.open[c] === 0 && w.deck[c] > w.water.bed[c]; let wet = 0; if (!ice) for (const k of [0.35, 0.6, 0.8]) { C.set(norm(slerp(m.dir, a.moon!, k)), near); wet = Math.max(wet, C.wet(c)); } C.set(a.moon!, near); let melts = ice ? !C.solid(c) : Math.max(wet, C.wet(c)) > 0.26; if (ice && !melts) { let over = 0; const all = angle(m.dir, a.moon); for (let t = 0; t <= 1; t += 0.05) if (angle(slerp(m.dir, a.moon, t), x.pos) < (w.def.ice?.thaw ?? 66) * DEG) over += 0.05 * all; melts = over > 1.4; } if (!melts) continue; const to = this.refuge(C, x, near, ice ? 0.4 : 1.2); if (to) { this.then = { a, t: w.t }; return { kind: 'send', who: i, to, at: to, back: true }; } } }
     return a;
   }
   private memo: { k: string; at: V3[]; sig: string; a: Answer; /** it was done as it was said (somebody who only asks again and again gets the same answer) */ done: boolean }[] = []; /** what was going to be said, had not somebody been standing in the way of it */ private then: { a: Answer; t: number } | null = null;
+  /** The sea opens roads while it is still on the move, and she takes the first she sees. If the way there would let her out onto ground that the end of it puts under water, then there by another: the distance first, or the place first, or round about. */
+  private *unhurried(C: Calm, b: Walker, a: Answer): Generator<void, Answer | null> {
+    type Stage = { moon: V3; near: number }; const w = this.w, m = w.moon, from = cellAt(b.pos), g = b.goal!, ebb = w['ebb'] as number, r = g.target ? REACH : 0.3, now: Stage = { moon: m.dir, near: m.near }, end: Stage = { moon: a.moon!, near: a.near ?? m.near }, D = grid().dir, lit = w.lamps.filter((l) => l.lit), at = (c: number): V3 => [D[c * 3], D[c * 3 + 1], D[c * 3 + 2]];
+    const caught = function* (S: Stage[]): Generator<void, boolean> {
+      const T: (Stage & { t: number })[] = []; let t = 0; for (let k = 0; k < S.length; k++) { const p = k ? S[k - 1] : now, q = S[k], d = angle(p.moon, q.moon), secs = Math.max(d / (0.9 * (w.def.moon.speed ?? 1.5)), Math.abs(q.near - p.near) * 2.2), n = Math.max(1, Math.min(10, Math.ceil(secs / 0.35))); for (let i = 1; i <= n; i++) T.push({ moon: d > 1e-3 ? norm(slerp(p.moon, q.moon, i / n)) : q.moon, near: p.near + (q.near - p.near) * (i / n), t: t + (secs * i) / n }); t += secs; }
+      for (let i = 0; i < T.length - 1; i++) { C.set(T[i].moon, T[i].near); if (lit.some((x) => C.douses(x))) return true; const open = C.reach(from, g.at, r, 0.03, ebb) === 0; yield; if (!open) continue; const P = C.way(from); let k = 0, gone = 0; for (let j = i + 1; j < T.length; j++) { const far = b.speed * (T[j].t - T[i].t); while (k < P.length - 1 && gone < far) { gone += angle(at(P[k]), at(P[k + 1])) * R; k++; } C.set(T[j].moon, T[j].near); if (C.wet(P[k]) > 0.2 || (j === T.length - 1 && P.slice(k, k + 25).some((c) => C.wet(c) > 0.045))) return true; } return false; }
+      return false;
+    };
+    if (!(yield* caught([end]))) return null; if (a.near !== undefined) { const N = { moon: m.dir, near: end.near }, M = { moon: end.moon, near: m.near }; if (!(yield* caught([N, end]))) return { ...a, moon: undefined }; if (!(yield* caught([M, end]))) return { ...a, near: undefined }; }
+    const mid = norm(slerp(m.dir, end.moon, 0.5)), side = angle(m.dir, end.moon) > 0.2 ? norm([m.dir[1] * end.moon[2] - m.dir[2] * end.moon[1], m.dir[2] * end.moon[0] - m.dir[0] * end.moon[2], m.dir[0] * end.moon[1] - m.dir[1] * end.moon[0]]) : null;
+    if (side) for (const k of [35, -35, 60, -60, 85, -85]) { const q = turnToward(mid, k > 0 ? side : scale(side, -1), Math.abs(k) * DEG); if (!(yield* caught([{ moon: q, near: end.near }, end]))) return { ...a, via: [q] }; }
+    return null;
+  }
   /** Would one of these stay dry under that moon, were this door shut? */
   private shut(s: World['sluices'][number], moon: V3, near: number, wet: { cell: number; ground: number; h: number }[]): boolean {
     const w = this.w, bed = w.water.bed, was = s.cells.map((c) => bed[c]), k = s.k; for (const c of s.cells) bed[c] = s.closed; s.k = 0; const C = new Calm(w); s.cells.forEach((c, i) => { bed[c] = was[i]; }); s.k = k; C.set(moon, near); return wet.some((l) => !C.douses(l)); // (as if, for a moment; nothing runs in between)
@@ -188,13 +203,16 @@ export class Planner {
     banks.sort((x, y) => x.d - y.d); const tried: V3[] = []; for (const q of banks) { if (tried.length > 2) break; if (tried.some((t) => angle(t, q.p) * R < 1.5)) continue; tried.push(q.p); const s = yield* this.search(b, q.p, 0.3, null, undefined, []); if (s) return s; } return null;
   }
   /** The nearest place she can walk to as things are, that stays dry ground under the moon that is coming. */
-  private refuge(C: Calm, x: Walker): V3 | null {
-    const w = this.w, D = grid().dir, bed = w.water.bed, L: { p: V3; d: number }[] = []; for (let c = 0; c < CELLS; c += 3) { const p: V3 = [D[c * 3], D[c * 3 + 1], D[c * 3 + 2]], d = angle(p, x.pos); if (d < 0.8 && !w.block[c] && bed[c] > C.still(c) + 0.06 && w.wetAt(c) < 0.03) L.push({ p, d }); } L.sort((p, q) => p.d - q.d);
+  private refuge(C: Calm, x: Walker, near: number, least: number): V3 | null {
+    const w = this.w, D = grid().dir, bed = w.water.bed, L: { p: V3; d: number; low: number }[] = []; for (let c = 0; c < CELLS; c += 3) { const p: V3 = [D[c * 3], D[c * 3 + 1], D[c * 3 + 2]], d = angle(p, x.pos); if (d < 0.8 && d * R > least /* (a step to the side is no answer: it would be taken for done as it stands, and she runs from the water by herself, who knows where to) */ && !w.block[c] && bed[c] > C.still(c) + 0.06 && w.wetAt(c) < 0.03) L.push({ p, d, low: bed[c] - C.still(c) }); } L.sort((p, q) => p.d - q.d); const m = C.m; // (a sea in a hurry runs up higher than it will lie: a hand's breadth above it is no refuge, if there is better)
+    for (const k of [0.4, 0.7]) { C.set(norm(slerp(w.moon.dir, m, k)), near); for (const q of L) q.low = Math.min(q.low, bed[cellAt(q.p)] - C.still(cellAt(q.p))); } C.set(m, near); const high = L.filter((q) => q.low > 0.35); if (high.length && high[0].d < (L[0]?.d ?? 0) + 0.35) L.splice(0, L.length, ...high);
     const tried: V3[] = []; for (const q of L) { if (tried.length > 9) break; if (tried.some((t) => angle(t, q.p) * R < 1.6)) continue; tried.push(q.p); if (w.canWalk(x, q.p)) return q.p; } return null;
   }
   /** Something else than what has been tried: a wheel within reach, a moon nobody has thought of yet, nearer or farther too, for whoever is waiting. */
   private *other(memo: { k: string; a: Answer }[], name: (a: Answer) => string): Generator<void, Answer | null> {
     const w = this.w, had = (a: Answer) => memo.some((q) => q.k === name(a)), order = w.walkers.map((_, i) => i).sort((p, q) => +!!w.walkers[q].goal - +!!w.walkers[p].goal), duds = memo.filter((q) => q.a.kind === 'moon').map((q) => ({ moon: q.a.moon ?? w.moon.dir, near: q.a.near ?? w.moon.near }));
+    // Whoever stands and waits may have been sent there too soon, while somebody else has not begun yet.
+    const due = this.legs.find((g) => g.lamp && !g.over && !w.lamps.some((l) => l.id === g.lamp && l.lit)); for (const x of [...(due?.acts ?? []), ...(this.now?.acts ?? [])]) if (x.do === 'call' && !this.met(x)) { const i = w.walkers.findIndex((b) => b.id === x.who), b = w.walkers[i], at = this.place(x.to!); if (!b || b.vessel || (b.goal && b.state !== 'wait') || !at || !w.canWalk(b, at)) continue; const a: Answer = { kind: 'send', who: i, to: x.to, at, id: str(x.to) }; if (!had(a)) return a; }
     for (const s of w.sluices) if (!s.open) for (const i of order) { const a: Answer = { kind: 'send', who: i, to: s.id, at: s.at, id: s.id }; if (!w.walkers[i].vessel && !had(a) && w.canWalk(w.walkers[i], s.at) && !this.doorway(s, a)) return a; }
     for (const i of order) { const b = w.walkers[i], g = b.goal; if (b.vessel) continue; const spots = [...(g ? [{ at: g.at, id: g.target }] : []), ...w.lamps.filter((l) => !l.lit && !w.saved(l) && l.id !== g?.target).map((l) => ({ at: l.at, id: l.id as string | undefined }))]; for (const t of spots.slice(0, 3)) { const s = yield* this.search(b, t.at, w.boats.some((x) => x.id === t.id) ? 1.05 : REACH, null, w.lamps.find((l) => l.id === t.id), duds, 9), a: Answer | null = s && { kind: 'moon', who: i, at: g?.then?.at ?? t.at, id: str(g?.then?.target ?? t.id), ...s }; if (a && !had(a)) return a; } }
     return null;

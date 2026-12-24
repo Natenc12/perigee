@@ -32,6 +32,8 @@ export class Wordmark {
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) this.disc.addEventListener(t, () => (this.held = false));
     }
   }
+  /** From the top of its box down to the highest thing in it: the Moon in her place over the i, px. */
+  get head() { return (UP + REST.y - this.aloof - R_MOON - 25) * this.s; }
   private unit(e: PointerEvent) { const r = this.el.getBoundingClientRect(); return [(e.clientX - r.left) / this.s + X0, (e.clientY - r.top) / this.s - UP]; }
   /** Set the word `px` wide; `left`/`right` are how far the sea may run past it on either side. */
   layout(px: number, left: number, right: number) {

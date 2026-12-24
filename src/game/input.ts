@@ -3,10 +3,10 @@ export interface Intent {
   /** One finger or the left button: where the press began, then every movement since (the first one includes the few px it took to be sure it was a drag). */ dragStart(x: number, y: number): void; drag(dx: number, dy: number, x: number, y: number): void; dragEnd(): void;
   tap(x: number, y: number): void; /** The pointer rests here; null: it is nowhere over the world. */ hover(at: { x: number; y: number } | null): void;
   /** Two fingers or the right button turn the view, px; and where the hand is by then. */ orbit(dx: number, dy: number, x: number, y: number): void; zoom(f: number): void;
-  cycle(d: number): void; callTarget(): void; hint(): void; pause(): void; walker(i: number): void;
+  cycle(d: number): void; callTarget(): void; hint(): void; pause(): void; walker(i: number): void; /** nothing but the picture, or everything back */ bare(): void;
 }
 type Press = { x: number; y: number; t: number; /** the button of the mouse it began with, as a bit of `buttons` */ bit: number; turn: boolean; on: boolean; tap: boolean; slack: number };
-const HELD = /^(Arrow(Up|Down|Left|Right)|Key[WASDQERFZX]|Minus|Equal|NumpadAdd|NumpadSubtract)$/, ONCE = /^(Tab|Enter|NumpadEnter|Space|KeyH|Digit[12]|Numpad[12])$/;
+const HELD = /^(Arrow(Up|Down|Left|Right)|Key[WASDQERFZX]|Minus|Equal|NumpadAdd|NumpadSubtract)$/, ONCE = /^(Tab|Enter|NumpadEnter|Space|Key[HV]|Digit[12]|Numpad[12])$/;
 
 export class Input {
   /** Held analogue state, −1..1: moon steering, camera, distance. */
@@ -40,9 +40,9 @@ export class Input {
     { let s = 1; const g = (e: Event) => { e.preventDefault(); const k = (e as Event & { scale?: number }).scale ?? 1; if (e.type === 'gesturechange' && !this.pts.size) wheel(Math.log(k / s)); s = e.type === 'gesturestart' ? 1 : k; }; for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, g, { passive: false }); } // Safari's word for a pinch on the trackpad; from fingers on the glass we have it already
     addEventListener('keydown', (e) => {
       if (e.altKey || e.metaKey || e.ctrlKey || e.defaultPrevented) return; const k = e.code; if (e.key === 'Escape' || k === 'KeyP') { if (!e.repeat) on.pause(); return; } // the interface has first refusal of every key; what it leaves is ours
-      const held = HELD.test(k); if (!this.enabled() || !(held || ONCE.test(k))) return; const f = document.activeElement; if (f && f !== document.body && f !== el && !held && k !== 'KeyH') return; // Tab and Enter belong to a button that has the focus; the moon's keys are always the moon's
+      const held = HELD.test(k); if (!this.enabled() || !(held || ONCE.test(k))) return; const f = document.activeElement; if (f && f !== document.body && f !== el && !held && k !== 'KeyH' && k !== 'KeyV') return; // Tab and Enter belong to a button that has the focus; the moon's keys are always the moon's
       e.preventDefault(); this.last = 'keys'; const first = !this.keys.has(k); if (e.repeat && first) return; this.keys.add(k); if (!first || held) return;
-      if (k === 'Tab') on.cycle(e.shiftKey ? -1 : 1); else if (k === 'KeyH') on.hint(); else if (/[12]$/.test(k)) on.walker(+k.slice(-1) - 1); else on.callTarget();
+      if (k === 'Tab') on.cycle(e.shiftKey ? -1 : 1); else if (k === 'KeyH') on.hint(); else if (k === 'KeyV') on.bare(); else if (/[12]$/.test(k)) on.walker(+k.slice(-1) - 1); else on.callTarget();
     });
     addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.key === 'Meta') this.keys.clear(); }); // (macOS keeps the keyup of anything released under ⌘ to itself)
     addEventListener('blur', () => this.release());
@@ -68,7 +68,7 @@ export class Input {
       const dz = (v: number) => (Math.abs(v) < 0.16 ? 0 : (v - Math.sign(v) * 0.16) / 0.84), b = pad.buttons.map((x) => x.pressed), hit = (i: number) => b[i] && !this.padPrev[i]; const lx = dz(pad.axes[0] ?? 0), ly = -dz(pad.axes[1] ?? 0);
       if (b.some(Boolean) || lx || ly || dz(pad.axes[2] ?? 0) || dz(pad.axes[3] ?? 0)) this.last = 'pad';
       if (menu) { const now = performance.now(), key = (k: string) => { const t = document.activeElement ?? document.body; t.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k, bubbles: true, cancelable: true })); if (k === 'Enter' && t instanceof HTMLElement && t !== document.body) t.click(); }; const dir = hit(12) || (ly > 0.6 && now > this.padMenu) ? 'ArrowUp' : hit(13) || (ly < -0.6 && now > this.padMenu) ? 'ArrowDown' : hit(14) || (lx < -0.6 && now > this.padMenu) ? 'ArrowLeft' : hit(15) || (lx > 0.6 && now > this.padMenu) ? 'ArrowRight' : ''; if (dir) { this.padMenu = now + 240; key(dir); } if (hit(0)) key('Enter'); if (hit(1) || hit(9)) key('Escape'); }
-      else if (this.enabled()) { mx += lx; my += ly; cx += dz(pad.axes[2] ?? 0); cy += -dz(pad.axes[3] ?? 0); n += (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0); zm += +!!b[12] - +!!b[13]; if (hit(5)) this.on.cycle(1); if (hit(4)) this.on.cycle(-1); if (hit(0)) this.on.callTarget(); if (hit(2)) this.on.hint(); if (hit(3)) this.on.walker(-1); if (hit(9)) this.on.pause(); }
+      else if (this.enabled()) { mx += lx; my += ly; cx += dz(pad.axes[2] ?? 0); cy += -dz(pad.axes[3] ?? 0); n += (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0); zm += +!!b[12] - +!!b[13]; if (hit(5)) this.on.cycle(1); if (hit(4)) this.on.cycle(-1); if (hit(0)) this.on.callTarget(); if (hit(2)) this.on.hint(); if (hit(3)) this.on.walker(-1); if (hit(9)) this.on.pause(); if (hit(8)) this.on.bare(); }
       this.padPrev = b;
     }
     this.moon = { x: mx, y: my }; this.cam = { x: cx, y: cy }; this.near = n; this.zoomAxis = zm;

@@ -121,7 +121,7 @@ export class Pool {
       } else if (grp === G.FOOT && ((i + tick) & 31) === 0 && q < 0.8) { if (W.d[cellOf(x, y, z)] > 0.012) { d[o + P.age] = life * 0.82; q = 0.82; } } // the tide takes footprints
       const roll = (d[o + P.roll] += d[o + P.spin] * dt), fi = d[o + P.fi], fo = d[o + P.fo]; let a = d[o + P.a]; if (q < fi) a *= q / fi; if (q > 1 - fo) a *= Math.max(0, (1 - q) / fo);
       if (mv === MV.FIREFLY) { const s = 0.5 + 0.5 * Math.sin(t * (1.1 + sd * 1.4) + sd * 40); a *= s * s * (3 - 2 * s) * 0.94 + 0.06; }
-      if (a <= 0.003) continue;
+      if (a <= 0.003 || scale === 0 /* time passes, but nobody is looking */) continue;
       const code = d[o + P.code], hold = code & 96, e = 1 - (1 - q) * (1 - q), sz = (d[o + P.s0] + (d[o + P.s1] - d[o + P.s0]) * e) * scale, pr = d[o + P.param], par = pr < 0 ? q : pr;
       let ax = d[o + P.ax], ay = d[o + P.ay], az = d[o + P.az], aw = sd;
       if (hold === H.BILL) ax = roll;

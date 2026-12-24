@@ -26,6 +26,8 @@ const wob = (p: V3, s: number, f = 8) => noise3(p[0] * f + s, p[1] * f, p[2] * f
 
 /** The stone at either end of a pontoon is cut to its shape, so there is never a wet gap to step across. */
 const berth = (x: number, y: number, [x0, x1, y0]: number[], r = 1.72) => { const d = Math.abs(y - y0), e = x < x0 ? x0 - x : x - x1; return d < 2.05 && e > 0 && e < 3 && Math.hypot(e, d) > r; };
+/** The bed is deeper under a pontoon, so that a dry one lies too low to be jumped down to: there is no way into an empty bowl. */
+const under = (x: number, y: number, [x0, x1, y0]: number[], r = 1.8) => Math.hypot(Math.max(x0 - x, x - x1, 0), y - y0) < r;
 const home = ll(27, -12), H = homestead(home);
 const works = ll(1, 75), dock = ll(-44, 32);
 const E = toward(home, works), HS = site(home, E);
@@ -35,12 +37,14 @@ const K = site(dock, toward(dock, works));
 const hill = site(go(works, 32, 25), 216);                                              // x runs down toward the pond
 const town = (a: number, d: number) => go(works, X.brg + a, d);                           // round the pond, from the canal clockwise
 
-const LANE = -0.13;   // the sea roads: bare when the moon is 56° off or more
-const CUP = 0.08, LOCK = 0.46, SILL = 0.44, TOW = 0.64, INLET = -0.4, POND = 0.51, PATH = 0.58, QUAY = 0.95, SOUTH = 1.04, WALL = 1.5;
+const LANE = -0.02;   // the sea roads: bare when the moon is 51° off or more, and pale long before that
+const CUP = 0.08, LOCK = 0.38, SILL = 0.36, TOW = 0.52, INLET = -0.4, POND = 0.42, PATH = 0.5, QUAY = 1.06, SOUTH = 1.13, CREST = 1.18, WALL = 1.68;
 // Where the pontoons lie, in each place's own coordinates: from, to, across.
 const R_CUP = [-2.8, 2.8, 0], R_LOCK = [13.7, 15.3, 0], R_POND = [2.6, 4.9, 0], R_WELL = [14.8, 16.7, -0.5], R_DOCK = [-13.9, -11.5, 0];
-const slip = (v: number) => lerp(0.86, 0.36, sat((v + 2.6) / 4.1));                      // the well's landings slope, so some part of them is level with the pontoon whatever the well holds
+const slip = (v: number) => lerp(0.86, 0.3, sat((v + 2.6) / 4.1));                      // the well's landings slope, so some part of them is level with the pontoon whatever the well holds
 const TERR: [number, number][] = [[14.5, 1.45], [11.2, 1.8], [7.6, 2.2], [4, 2.6]];     // steps up the hill, a paddy on each of the upper two: radius, height
+
+const LOW = K.at(-0.6, -3.1);     // the lamp at the bottom, on the far side from us, where the rim does not hide it
 
 export const L05: LevelDef = {
   id: 'held-water', n: 5, title: 'Held Water', year: 'Ebba is sixteen', palette: 'locks', seed: 35,
@@ -61,11 +65,11 @@ export const L05: LevelDef = {
     t.custom(works, 34, (p, h, pt) => {
       const [x, y] = X.xy(p), [u, v] = U.xy(p), a = Math.hypot(x, y) + wob(p, 7) * 0.9, o = Math.hypot(x + 1.4, y), y1 = Math.abs(y); let g = h, s = 0;
       const put = (k: number, stone = 1) => { g = k; s = stone; }, rock = (d: number, k: number, stone = 0) => { const m = inside(d); if (m > 0) { g = lerp(g, Math.max(g, k), m); s = stone; } };
-      rock(Math.min(20 - a, Math.hypot(u - 23.6, v) - 8), QUAY, a > 18.7 || o < 11.8 ? 0.85 : 0);
-      rock(6.1 - Math.hypot(u - 23.6, v) - wob(p, 7) * 0.5, 1);
+      rock(Math.min(20 - a, Math.hypot(u - 23.6, v) - 8), QUAY, a > 18.7 || o < 11.8 || (u > 7 && v < 0) /* a paved yard, so that nothing grows in front of the wheel */ ? 0.85 : 0);
+      rock(6.1 - Math.hypot(u - 23.6, v) - wob(p, 7) * 0.5, CREST);
       // the pond, the towpath round it, and the island in it
-      if (u > 5 && u < 13.2 && Math.abs(v) < 7.4 && o < 15) put(SOUTH); else if (o < 10.4) put(PATH);
-      if (o < 8 && !berth(x, y, R_POND)) put(-0.05); if (Math.hypot(x + 2, y) < 2.9) put(0.55, 0.9);
+      if (u > 5 && u < 13.2 && Math.abs(v) < 7.4 && o < 15) put(o < 9 ? CREST + 0.14 : SOUTH); else if (o < 10.4) put(PATH);
+      if (o < 8 && !berth(x, y, R_POND)) put(under(x, y, R_POND) ? -0.35 : -0.05); if (Math.hypot(x + 2, y) < 2.9) put(0.6, 0.9);
       // the canal: a mouth, a forecourt, a mole with steps up out of the water's way, a tower to keep the mole from the quay; then the lock
       rock(Math.min(x - 15, 24.4 - x, y + 7.4, -y), QUAY, 0.85); rock(Math.min(x - 19.4, 24.4 - x, y, 8 - y), 1.02, 0.85); rock(2.3 - Math.hypot(x - 18, y - 8.6), 1.85, 0.9);
       if (x > 14.2 && x < 17.6 && y > 3 && y < 8.4) put(1.45);
@@ -80,7 +84,7 @@ export const L05: LevelDef = {
       if (v > 1.7 && v < 4.1 && u > 5.5 && u < 13.2) put(u < 10.3 ? -0.05 : -0.35);
       if (u > 13 && u < 18.5 && v > -2.6 && v < 4.1) put(berth(u, v, R_WELL) ? slip(v) : -0.35);
       if (u > 10.6 && u < 13 && v > -6.8 && v < 1.7) put(v > -2.6 ? slip(v) : lerp(0.86, SOUTH, (-2.6 - v) / 4.2));
-      if (u > 18.5 && u < 32.8 && Math.abs(v) < 2.1) { const q = prof(u, [[18.5, slip(v)], [23.4, 1], [27, 1], [32.8, LANE]]); put(u < 28 ? q : Math.max(h, q)); }
+      if (u > 18.5 && u < 33.4 && Math.abs(v) < 2.1) { const q = prof(u, [[18.5, slip(v)], [23.6, CREST], [26.6, CREST], [33.4, LANE]]); put(u < 28 ? q : Math.max(h, q)); }
       pt[1] = Math.max(pt[1], s); return g;
     });
     // The hill behind it, with a paddy on every step.
@@ -99,11 +103,11 @@ export const L05: LevelDef = {
       { const m = inside(Math.max(9.8 - r - w * 0.4, 2.8 - Math.hypot(x - 7.4, y + 7.2), 2.9 - Math.hypot(x + 1.5, y - 10.6))); if (m > 0) put(lerp(g, QUAY, m), 0.85); }
       if (r < 5.6) put(-0.1);
       if (Math.abs(x) < 1.3 && y < -4 && y > -13) put(y > -10 ? -0.12 : Math.min(h, -0.5));
-      if (y1 < 1.9 && x > 9) { const q = prof(x, [[9.4, QUAY], [14.8, LANE]]); put(x < 10 ? q : Math.max(h, q)); }
-      if (y1 < 1.6 && x > 2 && x < 7.2) put(prof(x, [[2.2, -0.1], [7, QUAY]]));
+      if (y1 < 1.9 && x > 9) { const q = prof(x, [[9.4, QUAY], [15.6, LANE]]); put(x < 10 ? q : Math.max(h, q)); }
+      if (y1 < 1.6 && x > 1.2 && x < 7.2) put(prof(x, [[1.4, -0.1], [7, QUAY]]));
       // the stack, across the water
       { const m = inside(3.8 - Math.hypot(x + 19.4, y) - w * 0.3); if (m > 0) put(lerp(g, 1.05, m), 0.5); }
-      if (y1 < 1.9 && x < -7 && x > -9.8) put(prof(-x, [[7.2, QUAY], [8.4, 0.7]])); if (y1 < 1.9 && x < -15.6 && x > -18.7) put(prof(-x, [[17, 0.7], [18.7, 1.05]]));
+      if (y1 < 1.9 && x < -7 && x > -9.8) put(prof(-x, [[7, QUAY], [8.8, 0.7]])); if (y1 < 1.9 && x < -15.6 && x > -18.7) put(prof(-x, [[17, 0.7], [18.7, 1.05]]));
       pt[1] = Math.max(pt[1], s); return g;
     });
     trail(t, [go(H.house, 158, 3), HS.at(8, -1), HS.at(15, -1), HS.at(20)], 0.7);
@@ -118,15 +122,16 @@ export const L05: LevelDef = {
   hearth: H.hearth, walkers: [{ id: 'ebba', at: H.door, age: 'youth' }],
   rafts: ([['r-cup', C, R_CUP], ['r-lock', X, R_LOCK], ['r-pond', X, R_POND], ['r-well', U, R_WELL], ['r-dock', K, R_DOCK]] as const).map(([id, f, [a, b, y]]) => ({ id, at: f.at(a, y), to: f.at(b, y), r: 1.6 })),
   sluices: [
-    { id: 'weir', at: U.at(9, -4.7), from: U.at(9.3, 1.2), to: U.at(9.3, 4.6), closed: SOUTH, openH: -0.05, w: 2 },
-    { id: 'gate', at: K.at(7.4, -7.2), from: K.at(1.7, -7.6), to: K.at(-1.7, -7.6), closed: QUAY, openH: -0.12, w: 2 },
+    { id: 'weir', at: U.at(9.6, -3.4), from: U.at(9.3, 1.2), to: U.at(9.3, 4.6), closed: SOUTH, openH: -0.05, w: 2 },
+    { id: 'gate', at: K.at(4.4, -5.6), from: K.at(1.7, -7.6), to: K.at(-1.7, -7.6), closed: QUAY, openH: -0.12, w: 2 },
   ],
   // h: only the one at the bottom of the Dock can be put out by the sea.
   lamps: [
     { id: 'cup', at: C.at(13.2, -3.4), h: 3 }, { id: 'pond', at: X.at(-1.6, 1.4), kind: 'shrine', h: 3 }, { id: 'well', at: U.at(25.8, -2.6), h: 3 },
-    { id: 'dock', at: K.at(-2.4, 1.8), kind: 'stone' }, { id: 'stack', at: K.at(-20.2, 0.4), h: 3 },
+    { id: 'dock', at: LOW, kind: 'stone' }, { id: 'stack', at: K.at(-20.2, 0.4), h: 3, last: true },
   ],
-  camera: { at: ll(33, 34), zoom: 0 },   // the shell looks from 36° south of this
+  camera: { at: ll(33, 28), zoom: 0 },   // the shell looks from 36° south of this
+  closing: { at: K.at(-9.7, -1.2), yaw: -20, tilt: 36, zoom: 1.4 },   // she and the last lamp in front, and across the raft the other one, dry in its bowl with the sea standing all round
   props: [
     ...H.props,
     // the rock behind the Cup
@@ -136,30 +141,46 @@ export const L05: LevelDef = {
     { kind: 'storehouse', at: town(-39, 16.3), rot: town(-39, 4), solid: 2.3 },
     // the town, and everybody in it asleep
     { kind: 'house_1', at: town(47, 15.4), rot: town(47, 4), solid: 2.3 }, { kind: 'chapel', at: town(128, 15.6), rot: town(128, 4), solid: 2.4 }, { kind: 'house_2', at: town(156, 15.2), rot: town(156, 4), solid: 2.3 },
-    { kind: 'longhouse', at: town(190, 15.4), rot: town(190, 4), solid: 3 }, { kind: 'house', at: town(224, 15.4), rot: town(224, 4), solid: 2.3 },
-    { kind: 'laundry', at: town(172, 13.2), rot: X.brg + 84 }, { kind: 'bench', at: town(207, 12.4), rot: town(207, 0) }, { kind: 'cat', at: town(209, 11.6), rot: 20, s: 1.4 }, { kind: 'lantern_string', at: town(142, 12.2), rot: X.brg + 142 }, { kind: 'lantern_string', at: town(236, 12.4), rot: X.brg + 236 },
-    { kind: 'maple', at: town(172, 17.4), solid: 0.8 }, { kind: 'birch', at: town(143, 17.6), solid: 0.6 }, { kind: 'birch', at: town(208, 17.4), solid: 0.6 }, { kind: 'willow', at: town(108, 11.6), solid: 0.9 },
+    { kind: 'longhouse', at: town(190, 15.4), rot: town(190, 4), solid: 3 }, { kind: 'house', at: town(216, 15.4), rot: town(216, 4), solid: 2.3 },
+    { kind: 'laundry', at: town(172, 13.2), rot: X.brg + 84 }, { kind: 'bench', at: town(207, 12.4), rot: town(207, 0) }, { kind: 'cat', at: town(209, 11.6), rot: 20, s: 1.4 },
+    { kind: 'maple', at: town(172, 17.4), solid: 0.8 }, { kind: 'birch', at: town(143, 17.6), solid: 0.6 }, { kind: 'birch', at: town(202, 17.4), solid: 0.6 }, { kind: 'willow', at: town(108, 11.6), solid: 0.9 },
     { kind: 'pavilion', at: hill.c, rot: works, s: 1.35 },
-    // the south gate
+    // a row of lights over each of the two wheels, and nowhere else: that is how one is found at night
+    { kind: 'lantern_string', at: U.at(8.4, -3.8), rot: U.brg, s: 0.7 }, { kind: 'lantern_string', at: K.at(5.3, -7.2), rot: K.brg - 54, s: 0.55 },
+    // the keeper's yard, and the south gate
+    { kind: 'crate', at: U.at(13.8, -10.4), rot: 30, solid: 0.5 }, { kind: 'barrel', at: U.at(14.8, -9.2), solid: 0.5 }, { kind: 'barrel', at: U.at(12.8, -11.8), solid: 0.5, v: 1 },
     { kind: 'pillar', at: U.at(19.6, 2.9), solid: 0.5 }, { kind: 'pillar', at: U.at(19.6, -2.9), solid: 0.5 }, { kind: 'pine_bent', at: U.at(25, 3.8), rot: 120, solid: 0.7 },
     // the Dock, and the boat at the bottom of it
-    { kind: 'rowboat_old', at: K.at(-1.6, -2.8), rot: K.brg + 60, solid: 1.4 }, { kind: 'hut', at: K.at(-1.5, 10.8), rot: K.c, solid: 1.7 }, { kind: 'bell', at: K.at(5.6, 7.2), rot: K.c, solid: 0.6 }, { kind: 'anchor', at: K.at(-5.4, -7.2), rot: 40, solid: 0.7 },
+    { kind: 'rowboat_old', at: K.at(-3.4, 1.2), rot: K.brg + 60, solid: 1.4 }, { kind: 'hut', at: K.at(-1.5, 10.8), rot: K.c, solid: 1.7 }, { kind: 'bell', at: K.at(4.4, 7.2), rot: K.c, solid: 0.6 }, { kind: 'anchor', at: K.at(7.4, 4.4), rot: 40, solid: 0.7 },
+    ...[-150, -116, 150, 40].map((b) => ({ kind: 'stone_wall', at: go(dock, K.brg + b, 9.1), rot: K.brg + b })), ...[-150, 150].map((b) => ({ kind: 'stone_wall', at: go(dock, K.brg + b, 9.1), rot: K.brg + b, up: 0.2 })),   // one higher, on either side of the raft
     { kind: 'rock_tall', at: K.at(-21, -2.4), s: 0.8, solid: 0.6 }, { kind: 'gull', at: K.at(-18.6, -2.6), rot: 200, s: 1.4 },
     // far off
     { kind: 'chapel', at: ll(44, -120), rot: 90 }, { kind: 'pine', at: ll(48, -128), s: 1.2, v: 2 }, { kind: 'standing_stone', at: ll(-20, -100) }, { kind: 'pine', at: ll(-46, 146) },
   ] as PropDef[],
+  after: [{ to: K.at(-18.4, 1.6), sit: true, face: dock }],   // she sits down by the last one and looks across at the bowl
   beats: [
     { on: 'start', after: 0.6, say: ['The sea forgets me the moment I look away.', 'But cup it in stone and it stays where I left it.'] },
-    { on: 'start', after: 9, hint: 'Take the moon away. The bowl will keep its water.', until: 'moved' },
+    { on: 'start', after: 9, unless: 'moved', hint: 'Drag the moon away, and watch the raft.', until: 'moved' },
+    { on: 'event:wait', after: 16, unless: 'lamp:cup', hint: 'Drag the moon well away. She can cross when the road is dry.', until: 'lamp:cup|seconds:14' },
     { on: by(C.at(0), 3), say: "It's the nearest I've come to giving anybody anything." },
-    { on: 'lamp:cup', after: 1.2, look: { at: works, zoom: 0.3, secs: 3.5 } },
-    { on: by(X.at(20), 3.5), after: 0.5, hint: 'Stand the moon over a basin to fill it.', until: 'moved' },
+    { on: 'lamp:cup', after: 1.2, unless: 'lamp:pond', look: { at: works, zoom: 0.3, secs: 3.5 } },
+    { on: by(X.at(20), 3.5), after: 5, unless: 'lamp:pond', hint: 'Drag the moon over a bowl and it fills.', until: 'moved|lamp:pond' },
     { on: 'lamp:pond', after: 0.6, say: ["Somebody built this to keep the sea in after I'd gone.", "I'd like to have met them."] },
-    { on: 'lamp:pond', after: 6.5, hint: 'Tap the wheel and she will turn it.', until: 'seconds:7' },
-    { on: 'lamp:well', after: 1, look: { at: dock, zoom: 0.3, secs: 3.5 } },
-    { on: 'lamp:dock', after: 0.6, say: ['That one sits below high water.', "I'd shut the gate, if I were her. I'd shut it on me."] },
-    { on: 'idle:24', hint: 'Tap a lamp to send her. Tap a wheel to have it turned.', until: 'seconds:8' },
-    { on: 'complete', after: 0.4, say: 'She put the stones back one higher than she found them.' },
+    { on: 'lamp:pond', after: 3.6, unless: 'call:weir|sluice:weir', look: { at: 'weir', zoom: 1.5, secs: 16 } },
+    { on: 'lamp:pond', after: 4, unless: 'call:weir|sluice:weir', hint: 'Tap the wheel and she will turn it.', until: 'call:weir|seconds:14' },
+    { on: 'sluice:weir', after: 0.4, unless: 'lamp:well', look: { at: U.at(13, 1), zoom: 1.1, secs: 5 } },   // what it has done: one bowl running down into the next
+    { on: 'sluice:weir', after: 8, unless: 'lamp:well', hint: 'Tap the lamp and she will go on.', until: 'called|lamp:well|seconds:14' },
+    { on: 'lamp:well', after: 1, unless: 'lamp:dock', look: { at: dock, zoom: 0.3, secs: 3.5 } },
+    { on: by(dock, 9.6), after: 6.6, unless: 'call:gate|sluice:gate', look: { at: 'gate', zoom: 1.3, secs: 12 } },
+    { on: by(dock, 9.6), after: 7, unless: 'call:gate|sluice:gate', hint: 'Tap the wheel to let the water out.', until: 'call:gate' },
+    { on: 'sluice:gate', after: 10, unless: 'lamp:dock', hint: 'Tap the lamp and she will go on.', until: 'called|lamp:dock|seconds:14' },
+    // the stack is kept for last: nobody can float her over to it but me, and I am the sea the gate is there to shut out
+    { on: 'event:refuse', every: 30, after: 0.3, say: 'She does the far one last. It\'s a rule of hers.' },
+    { on: 'lamp:dock', after: 0.6, say: ['That one sits below high water.', "I'd want the gate shut, if I were her. I'd shut it on me."] },
+    { on: 'lamp:dock', every: 4, after: 2, look: { at: 'gate', zoom: 0.7, secs: 5 } },
+    { on: 'event:douse', every: 20, after: 0.6, say: 'That was me. I let myself in.', look: { at: 'gate', zoom: 0.5, secs: 3.5 } },
+    { on: 'event:douse', every: 20, after: 14, unless: 'complete', hint: 'Tap the wheel to open or shut the gate.', until: 'called' },
+    { on: 'complete', after: 0.8, say: ['Most winters I take a stone or two off that wall.', 'She put the stones back one higher than she found them.'] },
   ],
   solution: [
     { wait: 6 }, { call: 'cup' }, { wait: 3 }, { moon: ll(-38, 20), settle: 1 }, { until: 'lit:cup', max: 40 },

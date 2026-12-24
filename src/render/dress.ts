@@ -175,7 +175,7 @@ const FOOT: Record<string, number> = { house: 3.2, hut: 2.4, longhouse: 5.4, boa
 // ------------------------------------------------------------------ the living ones
 /** Moonflowers open as the moon climbs over them, sunflowers keep their faces to the sun. Edits the packed statics in place. */
 function tending(w: World, b: Batches): () => void {
-  const fixed = b['fixed'] as Map<string, number[]>, F = FLOATS, dirOf = (a: number[], i: number): V3 => norm([a[i * F + 3], a[i * F + 7], a[i * F + 11]]), jobs: (() => void)[] = []; let last = w.t, dt = 0;
+  const fixed = b['fixed'] as Map<string, number[]>, F = FLOATS, dirOf = (a: number[], i: number): V3 => norm([a[i * F + 3], a[i * F + 7], a[i * F + 11]]), jobs: (() => void)[] = []; let last = w.t, dt = 0; b.living('moonflower', 'moonflower_open', 'sunflower');
   const mf = fixed.get('moonflower'); if (mf) {
     const n = mf.length / F, at = Array.from({ length: n }, (_, i) => dirOf(mf, i)), lag = at.map(hash), open = at.map((p, i) => want(w, p, lag[i])), head = [0.015, 0.262, 0.03];
     for (let i = 0; i < n; i++) { const m = new Float32Array(16) as M4; for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) m[c * 4 + k] = mf[i * F + k * 4 + c]; for (let k = 0; k < 3; k++) m[12 + k] = mf[i * F + k * 4] * head[0] + mf[i * F + k * 4 + 1] * head[1] + mf[i * F + k * 4 + 2] * head[2] + mf[i * F + k * 4 + 3]; m[15] = 1; b.addStatic('moonflower_open', m, undefined, 1); }

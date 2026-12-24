@@ -8,9 +8,10 @@ import { by, homestead, trail } from './l01.ts';
 //   home ~~ Gate Garden          a flower over deep water.                                            (come and stand here)
 //   Gate Garden __ Kitchen       no flower; a paved path on the sea floor, under it all that same time. (now go away)
 //   Kitchen ~~ Water Garden      a flower that hangs so low it drowns with the moon straight overhead. (near, not too near)
-//   ~~ Willow Walk ~~ Nursery    two flowers too far apart to share one moon: go with her.             (keep her company)
-//   ~~ Tea Hill                  the long one, over a second garden nobody can see just then.          (right overhead)
+//   ~~ Willow Walk ~~ Nursery    three flowers running, and one of me. Go with her, from one to the next; or find the one place,
+//   ~~ Tea Hill                  inside the bend, that is over all three. The last goes over a garden nobody can see just then. (stand in the middle)
 //   __ the Sunk Garden           which is down there, dry, whenever the moon is somewhere else.        (go away, one more time)
+// The last one is kept for last: every way round to the others leads over it, with the moon on top, and it would only go out again.
 const heart = ll(-5, 22), home = ll(33, -12), H = homestead(home);
 const N0 = tangent([0, 1, 0], heart), E0 = cross(N0, heart);
 
@@ -52,7 +53,7 @@ const shoal = (t: Terrain, a: V3, b: V3) => t.bar([a, b], 9, -0.8, { edge: 5 });
 const GATE = [0, 14], KITCHEN = [34, 47], WATER = [56, 75], WILLOWS = [84, 111], NURSERY = [120, 140];
 export const S5 = 133, b5 = brg(S5), hill = (b: number, d: number) => go(heart, b5 + b, d);
 const FLANK = hill(90, 90), lee = (p: V3) => Math.asin(dot(p, FLANK)) / DEG;   // degrees to the stairs' side of the long bridge
-const court = hill(30, 21.5), tip = W(-9);
+const court = hill(30, 21.5), STEPS = go(court, 18, 90), bench = go(court, 74, 5.5), pond = go(court, 238, 1), tip = W(-9);
 const toward = (a: V3, b: V3) => { const n = tangent([0, 1, 0], a), t = tangent([b[0] - a[0], b[1] - a[1], b[2] - a[2]], a); return Math.atan2(dot(t, cross(n, a)), dot(t, n)) / DEG; };
 export const HB = toward(home, tip), HD = angle(home, tip) / DEG;
 
@@ -82,8 +83,8 @@ export const L08: LevelDef = {
     // the Tea Hill, and the garden at the foot of it, which the sea has the use of half the time
     t.custom(court, 12, (p, h, pt) => {
       const x = lee(p), a = angle(p, court) / DEG, d = Math.max(box(a - 8, 4.4 - x, 1.5), -9) + rag(p, 8) * 0.3; if (d > 1.6 || h > 0.6) return h; if (d > 0) return foot(h, d);
-      const drain = angle(p, hill(17, 17.8)) < 1.5 * DEG, wall = d > -1.3 && !drain; pt[1] = Math.max(pt[1], wall || a < 1.3 || Math.abs(a - 4.6) < 0.7 ? 0.9 : 0);
-      return Math.max(h, wall ? 0.3 : SEA - (drain ? 0.05 : 0.02 * smooth(12, 4, x)));
+      const drain = angle(p, hill(17, 17.8)) < 2 * DEG, wall = d > -1.3 && !drain, seat = angle(p, bench) < 3.4 * DEG, b = angle(p, pond) / DEG; pt[1] = Math.max(pt[1], wall || seat || Math.abs(b - 2.6) < 0.6 ? 0.9 : 0);
+      return Math.max(h, wall ? (dot(p, STEPS) > 0.77 * Math.sin(a * DEG) ? 0.9 : 0.46) /* too high to get up on, and higher beside the steps: she waits for the floor */ : seat ? SEA + 0.15 : b < 2.1 ? SEA - 0.08 : SEA - (drain ? 0.05 : 0.01 + 0.015 * smooth(12, 4, x)));   // …with a round pond in it, which keeps its water when the sea has gone
     });
     t.custom(heart, 17, (p, h, pt) => {
       const a = angle(p, heart) / DEG + rag(p, 3, 7) * 0.6; if (a > 13.8) return foot(h, a - 13.8); let g = h;
@@ -100,25 +101,30 @@ export const L08: LevelDef = {
   moon: { at: ll(24, -56), speed: 1.2 },
   hearth: H.hearth, walkers: [{ id: 'ebba', at: H.door, age: 'woman' }],
   blooms: [
-    { id: 'first', from: H.at(HB, HD - 0.8), to: W(0.9), angle: 28 },
+    { id: 'first', from: H.at(HB, HD - 0.8), to: W(0.9), angle: 30 },
     { id: 'low', from: W(46.2), to: W(57.2), angle: 46 },
-    { id: 'walk', from: W(74.2), to: W(84.8), angle: 17.5 },
-    { id: 'nursery', from: W(110.2), to: W(120.8), angle: 17.5 },
-    { id: 'long', from: W(S5, -5), to: hill(0, 12.8), angle: 17.5, w: 2.8 },
+    { id: 'walk', from: W(74.2), to: W(84.8), angle: 32 },
+    { id: 'nursery', from: W(110.2), to: W(120.8), angle: 36 },
+    { id: 'long', from: W(S5, -5), to: hill(0, 12.8), angle: 42, w: 2.8 },
   ],
   lamps: [
-    { id: 'gate', at: W(8.5, -4) }, { id: 'kitchen', at: W(41, -4) }, { id: 'water', at: W(69.5, -4), kind: 'stone' }, { id: 'tea', at: hill(50, 3.7) }, { id: 'under', at: hill(20.5, 22), kind: 'stone' },
+    { id: 'gate', at: W(8.5, -4) }, { id: 'kitchen', at: W(41, -4) }, { id: 'water', at: W(69.5, -4), kind: 'stone' }, { id: 'tea', at: hill(50, 3.7) }, { id: 'under', at: pond, kind: 'stone', last: true },
   ],
+  pools: [{ at: pond, r: 2.1, level: SEA }],
   camera: { at: ll(36, 11), zoom: 0 },   // the shell looks from 36° south of this
+  // Afterwards she sits down in the garden that isn't there most of the time, on the bench by the pond; seen from the west, with the rest of the garden up behind her.
+  after: [{ to: bench, sit: true }], closing: { yaw: -80, zoom: 1.3 },
   props: [
     ...H.props.filter((p) => !['rowboat_old', 'net_rack', 'crate'].includes(p.kind)),
     // home, seventeen years on: she has started planting
     P('garden_bed', H.at(262, 9.4), 82, { solid: 1.2 }), P('moonflower', H.at(274, 5.6)), P('moonflower', H.at(281, 5.9), 40, { s: 0.8 }), P('rowboat_old', H.at(204, 12), 224, { solid: 1.6 }), P('beehive', H.at(318, 9.4), 150, { solid: 0.8 }),
     P('lantern_string', H.at(HB, 12.6), HB), P('gatepost', go(H.at(HB, HD - 1.4), HB + 90, 2.3), HB, { solid: 0.4 }), P('gatepost', go(H.at(HB, HD - 1.4), HB - 90, 2.3), HB, { solid: 0.4 }),
+    // (moonflowers by the ends of the first two bridges: they start to open well before the bridge does, so one can see one is getting warmer)
+    P('moonflower', go(H.at(HB, HD - 3.2), HB + 90, 3.1), 0, { s: 1.1 }), P('moonflower', go(H.at(HB, HD - 4.4), HB - 90, 3.2), 60),
     // the Gate Garden
-    P('arch', W(3.6, -0.7), along(3.6), { s: 1.15 }), P('garden_bed', W(7.4, 2.8), heart), P('willow', W(11.6, -3.6), 0, { s: 0.8, solid: 0.8 }), 
+    P('moonflower', W(1.6, 3.4), 30, { s: 1.1 }), P('arch', W(3.6, -0.7), along(3.6), { s: 1.15 }), P('garden_bed', W(7.4, 2.8), heart), P('willow', W(11.6, -3.6), 0, { s: 0.8, solid: 0.8 }), 
     // the Kitchen Garden: beans, bees, and somebody to mind them
-    P('garden_bed', W(39, 2.7), heart), P('garden_bed', W(42.6, 2.7), heart), P('beehive', W(37.3, 0.2), heart, { solid: 0.8 }), P('beehive', W(44.6, 0.4), heart, { solid: 0.8 }),
+    P('garden_bed', W(39, 2.7), heart), P('garden_bed', W(42.6, 2.7), heart), P('beehive', W(37.3, 0.2), heart, { solid: 0.8 }), P('beehive', W(44.6, 0.4), heart, { solid: 0.8 }), P('moonflower', W(45.6, -3.6), 80, { s: 1.1 }),
     // the Water Garden
     ...[[58.2, 2.6], [59.4, 3.6], [60.2, 1.9], [58.8, -4.4]].map(([s, y], i) => P('reeds', W(s, y), i * 70, { s: 0.9 })), P('willow', W(71.8, 3.2), 0, { v: 1 }), P('bench', W(68.2, 0.6), heart, { solid: 0.7 }), P('gatepost', W(66.6, -3.5), along(66)), P('gatepost', W(66.6, 0.7), along(66)),
     // the Willow Walk
@@ -128,26 +134,29 @@ export const L08: LevelDef = {
     // the Tea Hill
     P('pavilion', hill(190, 1.1), b5, { s: 0.9, solid: 2.6 }), P('willow', go(heart, 18, 6.1), 0, { s: 1.15, solid: 0.8 }), P('maple', go(heart, 112, 8.7), 0, { s: 0.85, v: 1 }), P('lantern_string', hill(-34, 12), heart), P('lantern_string', hill(118, 12), heart), P('bench', hill(94, 12.4), hill(94, 40), { solid: 0.7 }),
     // the Sunk Garden: what does well there is kelp
-    P('pillar', hill(45.5, 16.5), 0, { s: 0.75, solid: 0.6 }), P('pillar', hill(51, 20.4), 0, { s: 0.75, v: 1, solid: 0.6 }), ...[[19, 25.4], [29, 26.6], [36, 26.2]].map(([b, d], i) => P('kelp', hill(b, d), i * 50, { v: i })), P('coral', hill(24, 25.2)), P('shell', hill(26, 20)), P('crab', hill(38, 23.4), 200),
+    P('pillar', go(court, 38, 7.4), 0, { s: 0.75, solid: 0.6 }), P('pillar', go(court, -2, 7.5), 0, { s: 0.75, v: 1, solid: 0.6 }), ...[[208, 5.6], [226, 5.2], [312, 5.4]].map(([b, d], i) => P('kelp', go(court, b, d), i * 50, { v: i })), P('coral', go(court, 196, 4.9)), P('shell', go(court, 118, 3.4)), P('crab', go(court, 296, 3.7), 200), P('bench', bench, court, { solid: 0.6 }),
     P('pine_bent', ll(21, -130), 40), P('cairn', ll(18, -126)),
   ],
   beats: [
     { on: 'start', after: 0.6, say: ["There's a flower on the terraces that only opens when I'm overhead.", "I'm told it isn't about me."] },
-    { on: 'event:wait', after: 1.5, hint: 'Bring the moon over the closed flower.', until: 'event:bloom' },
-    { on: by(W(3), 2.4), after: 0.6, say: "The small one asleep by the stove is Flora. She'll be along later." },
+    { on: 'called', after: 0.7, say: "The small one asleep by the stove is Flora. She's been told to stay there." },   // as she shuts the door on her, with the window lit
+    { on: 'idle:20|time:45', unless: 'called', hint: 'Tap a lamp and she will go to it.', until: 'called' },
+    { on: 'event:wait', after: 1.5, hint: 'Bring the moon high over the closed flower.', until: 'event:bloom' },
     { on: by(W(55), 2.4), after: 0.3, say: "Too far and it's shut. Too close and it drowns. I know the problem." },
-    { on: 'lamp:tea', after: 1.4, say: "There's a garden under the garden. That one's for when I'm away." },
-    { on: 'lamp:tea', after: 2, look: { at: 'under', zoom: 0.45, secs: 4 } },
-    { on: 'idle:26', hint: 'A flower stays open while she is standing on it.', until: 'seconds:8' },
+    { on: by(W(49), 2.2), after: 7, unless: 'lamp:water', hint: 'A flower stays open while she is standing on it.', until: 'lamp:water|moved' },
+    { on: by(W(73.6), 2.4), after: 0.5, unless: 'lamp:tea', say: 'Three more flowers, and one of me.' },
+    // Stopped at the second of them, or the third, she has got away from the picture the moon was last put into, and a flower that is seen edgeways is hard to be over: so look at it, from above, with her and the moon.
+    ...([[W(110), 'nursery'], [W(S5, -4.2), 'long']] as [V3, string][]).map(([p, at]) => ({ on: by(p, 2.2), after: 0.9, unless: 'lamp:tea', look: { at, zoom: 0.15, secs: 30 } })),
+    { on: 'event:saving', after: 0.3, every: 45, say: 'Not that one yet. It would be out again as soon as I came near.' },
+    { on: 'lamps:4', after: 1.4, say: "There's a garden under the garden. That one's for when I'm away." },
+    { on: 'lamps:4', after: 2, look: { at: 'under', zoom: 0.45, secs: 4 } },
     { on: 'complete', after: 0.4, say: ['Flora tried to pick me up out of a puddle.', "She got very wet. She wasn't put off."] },
   ],
   solution: [
     { wait: 6 }, { call: 'gate' }, { wait: 6 }, { moon: W(-4) }, { until: 'lit:gate', max: 20 },
     { call: 'kitchen' }, { wait: 5 }, { moon: ll(-20, -40) }, { until: 'lit:kitchen', max: 25 },
-    { call: 'water' }, { wait: 5 }, { moon: W(51.7), settle: 5 }, { moon: go(heart, 60, 2) }, { until: 'lit:water', max: 25 },
-    { call: 'tea' }, { until: 'near:ebba walk', max: 8 }, { wait: 3 }, { moon: W(79.5), settle: 3 },
-    { moon: W(88), settle: 0.4 }, { moon: W(97), settle: 0.4 }, { moon: W(106), settle: 0.4 }, { moon: W(115.5), settle: 0 }, { until: 'near:ebba long', max: 12 }, { wait: 1.5 },
-    { moon: hill(0, 22) }, { until: 'lit:tea', max: 30 },
+    { call: 'water' }, { wait: 5 }, { moon: go(W(51.7), 0, 36) }, { until: 'lit:water', max: 25 },
+    { call: 'tea' }, { wait: 6 }, { moon: W(96.6, -12) }, { until: 'lit:tea', max: 30 },
     { call: 'under' }, { wait: 7 }, { moon: ll(28, -74) }, { until: 'lit:under', max: 30 },
   ],
 };

@@ -16,6 +16,7 @@ const ROWS: { what: string; how: [string, string, string, string]; from?: number
   { what: 'Call the other one', how: ['Click her, or her name', 'Tap her, or her name', '[1] [2]', '[Y]'], from: 11 },
   { what: 'Find a lamp', how: ['Click {lamp} top left', 'Tap {lamp} top left', '[Tab]', 'Bumpers'] },
   { what: 'Be shown', how: ['Click {ask} top right', 'Tap {ask} top right', '[H]', '[X]'] },
+  { what: 'Just the picture', how: ['In the pause menu', 'In the pause menu', '[V]', 'View button'] },
   { what: 'Pause', how: ['Click {pause} top right', 'Tap {pause} top right', '[Esc] or [P]', 'Start'] },
 ];
 const ARROWS: Record<string, string> = { '←': 'M22 16H9M14 10.6 8.4 16 14 21.4', '→': 'M10 16H23M18 10.6 23.6 16 18 21.4', '↑': 'M16 22V9M10.6 14 16 8.4 21.4 14', '↓': 'M16 10V23M10.6 18 16 23.6 21.4 18', '=': 'M9 13H23M9 19H23', '–': 'M9 16H23', '1': FIGURE[1], '2': FIGURE[2] }, SAY: Record<string, string> = { '←': 'left', '→': 'right', '↑': 'up', '↓': 'down', '=': 'equals', '–': 'minus', '1': 'one', '2': 'two' }, ICON: Record<string, string> = { lamp: LAMP, ask: ASK, pause: PAUSE };

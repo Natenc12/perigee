@@ -102,3 +102,10 @@ export class Nav {
     return best ?? far;
   }
 }
+/** How long, in as few words as a column of the almanac has room for. */
+export const span = (secs: number): string => { const m = Math.round(secs / 60); return secs < 50 || m <= 1 ? 'a minute' : m < 55 ? `${words(m)} minutes` : m < 75 ? 'an hour' : 'most of a night'; };
+/** A plain sentence about how long it took. There is no score; it is only an observation. */
+export function took(secs: number, swims: number, douses: number): string {
+  const b = span(secs), t = secs < 50 ? 'Less than a minute.' : /^m/.test(b) ? cap(b) + '.' : `About ${b}.`;
+  const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${words(n)} times`); return t + (swims > 0 && swims < 20 ? ` She got wet ${times(swims)}.` : douses > 0 && douses < 20 ? ` ${cap(words(douses))} ${douses === 1 ? 'lamp' : 'lamps'} had to be lit again.` : '');
+}

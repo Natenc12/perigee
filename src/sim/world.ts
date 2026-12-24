@@ -37,6 +37,8 @@ export interface Sluice { id: string; at: V3; cell: number; cells: number[]; ope
 interface Toil { t: number; best: number; turns: number; turned: number; mark: number; bogs: number; fresh: boolean; care: number; halt: number; book: number }
 export interface Whale { id: string; at: V3; dir: V3; alt: number; v: number; stranded: boolean; freed: boolean; rider: string | null; path: number[]; pi: number; repath: number; breath: number; t: number;  }
 
+/** The last ground that was worked out. It never changes, and a chapter begun from the title or begun again stands on the same. */
+let last: { def: LevelDef; t: Terrain; g: Float32Array } | null = null;
 export class World {
   readonly def: LevelDef; readonly terrain: Terrain; readonly water: Water;
   readonly ground: Float32Array;       // untouched terrain height per cell
@@ -60,9 +62,7 @@ export class World {
 
   constructor(def: LevelDef) {
     this.def = def;
-    this.terrain = new Terrain(def.seed, def.floor?.h, def.floor?.amp, def.floor?.freq);
-    def.terrain(this.terrain);
-    this.ground = this.terrain.cells();
+    if (last?.def !== def) { const t = new Terrain(def.seed, def.floor?.h, def.floor?.amp, def.floor?.freq); def.terrain(t); last = { def, t, g: t.cells() }; } this.terrain = last.t; this.ground = last.g;
     this.water = new Water(this.ground);
     this.sea = def.sea ?? 0; this.amp = def.tide ?? 0.75;
     const near = def.moon.near ?? 0.5;
@@ -280,7 +280,7 @@ export class World {
     const c = cellAt(b.at), w = this.water, dep = Math.max(w.d[c], sample(w.d, b.at)), was = b.afloat; b.afloat = dep > (was ? DRAFT * 0.8 : DRAFT) && w.open[c] > 0;
     if (was !== b.afloat) { if (this.t > 1 && this.t - b.since > 0.8) { this.events.push({ type: b.afloat ? 'float' : 'ground', id: b.id, at: b.at }); this.fire('event:' + (b.afloat ? 'float' : 'ground')); } b.since = this.t; }
     const calm = this.calm, high = (b.tarn ??= sample(calm, b.at) <= DRAFT), can = (q: number) => w.d[q] > DRAFT && w.open[q] > 0 && (high || calm[q] > DRAFT);
-    const g = this.terrain.height(b.at), t = b.afloat ? w.surfaceAt(b.at) - 0.02 : Math.max(g, w.open[c] === 0 ? this.deck[c] : -99) + 0.02;
+    const g = this.terrain.spot(b.at), t = b.afloat ? w.surfaceAt(b.at) - 0.02 : Math.max(g, w.open[c] === 0 ? this.deck[c] : -99) + 0.02;
     b.alt = damp(b.alt, t, 7, STEP);
     b.roll = damp(b.roll, b.afloat ? Math.sin(this.t * 1.7 + b.at[0] * 9) * 0.05 : 0.22, 4, STEP); b.pitch = damp(b.pitch, b.afloat ? Math.sin(this.t * 1.3) * 0.04 - b.v * 0.03 : 0, 4, STEP);
     const r = b.rider && this.walkers.find((x) => x.id === b.rider), steady = Math.abs(t - b.alt) < 0.05; let push = 0; // nobody steps out of a boat on a rising wave
@@ -363,7 +363,7 @@ export class World {
     // Pressed to the corner of a cliff, he noses round it; nosed up against a bank while the water drains, he backs off it.
     if (h.at === from && push > 0.05) { const i = h.path.indexOf(c); if (i < 0) h.repath = 0; else h.at = turnToward(h.at, cellDir(h.path[Math.min(i + 1, h.path.length - 1)]), (1.2 * STEP) / R); }
     else if (!h.stranded && push < 0.05 && dep < WHALE_DRAFT * 1.2) { let to = c; for (let k = 0; k < 8; k++) { const q = grid().nb8[c * 8 + k]; if (q >= 0 && w.open[q] && w.d[q] > w.d[to] + 0.02) to = q; } h.at = turnToward(h.at, cellDir(to), (0.9 * STEP) / R); }
-    const g = this.terrain.height(h.at), r = h.rider && this.walkers.find((x) => x.id === h.rider), s = w.surfaceAt(h.at);
+    const g = this.terrain.spot(h.at), r = h.rider && this.walkers.find((x) => x.id === h.rider), s = w.surfaceAt(h.at);
     h.alt = damp(h.alt, h.stranded ? Math.max(g, s - 0.35) : Math.max(Math.min(g, s - 0.3), s - (r ? 0.18 : 0.3) + Math.sin(h.t * 0.9) * 0.04), 3, STEP);
     if ((h.breath -= STEP) <= 0) { h.breath = 6 + 5 * hash(this.steps); this.events.push({ type: 'breach', id: h.id, at: h.at }); }
     if (r) { r.pos = h.at; r.alt = h.alt + 0.42; r.dir = h.dir; if (r.goal) this.tryAlight(h, r); }

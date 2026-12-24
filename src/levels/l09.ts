@@ -1,14 +1,16 @@
-import { DEG, V3, angle, dot, go, lerp, ll, noise3, sat, scale, smooth } from '../core/math.ts';
+import { DEG, V3, angle, dot, go, lerp, ll, noise3, sat, smooth } from '../core/math.ts';
 import type { LevelDef, PropDef } from '../sim/types.ts';
 import { by, homestead, trail } from './l01.ts';
 
 // The Frozen Sea — teaches: the sea freezes wherever the moon has gone from, at the height it was standing when it froze.
 // Four lamps, four things a moon can do for somebody:
 //     the Strait    leave                                 low ice is a road
-//     the Slip      come back, then stand at the edge     last night's high tide froze over a low lamp
+//     the Slip      come back, and leave again            the first night's far tide froze high, over a low lamp
 //     the Harbour   come close, then leave                stone holds the tide up until the frost has it
-//     the Rock      go right round to the other side      the far bulge stands high in the dark, and freezes high
-// What buries the Slip is what reaches the Rock.
+//     the Rock      the same, and it all runs out again   somebody has to shut the gate behind it
+// A fifth, at the school on the Rock, has been burning since the beginning: that is where she is going.
+// The dock at the foot of the Rock is the Harbour once more, with a door in it. (Whoever thinks of the far side of the world can do without the door: there the whole sea stands high, and freezes high.)
+// The open water is a hole in the ice that goes about with the moon. It is just narrower than the picture: with her at the edge of that, whatever we are looking at freezes.
 const TIDE = 0.8;
 /** Flat-map coordinates round a place, in degrees: x along a compass bearing, y to the right of it. */
 const site = (c: V3, brg: number) => {
@@ -23,22 +25,31 @@ const prof = (a: number, k: [number, number][]) => { for (let i = 0; i < k.lengt
 const ring = (n: number, a: number, b: number) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
 const wob = (p: V3, s: number, f = 8) => noise3(p[0] * f + s, p[1] * f, p[2] * f - s);
 
-const home = ll(22, -18), H = homestead(home), START = ll(3, -106);
-const strait = ll(-14, -50), rock = ll(40.5, 24), slipIsle = ll(-18, 66), town = ll(-37, -4);
+const home = ll(22, -18), H = homestead(home), START = ll(14, -87);
+const strait = ll(-11, -53), rock = ll(38, 38), slipIsle = ll(-15, 73), town = ll(-37, -4);
 
-// The Harbour: x runs seaward from the middle of the basin, away from the town.
-const B = site(go(town, 0, 9), 0), SILL = 0.42;
-const lampB = B.at(9.2, 1);
-// The Rock: x runs out along the broken steps.
-const K = site(rock, 212), LIP = 0.64, EDGE = 9.6;
-const lampD = K.at(1.4, 3), school = K.at(-3.2, -0.8);
+// The Harbour: x runs seaward from the middle of the basin, away from the town. The way down to the ice (TOP) and the way up from it (TOE) end so low that any ice the sill has kept in takes her across, and back out again; and too high for the ice of the first night.
+const B = site(go(town, 0, 5.6), 0), SILL = 0.23, TOE = 0.36, TOP = 0.32;
+const lampB = B.at(2.9, 0.3);
+// The Rock: x runs out along the broken steps. PIER: the quays, here and at the harbour. No tide comes up there; now and then a wave does, when the moon is in a hurry, and then she steps back onto the BANK along the outside.
+const K = site(rock, 230), LIP = 0.5, EDGE = 9.4;
+const lampD = K.at(2.2, 3.2), school = K.at(-3.2, -0.8), door = K.at(0.9, 0.3), flora = K.at(0.5, -2.1), lampS = K.at(-0.6, -4.7);
+/** Flora, who is ten, waiting outside with her coat on. Her satchel is in the snow beside her, and by the look of her hat she has been there for a while. */
+const FLORA = ((s: number): PropDef[] => {
+  const rot = K.brg + 26, P = (kind: string, up: number, k = 1, side = 0): PropDef => ({ kind, at: side ? go(flora, rot + 90, (side * s) / 0.1745) : flora, rot, s: s * k, up: up * s + 0.02 });
+  const pair = (kind: string, up: number, side: number, k = 1) => [P(kind, up, k, side), P(kind, up, k, -side)], eye = (k: number): PropDef => ({ kind: 'c_eye', at: go(flora, rot + k * 23, (0.074 * s) / 0.1745), rot, s: 0.0098 * s, up: 0.52 * s + 0.02 });
+  // (a limb is modelled from the joint upward; a scale below nothing lets it hang)
+  return [...pair('flora_boot', 0.002, 0.036), ...pair('flora_shin', 0.038, 0.036), P('flora_torso', 0.12, 1.45), { ...P('flora_torso', 0.276), solid: 0.6 }, ...pair('flora_armU', 0.424, 0.08, -1), ...pair('flora_armF', 0.332, 0.086, -1), ...pair('c_handF', 0.236, 0.088, -1), P('flora_head', 0.46), P('flora_hair', 0.46), eye(-1), eye(1)];
+})(0.78);
+// The dock below them: r degrees from its middle, a degrees round it from the outer side, toward Ebba's island.
+const Q = site(K.at(11.6), K.brg), dock = (r: number, a: number) => Q.at(r * Math.cos(a * DEG), r * Math.sin(a * DEG)), WALL = 0.25, PIER = 1.3, BANK = 1.52, GATE = -86, LAND = 0.6;
 // The Slip: x runs down it, southward.
-const L = site(slipIsle, 204), SLIP = -0.16;
+const L = site(slipIsle, 188), SLIP = -0.2;
 const lampC = L.at(13, 1.4);
 const lampA = go(strait, 20, 2.2);
 const vantage = ll(29, 5);
-/** The edge of everybody's sky at once: the sea lies low from the strait to the slip. */
-const AWAY = ll(74, -130);
+/** Low in the north for the strait, the slip and the harbour, all three: the sea freezes low there. */
+const AWAY = ll(66, 125);
 
 export const L09: LevelDef = {
   id: 'frozen-sea', n: 9, title: 'The Frozen Sea', year: 'Ebba is forty', palette: 'ice', seed: 63, tide: TIDE,
@@ -46,77 +57,98 @@ export const L09: LevelDef = {
     H.terrain(t);
     t.custom(home, 15, (p, h) => h + 0.3 * (1 - smooth(6, 15, angle(p, home) / DEG)));
     t.land(strait, 10.5, 1.4, { edge: 6, top: 0.3 }).pad(lampA, 1.8, 1.32, { path: 0.7 });
-    // The Slip: a low island, and a tongue of dressed stone running down off it for the boats.
-    t.land(slipIsle, 10, 1.4, { edge: 6, top: 0.3 });
-    t.road([L.at(3), L.at(7), L.at(11.5), L.at(16)], 4.4, [1.1, 0.7, SLIP, SLIP - 0.05], { edge: 1.4, stone: 1, paint: 0.2 }).pad(lampC, 1.2, SLIP, { edge: 1, stone: 1 });
+    // The Slip: a stack of rock with a flat top, and a tongue of dressed stone running down off it for the boats. The top of it is out of reach of the swell that comes with the moon: whoever has been sent up out of the way stays dry.
+    t.land(slipIsle, 12, 2.05, { edge: 6, top: 0.38 });
+    t.road([L.at(1), L.at(5.4), L.at(11.2), L.at(16)], 4.4, [2.05, 1.25, SLIP, SLIP - 0.05], { edge: 1.4, stone: 1, paint: 0.2 }).pad(lampC, 1.2, SLIP, { edge: 1, stone: 1 });
     // The Harbour.
-    t.land(town, 15, 1.5, { edge: 6, top: 0.36, wobble: 1.5 });
-    t.custom(B.c, 17, (p, h, pt) => {
-      const [x, y] = B.xy(p), r = Math.hypot(x, y), b = Math.abs(Math.atan2(y, x)) / DEG, w = wob(p, 4); let g = h;
-      const isle = Math.min(Math.abs(r - 7.2) - 1.7, Math.hypot(x - 9.2, y) - 3.2) + w * 0.35; // the breakwater, thick where the light stands
-      if (b < 62) { if (isle < 0) { g = 1.06; pt[1] = 0.8; } }
-      else if (b < 90) { if (r > 5.5 && r < 8.9) { g = SILL; pt[1] = 0.9; } }
-      else if (r < 8.9) { g = 1.02; pt[1] = 0.8; }
-      if (r < 5.5) { g = -0.5; pt[1] = 0.5; }
-      if (x > 4.8 && x < 9 && Math.abs(y) < 1.9) { g = prof(x, [[6.4, 0.64], [8.6, 1.06]]); pt[1] = 1; }
-      if (x < -1.5 && x > -9.4 && Math.abs(y + 0.5) < 2) { g = prof(-x, [[2.4, -0.5], [9.4, 1.06]]); pt[1] = 1; }
+    t.land(town, 15.6, 1.5, { edge: 6, top: 0.36, wobble: 1.5 });
+    // a round basin with quays that no tide covers, a mouth with a sill, and the light on a rock of its own in the middle: wherever she waits for it, she waits dry
+    t.custom(B.c, 20, (p, h, pt) => {
+      const [x, y] = B.xy(p), r = Math.hypot(x, y); let g = h;
+      if (r < 9.8) { g = r < 8.6 ? PIER : BANK; pt[1] = 0.8; }
+      if (r < 6.8) { g = -0.5; pt[1] = 0.5; }
+      if (x > 4 && Math.abs(y) < 3 && r > 6.4) { g = x < 9.6 ? SILL : Math.min(h, -0.4); pt[1] = x < 11 ? 0.9 : 0.3; }
+      if (x < -5.3 && x > -10.8 && Math.abs(y + 0.5) < 2) { g = prof(-x, [[6, TOP], [10.6, PIER]]); pt[1] = 1; }
+      if (Math.hypot(x - 2.8, y) < 2 + wob(p, 4) * 0.3) { g = 1.25; pt[1] = 0.8; }
+      if (x > -3.3 && x < 1.3 && Math.abs(y) < 1.7) { g = prof(x, [[-2.7, TOE], [1.3, 1.25]]); pt[1] = 1; }
       return g;
     });
-    // The Rock: sheer all round. The steps down stop where high water used to be.
-    t.custom(rock, 15, (p, h, pt) => {
-      const [x, y] = K.xy(p), r = Math.hypot(x, y) + wob(p, 9) * 0.9; let g = h;
-      if (r < 8.4) g = 1.44 + 0.46 * smooth(0.6, 4.2, -x - 0.25 * y);
-      if (x > 0.9 && x < EDGE + 0.6 && Math.abs(y) < 2.1) { g = prof(x, [[0.9, 1.44], [8.4, LIP]]); pt[1] = 1; }
-      return Math.max(h, g);
-    }).pad(school, 2.6, 1.92, { edge: 1.4 });
+    // The Rock: sheer all round, and the steps down stop at high water. Below them a dock that every high tide fills, over the wall. It would keep it, but for the gate.
+    // On the outer side a pier, always dry, with stairs up out of the sea and a quay from it round to the foot of the cliff, under the lamp. A way down to the water on the far side of the pier, off the straight line to the steps: so she waits for the tide up on the quay, and not down there in it. It ends (LAND) a hand higher than the steps begin (LIP): what she can get down onto takes her across.
+    t.custom(rock, 28, (p, h, pt) => {
+      const [x, y] = K.xy(p), r = Math.hypot(x, y) + wob(p, 9) * 0.9, [u, v] = Q.xy(p), q = Math.hypot(u, v), a = Math.atan2(v, u) / DEG, side = q * Math.sin((a - GATE) * DEG); let g = h;
+      if (q < 7.6) { g = q > 5.2 ? WALL : -0.6; pt[1] = q > 5.2 ? 0.85 : 0.4; }
+      if (a > -56 && q > 5 && q < 8.2 || y > 3.4 && x > -4 && Math.hypot(x, y) < 10.4 && q > 5) { g = (q < 8.2 ? q > 6.9 : Math.hypot(x, y) > 9.3) ? BANK : PIER; pt[1] = 1; }
+      if (a > -20 && a < 10 && q > 3.2 && q < 6.9) { g = prof(q, [[4.1, LAND], [6.9, PIER]]); pt[1] = 1; }
+      if (Math.abs(a - GATE) < 60 && Math.abs(side) < 1.5 && q > 3.4 && q < 12) { g = Math.min(g, -0.5); pt[1] = 0.6; }
+      if (r < 8) g = 1.85 + 0.25 * smooth(0.6, 4.2, -x - 0.25 * y);
+      if (x > 0.9 && x < EDGE && Math.abs(y) < 2.1) { g = prof(x, [[0.9, 1.85], [7.8, LIP]]); pt[1] = 1; }
+      return g;
+    }).pad(school, 2.6, 2.1, { edge: 1.4 }).road([dock(7.8, 24), dock(11, 27), dock(17, 33)], 3, [BANK, 0.7, -0.5], { edge: 0.7, stone: 1, paint: 0.2, curve: false });
     // ways trodden in the snow: hers go down to the ice, the children's go everywhere
     trail(t, [go(H.house, 158, 3), H.at(70, 5), H.at(62, 12), H.at(60, 20)], 0.7, 0.5); trail(t, [go(strait, 40, 9), go(lampA, 60, 1.2)], 0.6, 0.5);
-    trail(t, [B.at(-9.6, -0.5), B.at(-14, 0.2), B.at(-16.4, 2.6)], 0.8, 0.55); trail(t, [B.at(-13, 0), B.at(-16.2, -3.4)], 0.7, 0.5);
+    trail(t, [B.at(-10, -0.5), B.at(-13.4, 0.2), B.at(-15.6, 2.4)], 0.8, 0.55); trail(t, [B.at(-13, 0), B.at(-15.4, -2.6)], 0.7, 0.5);
     trail(t, [K.at(2.4), K.at(1.2, 2.2), K.at(-0.6, 0.4)], 0.8, 0.6); trail(t, [K.at(1.2, 2.2), K.at(-0.6, 4.8)], 0.5, 0.5); trail(t, [K.at(1.6, -0.6), K.at(0.6, -4.4)], 0.5, 0.45);
     t.land(ll(46, 142), 14, 1.3, { edge: 8 }).land(ll(-52, 118), 9, 1.0, { edge: 7 });
   },
-  pools: [{ at: B.c, r: 5.6, level: -0.25 }],
-  ice: { angle: 78, thaw: 66, time: 4.5 },
+  pools: [{ at: B.c, r: 7, level: -0.25 }],
+  ice: { angle: 60, thaw: 55, time: 4.5 },
   moon: { at: START, speed: 1.3 }, hearth: H.hearth, walkers: [{ id: 'ebba', at: H.door, age: 'woman' }],
-  // h: only the Slip stands low enough to go out, and only with the moon all but on top of it
-  lamps: [{ id: 'strait', at: lampA, h: 0.9 }, { id: 'slip', at: lampC, h: 0.8 }, { id: 'harbour', at: lampB, h: 0.9 }, { id: 'rock', at: lampD, h: 1.2 }],
+  // h: none of them goes out tonight. The Slip's stands low, and every way from it to the harbour goes over it: a blink of surge must not send her back
+  // The school's own has been burning all evening. (So whoever is thrown up on the steps in the dark finds a light there.)
+  lamps: [
+    { id: 'school', name: 'School lamp', at: lampS, kind: 'stone', lit: true }, { id: 'strait', name: 'Strait lamp', at: lampA, h: 0.9 }, { id: 'harbour', name: 'Harbour lamp', at: lampB, h: 0.9 },
+    { id: 'slip', name: 'Slip lamp', at: lampC, h: 2 }, { id: 'rock', name: 'Rock lamp', at: lampD, h: 1.2, last: true },
+  ],
+  sluices: [{ id: 'gate', name: 'Gate wheel', at: dock(7.6, -40), from: dock(6.5, GATE - 14), to: dock(6.5, GATE + 14), closed: 1.02, openH: -0.5, w: 2.4, open: true }],
   camera: { at: vantage, zoom: 0 },
+  after: [{ to: door, face: flora }], closing: { yaw: -44, tilt: 58, zoom: 1.25 }, // up the steps: the two of them, the school behind, a light on either side
   props: [
     ...H.props,
     { kind: 'snow_pine', at: H.at(84, 11), s: 1.1, solid: 0.8 }, { kind: 'snow_pine', at: H.at(94, 12.4), s: 0.85, solid: 0.7, v: 1 }, { kind: 'snow_pine', at: H.at(90, 9), s: 0.7, solid: 0.7, v: 1 }, { kind: 'fence', at: H.at(18, 6.4), rot: 20 }, { kind: 'fence', at: H.at(74, 6.6), rot: 70 },
     // the strait light: a hut for whoever watches the ice
     { kind: 'hut', at: go(strait, 235, 4.6), rot: 60, solid: 1.8 }, { kind: 'pine_bent', at: go(strait, 335, 5.4), rot: 60, solid: 0.8 }, { kind: 'cairn', at: go(strait, 95, 5.2), solid: 0.6 },
     // the slip: posts to tie up to, all of them short that winter
-    { kind: 'boatshed', at: L.at(2.2, -3.4), rot: L.at(20, -3.4), solid: 2.2 }, { kind: 'rowboat_old', at: L.at(3.4, 4.6), rot: L.brg + 80, solid: 1.3 }, { kind: 'rowboat_old', at: L.at(0.4, 5.4), rot: L.brg + 95, solid: 1.3, v: 1 },
+    { kind: 'boatshed', at: L.at(2.2, -3.4), rot: L.at(20, -3.4), solid: 2.2 }, { kind: 'rowboat_old', at: L.at(2.6, 4.2), rot: L.brg + 80, solid: 1.3 }, { kind: 'rowboat_old', at: L.at(-0.6, 4.5), rot: L.brg + 95, solid: 1.3, v: 1 },
     ...[8.6, 11.8, 15].flatMap((x, i): PropDef[] => [-1, 1].map((k) => ({ kind: 'mooring_post', at: L.at(x, k * 2.7), s: 2.1 - 0.12 * i, rot: i * 90 + k * 30 }))),
     // the harbour
-    { kind: 'boatshed', at: B.at(-12.2, -6.4), rot: B.at(0, -4), solid: 2.2 }, { kind: 'storehouse', at: B.at(-12.4, 5.6), rot: B.c, solid: 2.2 }, { kind: 'house', at: B.at(-18.2, -4.4), rot: B.c, solid: 2.7, v: 1 }, { kind: 'house', at: B.at(-18, 3.4), rot: B.c, solid: 2.7, v: 2 },
-    { kind: 'lantern_string', at: B.at(-10.8, -0.5), rot: 0, s: 1.1 }, { kind: 'barrel', at: B.at(-9.8, 4.2), solid: 0.5 }, { kind: 'crate', at: B.at(-9.2, 3.2), rot: 25, solid: 0.5 }, { kind: 'net_rack', at: B.at(-5.6, 9.6), rot: 60, solid: 1 },
-    ...[62, 90].flatMap((b, i): PropDef[] => [-1, 1].map((k) => ({ kind: 'pillar', at: B.at(7.2 * Math.cos((b + (i ? 5 : -5)) * DEG), k * 7.2 * Math.sin((b + (i ? 5 : -5)) * DEG)), s: 0.8, v: i }))),
-    { kind: 'stairs', at: B.at(6.4), rot: B.at(20) }, { kind: 'bench', at: B.at(9.8, -1.9), rot: 90 },
-    // a parapet along the outside of the breakwater, so the only way on is off the harbour
-    ...[27, 41, 55].flatMap((b): PropDef[] => [-1, 1].map((k) => ({ kind: 'stone_wall', at: B.at(8.1 * Math.cos(b * DEG), k * 8.1 * Math.sin(b * DEG)), rot: B.brg + k * b, s: 0.62, solid: 1.35 }))),
-    ...[-68, -34, 0, 34, 68].map((b, i): PropDef => ({ kind: 'stone_wall', at: B.at(9.2 + 2.6 * Math.cos(b * DEG), 2.6 * Math.sin(b * DEG)), rot: B.brg + b, s: 0.45, solid: 0.95, v: i })),
+    { kind: 'boatshed', at: B.at(-13, -6.4), rot: B.at(0, -4), solid: 2.2 }, { kind: 'storehouse', at: B.at(-13, 5.6), rot: B.c, solid: 2.2 }, { kind: 'house', at: B.at(-17.8, -3.8), rot: B.c, solid: 2.7, v: 1 }, { kind: 'house', at: B.at(-17.4, 3.4), rot: B.c, solid: 2.7, v: 2 },
+    { kind: 'lantern_string', at: B.at(-11.4, -0.5), rot: 0, s: 1.1 }, { kind: 'barrel', at: B.at(-10.2, 4.2), solid: 0.5 }, { kind: 'crate', at: B.at(-9.6, 3.2), rot: 25, solid: 0.5 }, { kind: 'net_rack', at: B.at(-4, 9.2), rot: 60, solid: 1 },
+    { kind: 'stairs', at: B.at(-0.7), rot: B.at(20) }, ...[-1, 1].flatMap((k): PropDef[] => [{ kind: 'pillar', at: B.at(8.4, k * 3.8), s: 0.8, v: k + 1 }, ...[30, 65, 100].map((b): PropDef => ({ kind: 'mooring_post', at: B.at(7.3 * Math.cos((b + 6) * DEG), k * 7.3 * Math.sin((b + 6) * DEG)), s: 1.2, rot: b }))]),
+    ...ring(6, -2.9, 2.9).map((y, i): PropDef => ({ kind: 'mooring_post', at: B.at(8.4, y), s: 1.7, solid: 0.9, rot: i * 70 })), // stakes in the mouth: the sea goes through, and she does not
     // the Rock, and the school on it: a bell, a fence at the edge, steps that stop
-    { kind: 'longhouse', at: school, rot: K.at(20, 2), solid: 3.2, s: 0.86 }, { kind: 'bell', at: K.at(-1, 6), rot: K.brg - 20, solid: 0.9 },
+    ...FLORA, { kind: 'longhouse', at: school, rot: K.at(20, 2), solid: 3.2, s: 0.86 }, { kind: 'bell', at: K.at(-1, 6), rot: K.brg - 20, solid: 0.9 },
     ...ring(10, 35, 325).map((b): PropDef => ({ kind: 'fence', at: K.at(7.4 * Math.cos(b * DEG), 7.4 * Math.sin(b * DEG)), rot: K.brg + b, s: 0.72, solid: 2.05 })),
-    { kind: 'stairs', at: K.at(8.7), rot: rock, s: 1.42, up: 0.06 }, { kind: 'mooring_post', at: K.at(EDGE - 0.6, 2.5) }, { kind: 'mooring_post', at: K.at(EDGE - 0.6, -2.5) },
+    { kind: 'stairs', at: K.at(8.3), rot: rock, s: 1.42, up: 0.06 }, { kind: 'mooring_post', at: K.at(EDGE - 0.6, 2.5) }, { kind: 'mooring_post', at: K.at(EDGE - 0.6, -2.5) },
+    { kind: 'lantern_string', at: dock(7.6, -15), rot: Q.brg - 15, s: 0.62 }, // along the quay, as far as the wheel (a hint says so)
+    // and all along the low wall
+    ...ring(9, -130, -61).map((a, i): PropDef => ({ kind: 'mooring_post', at: dock(7.2, a), s: 1.7, solid: 0.95, rot: i * 70 })),
     { kind: 'snow_pine', at: K.at(-5.6, 3.6), s: 1.15, solid: 0.8 }, { kind: 'snow_pine', at: K.at(-4, 5.4), s: 0.85, solid: 0.7, v: 1 },
   ] as PropDef[],
   beats: [
     { on: 'start', after: 0.6, say: ["That winter, wherever I wasn't, the sea stopped.", "It froze where it stood, and it stood where I'd left it."] },
-    { on: by(ll(7, -33), 6), after: 2.6, hint: 'Take the moon away and the sea freezes. Bring it close and it melts.', until: 'seconds:8' },
-    { on: by(ll(-1, -39), 7), say: "I've never made anything that lasted till morning." },
-    { on: 'event:iced', after: 0.6, hint: 'The flame is under the ice. Bring the moon close to melt it.', until: 'seconds:8' },
-    { on: 'event:swim', after: 1.2, say: 'I came back to see how she was, and it melted.' },
-    { on: by(rock, 30), after: 0.3, look: { at: K.at(7), zoom: 0.42, secs: 5 } },
-    { on: by(rock, 30), after: 0.7, say: ['Flora was at the school on the Rock.', 'The steps only come down as far as high water.'] },
-    { on: 'complete', after: 0.4, say: 'They walked home over a tide that was hours old.' },
+    { on: 'event:wait', after: 1, unless: 'lamp:strait|call:slip|call:harbour|call:gate', hint: 'Drag the moon away and the sea freezes.', until: 'moved|lamp' },
+    { on: [by(ll(-4, -40), 11), by(ll(-9, -12), 7), by(ll(0, 18), 16), by(ll(-25, 32), 14)].join('|') /* out on the sea, whichever way she went */, say: "I've never made anything that lasted till morning." },
+    // The slip, a step at a time: up onto the island first, and the rest of it once she stands there.
+    { on: 'event:iced', after: 0.6, every: 30, unless: 'lamp:slip', hint: 'The lamp is under the ice. Tap the island to send her up.', until: 'called|moved|lamp:slip' },
+    { on: by(L.at(2), 7.2), after: 3, every: 30, unless: 'lamp:slip', hint: 'Bring the moon over the lamp and the ice melts. Take it right behind the world and the sea freezes lower.', until: 'lamp:slip|seconds:14' },
+    { on: 'event:swim|event:flee|lamp:slip', after: 0.8, unless: 'sluice:gate', say: 'I came back to see how she was, and it melted.' },
+    { on: 'event:saving', after: 0.3, every: 40, say: "Not that one yet. She's fetching Flora on the way home." },
+    { on: 'lamps:4', after: 5, say: 'Flora was at the school on the Rock.', look: { at: K.at(3), zoom: 0.6, secs: 5 } },
+    // The Rock. First what is wrong, then why, and only then, for whoever still stands there, what to do about it.
+    { on: by(dock(6.8, 10), 4), after: 0.6, say: 'The steps only come down as far as high water.', look: { at: dock(0, 0), zoom: 0.8, secs: 6 } },
+    { on: by(dock(6.8, 10), 4), after: 7, unless: 'sluice:gate', say: 'Somebody had left the gate open. I expect it was me.', look: { at: 'gate', zoom: 0.95, secs: 7 } },
+    { on: by(dock(6.8, 10), 4), after: 17, every: 45, unless: 'sluice:gate|lamp:rock', hint: 'Tap the wheel where the lanterns end and she will shut the gate.', until: 'call:gate|sluice:gate', look: { at: 'gate', zoom: 0.95, secs: 8 } },
+    { on: 'sluice:gate', after: 1, unless: 'lamp:rock', say: 'Now it would keep whatever I brought it.' },
+    { on: 'sluice:gate', after: 32, unless: 'lamp:rock', hint: 'The sea has to freeze high. Bring the moon over the Rock, then take it right behind the world.', until: 'lamp:rock|seconds:14' },
+    // Now and then a wave carries her in over the quay, and leaves her on the steps with the gate still open and the wheel on the other side. The far side of the world gets her out: the sea stands high there too, and freezes so.
+    { on: [by(K.at(6.4), 3.4), by(dock(0, 0), 3.6)].join('|'), after: 9, every: 40, unless: 'sluice:gate|lamp:rock', hint: 'She is cut off. Bring the moon over her, then take it right behind the world.', until: 'sluice:gate|lamp:rock|seconds:20' },
+    { on: 'complete', after: 0.4, say: ['Flora already had her coat on.', 'They would walk home over a tide that was hours old.'] },
   ],
   solution: [
-    { wait: 6 }, { call: 'strait' }, { wait: 5 }, { moon: ll(0, -145) }, { until: 'lit:strait', max: 30 },
+    { wait: 6 }, { call: 'strait' }, { wait: 5 }, { moon: ll(0, -130) }, { until: 'lit:strait', max: 30 },
+    { call: 'harbour' }, { wait: 9 }, { moon: B.c, settle: 3 }, { moon: AWAY }, { until: 'lit:harbour', max: 30 },
     { wait: 1 }, { moon: go(L.at(13), 330, 14), settle: 2.5 }, { moon: AWAY }, { call: 'slip' }, { until: 'lit:slip', max: 45 },
-    { call: B.at(-13, 0), wait: 25 }, { moon: B.c, settle: 2.5 }, { moon: AWAY }, { call: 'harbour' }, { until: 'lit:harbour', max: 30 },
-    { call: H.at(66, 12.5), wait: 25 }, { moon: rock, settle: 2.5 }, { moon: ll(48, -150), settle: 0 }, { moon: scale(rock, -1) }, { call: 'rock' }, { until: 'lit:rock', max: 45 },
+    { call: 'gate', wait: 45 }, { moon: rock, settle: 3 }, { moon: AWAY }, { call: 'rock' }, { until: 'lit:rock', max: 45 },
   ],
 };

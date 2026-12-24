@@ -39,7 +39,7 @@ export class Finale {
 
   update(dt: number) {
     const g = this.g, w = g.world, tall = g.cam.aspect < 1.05; for (const s of this.sleepers.slice()) if ((s.t -= dt) <= 0) { this.sleepers.splice(this.sleepers.indexOf(s), 1); s.f(); }
-    if (this.phase === 'speech') { this.t += dt; this.drift(dt, tall ? SKY.tall : SKY.close, 0.5); }
+    if (this.phase === 'speech') { this.t += dt; if (!this.round(tall)) this.drift(dt, tall ? SKY.tall : SKY.close, 3); }
     if (this.phase === 'letgo') this.letting(dt);
     else if (this.phase === 'gone') {
       this.t += dt; this.far = damp(this.far, this.farTo, 1.2, dt); w.recede = smooth(0, 44, this.t) + 0.16 * this.far; this.progress = 0.5 + 0.5 * smooth(0, 38, this.t); w.lower(lerp(0.45, 1, smooth(0, 24, this.t)), dt); g.r.moonSize = this.size * lerp(1, 0.52, smooth(0, 44, this.t)) * lerp(1, 0.5, this.far);
@@ -74,6 +74,12 @@ export class Finale {
     const d = angle(f.pos, e.pos) * R, k = smooth(3.4, 0.7, d); this.calm = damp(this.calm, k, 1.6, dt); const both = norm(add(f.pos, e.pos)), at = norm(slerp(f.pos, both, this.calm)), ending = g.mode === 'ending', half = lerp(3.7, 2.2, this.calm);
     this.closeUp(at, half, T < COMES + 6 ? 1.05 : 0.9); const O = g.dir.override!; O.tilt = lerp(56, 72, this.calm) * DEG; O.rise = lerp(f.alt, e.alt, this.calm) + 0.3; O.things = [{ p: scale(f.pos, R + f.alt + 0.35), r: 0.5 }, ...(this.calm > 0.3 ? [{ p: scale(e.pos, R + e.alt + 0.35), r: 0.5 }] : [])];
     if (!tall) O.seat = [ending ? 0.5 : lerp(0.12, 0.24, this.calm), lerp(-0.12, -0.4, this.calm)]; else if (ending) O.seat = [0.12, 0.16];
+  }
+  /** Wherever the last chapter left her, she comes into the first picture of the end from the left, over our shoulder: never through behind the lighthouse. */
+  private came = false;
+  private round(tall: boolean) {
+    if (this.came) return false; const g = this.g, w = g.world, c = g.cam, m = c.see(scale(w.moon.dir, w.moonR)), x = tall ? SKY.tall[0] : SKY.close[0], side = norm(add(norm(c.eye), add(scale(c.right, -1.3), scale(c.top, 0.5)))), a = angle(w.moon.dir, side);
+    if (a < 0.3 || this.t > 6 || (m[2] > 0 && m[0] < x + 0.1 && Math.abs(m[1]) < 1.4)) return !(this.came = true); w.steer(a > 2.9 ? norm(add(side, scale(c.top, 0.3))) : side); return true;
   }
   /** Ease the moon round to where she would stand at a given spot of the frame, beyond the planet. */
   private drift(dt: number, [x, y]: readonly [number, number] | readonly number[], speed: number) {

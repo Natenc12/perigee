@@ -1,7 +1,7 @@
 // What stays on screen while playing: a mark for every lamp, the way to ask for help, the way out, sometimes a scale, sometimes two names, and a small moon at
 // the edge when the real one is out of the picture. All of them are buttons, none of them lets a press through to the world, and a drag that begins on one still moves the moon.
 import type { HudState } from '../game/api.ts';
-import { ASK, LAMP, LANTERN, PAUSE, litPath } from './glyphs.ts';
+import { ASK, LAMP, LANTERN, PAUSE, litPath, palm } from './glyphs.ts';
 import { esc, h, handOver, letWheelThrough, words, type Box, type Ctx } from './core.ts';
 import { clearOf, disc, edgeAt } from './scene.ts';
 import type { Gesture } from './verbs.ts';
@@ -14,11 +14,12 @@ export class Hud {
   private lamps = h('ul', 'grp lamps', '', { 'aria-label': 'Lamps' }); private tools = h('div', 'grp tools'); private ask = h('button', 'ask off', `<span class="tab">Show me</span>${ASK}`, { 'aria-label': 'Show me where to stand' }); private stop = h('button', 'stop', PAUSE, { 'aria-label': 'Pause' });
   private who = h('div', 'grp who', '', { role: 'radiogroup', 'aria-label': 'Who to call' }); private near = h('div', 'grp near'); private grab = h('div', 'grab', '', { role: 'slider', tabindex: '0', 'aria-label': 'Distance of the Moon', 'aria-orientation': 'vertical', 'aria-valuemin': '0', 'aria-valuemax': '100' });
   private away = h('button', 'away', `<svg viewBox="-22 -22 44 44" aria-hidden="true"><path class="hollow" d="${MOON}"/><path class="full" d="${MOON}"/><path class="pt" d="${POINT}"/></svg>`, { 'aria-label': 'Find the Moon' }); private hover = h('div', 'hover tab', '', { 'aria-hidden': 'true' }); private news = h('p', 'vh', '', { role: 'status' });
+  /** Once in a game, for somebody who has never moved her: a hand that takes her and draws her across the picture. */ private lead = h('div', 'lead', '<div class="go"><i></i></div>', { 'aria-hidden': 'true' }); private led = '';
   private hd!: HTMLElement; private ghost!: SVGElement; private notch!: HTMLElement;
   private sig = ''; private nearSig = ''; private last: HudState | null = null; private idle = 0; private off: (() => void) | null = null; private about: Gesture | null = null; private taught = 0; private teach = 0;
   private mine: number | null = null; private drag = false; private seen = 0; private still = 0; private lim: [number, number] = [0, 1]; private shown = -1; private ticked = 0; private pressed = false;
   constructor(private c: Ctx) {
-    this.tools.append(this.ask, this.stop); this.el.append(this.lamps, this.tools, this.near, this.who, this.away, this.hover, this.news); this.near.hidden = this.who.hidden = true; c.root.append(this.el); letWheelThrough(this.el);
+    this.tools.append(this.ask, this.stop); this.el.append(this.lamps, this.tools, this.near, this.who, this.away, this.lead, this.hover, this.news); this.near.hidden = this.who.hidden = true; c.root.append(this.el); letWheelThrough(this.el);
     this.near.innerHTML = `<div class="rail"><svg aria-hidden="true"><path class="ru"/><path class="rd"/><path class="rl"/><path class="gh ru"/><path class="gh rl"/><path class="sea ru"/><path class="sea rl"/></svg><span class="lb f">far</span><span class="lb n">near</span><span class="notch"><svg viewBox="-26 -26 52 52" aria-hidden="true"><circle class="ring" r="20"/><path class="arrow" d="M30 0 45-8.6 44.6 8.8Z"/></svg></span><span class="hd"><svg viewBox="-26 -26 52 52" aria-hidden="true"><path class="m-lit" d="${litPath(23, Math.PI)}"/></svg></span></div>`; this.near.append(this.grab);
     this.hd = this.near.querySelector('.hd')!; this.ghost = this.near.querySelector('svg')!; this.notch = this.near.querySelector('.notch')!;
     this.stop.onclick = () => { this.c.host.sound('open'); this.c.host.pause(); }; this.ask.onclick = () => { this.c.host.sound('press'); this.taught = 9; this.label(false); this.c.host.hint(); this.wake(); };
@@ -66,6 +67,7 @@ export class Hud {
     if (sig !== this.sig) { this.sig = sig; this.marks(s, was); if (was) this.wake(); }
     if (!!s.near === this.near.hidden) { this.near.hidden = !s.near; this.mine = null; this.box = null; this.wake(); } if (s.near) this.scale(s.near);
     const m = disc(this.c.host), a = s.moonAway && !this.ringed(s.moonAway, m) ? s.moonAway : null; if (a) this.point(a); this.away.classList.toggle('on', !!a); this.away.tabIndex = a ? 0 : -1; this.near.classList.toggle('told', typeof s.near?.mark === 'number');
+    const D = this.c.device(), L = s.lead && m && (D === 'touch' || D === 'mouse') ? s.lead : null; this.lead.classList.toggle('on', !!L); if (L && m) { if (this.led !== D) { this.led = D; this.lead.firstElementChild!.innerHTML = '<i></i>' + palm(D); } const st = this.lead.style; st.transform = `translate(${m.x.toFixed(1)}px,${m.y.toFixed(1)}px)`; st.setProperty('--r', m.r.toFixed(1) + 'px'); st.setProperty('--dx', L[0].toFixed(0) + 'px'); st.setProperty('--dy', L[1].toFixed(0) + 'px'); }
     this.near.classList.toggle('asked', !!s.near && !s.walkers.length && !s.free); // the last act: letting go is the only thing left to do, so the scale never rests
     if (!this.who.hidden) { const b = (this.whoBox ??= boxOf(this.who)); this.who.classList.toggle('thin', !!m && !s.moonAway && Math.hypot(Math.max(b.left - m.x, 0, m.x - b.right), Math.max(b.top - m.y, 0, m.y - b.bottom)) < m.r); }
     const v = s.hover, dev = this.c.device(), on = !!v && dev !== 'touch' && !(dev === 'mouse' && this.pressed) && s.walkers.length > 0; // nobody to send: the last act has begun, and nothing in it wants a label

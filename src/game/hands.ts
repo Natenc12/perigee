@@ -16,7 +16,7 @@ const HALF: Record<string, number> = { post: 0.13, stone: 0.17, shrine: 0.2, lig
 
 export class Hands {
   dragging = false; /** seconds since the moon was last steered by hand */ idle = 0; /** what the keys have chosen; Enter sends her there */ choice: string | null = null;
-  private held = false; private trip: Trip = { back: false, over: 0 }; private swing = false; private grip: [number, number] = [0, 0]; private finger: [number, number] = [0, 0]; private push = 0; private led = 0; private at: { x: number; y: number } | null = null; private order: string[] = []; private orderT = 0; private seekT = 0; private over: string | null = null; private raftT = 0; private marks = new Marks();
+  /** s since a mouse was last moved */ private atT = 0; private held = false; private trip: Trip = { back: false, over: 0 }; private swing = false; private grip: [number, number] = [0, 0]; private finger: [number, number] = [0, 0]; private push = 0; private led = 0; private at: { x: number; y: number } | null = null; private order: string[] = []; private orderT = 0; private seekT = 0; private over: string | null = null; private raftT = 0; private marks = new Marks();
   constructor(private g: Game) {}
   private get vh() { return this.g.canvas.clientHeight || innerHeight; }
   private get vw() { return this.g.canvas.clientWidth || innerWidth; }
@@ -112,7 +112,7 @@ export class Hands {
   private everDry(p: V3) {
     const w = this.g.world, c = cellAt(p); if (w.boats.length || w.whales.length || w.def.ice || w.dyn[c] || w.water.open[c] === 0 || w.wetAt(c) <= 0.5) return true; /* a way across may float, flower or freeze */ const n = w.moon.range[1], amp = w.amp * (n < 0.5 ? 0.45 + 1.1 * n : 1 + 1.5 * (n - 0.5)); return w.floorAt(c) > w.sea - 0.95 * amp - 0.6 * (w.sun?.amp ?? 0) - 0.4;
   }
-  hover(at: { x: number; y: number } | null) { this.at = at; if (!at) this.over = null; }
+  hover(at: { x: number; y: number } | null) { if (at) this.atT = 0; this.at = at; if (!at) this.over = null; }
   /** Four answers: ground she can go to (a ring on it), a thing (a ring closes round it), a lamp kept for later (the ring shakes its head), nothing (a small ring, and it is gone). */
   tap(x: number, y: number) {
     const g = this.g, w = g.world, fx = g.r.fx; if (this.aside) return; this.choice = null; this.order = [];
@@ -125,6 +125,7 @@ export class Hands {
   /** Send her to a thing, or say why not. */
   private send(id: string) {
     const g = this.g, w = g.world; if (id[0] === '@') { const q = w.walkers.find((e) => e.id === id.slice(1)); if (q) { g.selectWalker(q.id); g.r.fx.ripple(q.pos, 'hit', q.id); g.audio.ui('hit'); } return; }
+    if (w.walkers[w.active].vessel === id) { g.r.fx.ripple(w.entityAt(id)!, 'hit', id); g.audio.ui('hit'); return; } // (what carries her already: no new order, or she would forget which lamp she was to step off at)
     const l = w.lamps.find((q) => q.id === id); if (l && !l.lit && w.saved(l)) g.r.fx.ripple(l.at, 'no', id); w.call(id); if (id === 'finish') this.choice = null; // (kept for the end: she shakes her head, and the world says why. Sent to the meeting place, they need no ring over them)
   }
 
@@ -167,10 +168,10 @@ export class Hands {
   }
   /** The name of what is pointed at, or chosen, hung on the thing itself; and the marks of the hand. Once per frame. */
   point(dt: number): HudState['hover'] {
-    const g = this.g, w = g.world, c = g.canvas.style, keys = g.input.last === 'keys' || g.input.last === 'pad', off = this.aside || g.mode === 'ending', live = g.inPlay && !g.paused && !off; let cur = off || (live && keys) ? 'none' : this.dragging ? 'grabbing' : live ? 'grab' : 'default', name: HudState['hover'] = null; const L = this.lens; this.marks.calm = g.dir.calm;
+    const g = this.g, w = g.world, c = g.canvas.style, keys = g.input.last === 'keys' || g.input.last === 'pad', off = this.aside || g.mode === 'ending', live = g.inPlay && !g.paused && !off; this.atT += dt; let cur = off || (live && keys) || (g.bared && this.atT > 1.5 && !this.dragging) ? 'none' : this.dragging ? 'grabbing' : live ? 'grab' : 'default', name: HudState['hover'] = null; const L = this.lens; this.marks.calm = g.dir.calm;
     if (this.choice && ((w.complete && g.mode !== 'free') || !this.targets().some((t) => t.id === this.choice))) this.choice = null; // (that lamp is lit: Enter must not send her back to it)
     const hang = (t: Thing) => { const { b, px, seen } = this.stand(L, t); return seen ? { x: b[0], y: b[1] - Math.min(10, 0.1 * px), text: this.label(t.id) } : null; };
-    { const T = live && keys && this.choice ? this.targets() : null, t = T?.find((q) => q.id === this.choice); if (T && (this.seekT -= dt) > 0) this.seek(L, T); const s = t ? this.stand(L, t) : null; if (t && s?.seen) { name = hang(t); const m = 13; this.marks.choose({ id: t.id, x: (s.a[0] + s.b[0]) / 2, y: (s.a[1] + s.b[1]) / 2, rx: Math.max(17, t.half * s.px + m), ry: Math.max(17, Math.abs(s.a[1] - s.b[1]) / 2 + m) }); } else this.marks.choose(null); }
+    { const T = live && keys && this.choice ? this.targets() : null, t = T?.find((q) => q.id === this.choice); if (T && (this.seekT -= dt) > 0) this.seek(L, T); const s = t ? this.stand(L, t) : null; if (t && s?.seen && !g.bared) { name = hang(t); const m = 13; this.marks.choose({ id: t.id, x: (s.a[0] + s.b[0]) / 2, y: (s.a[1] + s.b[1]) / 2, rx: Math.max(17, t.half * s.px + m), ry: Math.max(17, Math.abs(s.a[1] - s.b[1]) / 2 + m) }); } else this.marks.choose(null); }
     if (!live || g.input.last !== 'mouse' || this.dragging || !this.at || !w.walkers.length || (w.complete && g.mode === 'play')) this.over = null;
     else { const [x, y] = this.canvasXY(this.at.x, this.at.y), t = this.thingAt(x, y); if (t) { this.over = t.id; name = hang(t); } else if (w.rafts.length && (this.raftT -= dt) <= 0) { this.raftT = 0.1; this.over = this.raftAt(this.surface(x, y))?.id ?? null; } else if (!w.rafts.length) this.over = null; if (!t && this.over) { const r = w.rafts.find((q) => q.id === this.over); if (r) name = hang({ id: r.id, at: r.at, lo: r.alt, hi: r.alt + 0.1, half: 0.45, last: 0 }); } if (this.over) cur = 'pointer'; }
     if (c.cursor !== cur) c.cursor = cur; { const d = document.documentElement.style, v = off && !g.paused ? 'none' : ''; if (d.cursor !== v) d.cursor = v; } // the credits too are watched, not pointed at

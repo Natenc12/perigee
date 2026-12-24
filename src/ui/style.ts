@@ -89,7 +89,9 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 .alm .post{position:absolute;bottom:3.3em;width:1.02em;height:1.82em;transform:translateX(-50%);color:var(--indigo)}
 .alm .walker{position:absolute;bottom:3.26em;left:0;width:1.72em;height:2.34em;transition:transform .42s cubic-bezier(.35,.1,.25,1)}
 .alm .walker svg{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .16s}.alm .walker svg.is{opacity:1}
-.alm .foot{position:absolute;left:var(--ml);right:var(--mr);top:calc(50% + 1em + var(--sheet)/2 + .9em);display:flex;justify-content:space-between;align-items:center}
+.alm .foot{position:absolute;left:var(--ml);right:var(--mr);top:calc(50% + 1em + var(--sheet)/2 + .9em);display:flex;justify-content:space-between;align-items:center;gap:1.4em}
+.alm .told{font-style:italic;font-size:1.06em;text-align:right;text-shadow:0 0 .6em rgba(var(--halo),.7)}
+.alm .tm{display:none;margin-top:auto;padding-bottom:.3em;font-size:.86em;line-height:1.1;color:#2b3764;text-wrap:balance}@media (hover:none) and (min-height:340px){.alm .tm{display:block}.alm .told{display:none}} /* (a finger cannot point at a chapter without opening it: there the times stand in the columns, elsewhere they are told below) */
 .alm .ar{position:absolute;top:0;bottom:3.3em;width:2.7em;display:none;align-items:center;justify-content:center;pointer-events:auto;z-index:2;background:#ece3cc;box-shadow:0 0 0 1px rgba(29,44,92,.34);color:var(--ink);transition:opacity .2s}
 .alm .ar svg{width:1.7em;height:1.7em;fill:currentColor}.alm .ar.l{left:0}.alm .ar.r{right:0}.alm .ar[disabled]{opacity:0;pointer-events:none}
 @media (hover:hover){.alm.wide .ar{display:flex}}
@@ -173,6 +175,9 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 .pg .away{position:absolute;left:0;top:0;width:max(3.2em,48px);height:max(3.2em,48px);margin:calc(max(3.2em,48px)/-2) 0 0 calc(max(3.2em,48px)/-2);opacity:0;visibility:hidden;color:#fbf5e4;touch-action:none;cursor:grab;transition:opacity .4s,visibility 0s .4s,transform .14s linear}.pg .away.on{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .4s,visibility 0s,transform .14s linear}
 .away svg{width:100%;height:100%;fill:currentColor;stroke:rgb(var(--key));stroke-width:3.4;stroke-linejoin:round;paint-order:stroke;transition:transform .2s}.away:hover svg{transform:scale(1.1)}.away .hollow{display:none;fill:rgba(var(--key),.62);stroke:rgb(var(--key));stroke-width:5}.away.behind .full{fill:none;stroke:currentColor;stroke-width:1.9;stroke-dasharray:4.3 2.2;paint-order:normal}.away.behind .hollow{display:block}.away.behind svg{display:block}
 .hud[data-about=drag] .away.on svg{animation:pg-nudge 1.7s ease-in-out 3}
+.lead{position:absolute;left:0;top:0;opacity:0;visibility:hidden;color:#fbf5e4;pointer-events:none;transition:opacity .45s,visibility 0s .45s}.lead.on{opacity:1;visibility:visible;transition:opacity .45s}.lead:not(.on) .go{animation:none}
+.lead .go{position:absolute;left:0;top:0;animation:pg-lead 3.1s cubic-bezier(.45,.05,.35,1) infinite}@keyframes pg-lead{0%{opacity:0;transform:none}14%,24%{opacity:1;transform:none}68%,80%{opacity:1;transform:translate(var(--dx),var(--dy))}93%,100%{opacity:0;transform:translate(var(--dx),var(--dy))}}
+.lead i{position:absolute;left:calc(var(--r)*-1);top:calc(var(--r)*-1);width:calc(var(--r)*2);height:calc(var(--r)*2);box-sizing:border-box;border-radius:50%;border:1.8px solid currentColor;background:rgba(251,245,228,.34)}.lead svg{position:absolute;left:-26px;top:-13px;width:52px;height:65px;filter:drop-shadow(0 2px 3px rgba(var(--halo),.45))}
 .hover{position:absolute!important;left:0;top:0;padding:.24em .6em .32em;opacity:0;transition:opacity .16s;font-size:1.02em;line-height:1;white-space:nowrap}.hover.on{opacity:1}
 
 /* the voice: her lines in a lower corner on a wash that hugs them, prompts on a slip of paper in the middle */
@@ -195,7 +200,10 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 .g-move{animation:pg-drag 2.8s ease-in-out infinite}@keyframes pg-drag{0%,14%{transform:none}58%,76%{transform:translate(15px,-3px);opacity:1}88%{transform:translate(15px,-3px);opacity:0}89%{transform:none;opacity:0}100%{opacity:1}}
 .g-press{animation:pg-press 2s ease-in-out infinite}@keyframes pg-press{0%,30%,100%{transform:translate(1.5px,2.5px)}44%,56%{transform:none}}.g-ring{animation:pg-ring 2s ease-out infinite;transform-origin:24px 9px;transform-box:view-box}.g-ring2{animation-delay:.14s}@keyframes pg-ring{0%,40%{opacity:0;transform:scale(.4)}56%{opacity:1}100%{opacity:0;transform:scale(1.15)}}
 .g-slide{animation:pg-slide 3s ease-in-out infinite}@keyframes pg-slide{0%,12%{transform:none}55%,70%{transform:translateY(15px)}100%{transform:none}}.g-pulse{animation:pg-pulse 2.6s ease-in-out infinite;transform-origin:28px 16px;transform-box:view-box}@keyframes pg-pulse{0%,100%{transform:none}50%{transform:scale(1.9)}}
-.pg.menu-open .voice,.pg.menu-open .hint,.pg.menu-open .away,.pg.menu-open .hover{opacity:0!important}.pg.menu-open .hud{opacity:0;visibility:hidden}
+.pg.bare :is(.hud,.voice,.hint,.away,.hover){opacity:0!important;visibility:hidden!important;pointer-events:none!important;transition:opacity .5s,visibility 0s .5s!important}.pg.bare .hud *{pointer-events:none!important}
+.set .about{font-style:italic;font-size:.92em;line-height:1.3;text-wrap:balance;margin:1.1em 0 .4em;padding:0 1em 0 0;opacity:.78}
+.note{position:absolute!important;left:50%;bottom:max(7vh,calc(var(--sb) + 22px));transform:translateX(-50%);padding:.3em .8em .4em;opacity:0;pointer-events:none;transition:opacity .6s;white-space:nowrap}.note.on{opacity:1}
+.pg.menu-open .voice,.pg.menu-open .hint,.pg.menu-open .away,.pg.menu-open .hover,.pg.menu-open .lead{opacity:0!important}.pg.menu-open .hud{opacity:0;visibility:hidden}
 
 @media (max-aspect-ratio:1/1){.pg.done-open .voice{opacity:0}}
 
@@ -253,12 +261,13 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 .done .seal{position:absolute;right:1.3em;bottom:1.1em;width:3.5em;height:3.5em;fill:var(--seal);transform:rotate(-5deg)}
 .done.on .seal{animation:pg-stamp .42s cubic-bezier(.2,.9,.3,1) 1s both}@keyframes pg-stamp{0%{opacity:0;transform:rotate(-2deg) scale(1.7)}45%{opacity:1;transform:rotate(-5deg) scale(.95)}100%{opacity:1;transform:rotate(-5deg)}}
 .done .menu{margin-top:1.5em;width:100%;padding-top:.8em;border-top:1px solid rgba(29,44,92,.4)}.done .menu button{text-shadow:none;opacity:1;color:#2b3764;font-size:1.14em}.done .menu button.now{color:var(--ink)}
-.done .menu button.big{font-size:1.5em;color:var(--ink);line-height:1.12;padding-bottom:.4em}.done .menu button.big i{display:inline;opacity:1;font-size:1em;margin-left:0}
+.done .menu button.big{text-wrap:balance;font-size:1.5em;color:var(--ink);line-height:1.12;padding-bottom:.4em}.done .menu button.big i{display:inline;opacity:1;font-size:1em;margin-left:0}
 
 /* the ending */
 .end-s{--fg:#1d2450;--halo:252,240,220;--wash:251,235,212;color:var(--fg)}
 .end-s .wash{background:radial-gradient(ellipse 88% 96% at 4% 100%,rgba(var(--wash),.95) 0,rgba(var(--wash),.88) 42%,rgba(var(--wash),.46) 70%,rgba(var(--wash),0) 100%)}
 .end-s .sp{position:absolute;left:var(--ml);right:var(--mr);bottom:max(14vh,calc(var(--sb) + 40px));opacity:0;transition:opacity 1.6s ease;max-width:44em;text-shadow:0 0 .5em rgba(var(--halo),.7)}
+@media (min-aspect-ratio:1/1){.end-s .sp{right:max(var(--mr),42vw)}} /* (the two of them sit in the right half) */
 .end-s .sp.on{opacity:1;transition:opacity 1.9s ease}
 .end-s .km{font-size:clamp(3.5em,9.6vw,8.6em);line-height:1;font-variant-numeric:lining-nums;white-space:nowrap;margin-left:-.02em}.end-s .km small{font-size:.4em;margin-left:.3em}
 .end-s .big{font-size:2.5em;line-height:1.2;max-width:19em;text-wrap:balance}.end-s .sm{font-size:1.42em;line-height:1.4;margin-top:.7em;max-width:30em;text-wrap:balance;min-height:1.4em}.end-s .sm+.sm{margin-top:.5em}.end-s .two{display:grid}.end-s .two>*{grid-area:1/1}.end-s .two .room{visibility:hidden}
@@ -321,5 +330,5 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 .pg.calm *,.pg.calm *::before{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important}
 .pg.calm .screen,.pg.calm .voice .ln,.pg.calm .hud .grp,.pg.calm .hint{transition-property:opacity,visibility}.pg.calm .mark,.pg.calm .walker,.pg.calm .sheet{transition:none!important}
 .pg.calm .voice .w{animation:pg-in .01s both!important}.pg.calm .voice .ln{animation:pg-in .8s both!important}.pg.calm .g-move,.pg.calm .g-ring,.pg.calm .g-press,.pg.calm .g-slide,.pg.calm .g-pulse{animation:none!important}
-.pg.calm .voice .ln.old{transform:none}.pg.calm .voice .bk{animation:none}.pg.calm :is(.g-stick,.g-blink,.g-swing,.g-roll,.lamps .due svg,.lamps .out svg,.ask.call svg,.who button,.away svg,.near .hd svg,.near .ring){animation:none!important}.pg.calm .lamps .out .l-smoke{animation:pg-out 3.4s linear both!important}
+.pg.calm .voice .ln.old{transform:none}.pg.calm .voice .bk{animation:none}.pg.calm :is(.g-stick,.g-blink,.g-swing,.g-roll,.lamps .due svg,.lamps .out svg,.ask.call svg,.who button,.away svg,.near .hd svg,.near .ring,.lead .go){animation:none!important}.pg.calm .lamps .out .l-smoke{animation:pg-out 3.4s linear both!important}
 `;

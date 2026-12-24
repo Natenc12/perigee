@@ -65,6 +65,8 @@ const face = (on: number) => [[28, 6.4], [38.4, 17], [28, 27.6], [17.6, 17]].map
 const trigger = (x: number, l: string) => `<path class="g-line" d="M${x} 29V13C${x} 6 ${x + 5} 3.4 ${x + 9} 3.4 ${x + 13} 3.4 ${x + 18} 6 ${x + 18} 13V29Z"/><text class="g-t" x="${x + 9}" y="22">${l}</text>`;
 const mouse = (part: string) => `<path class="g-line" d="M17 14C17 6 22 2.6 28 2.6 34 2.6 39 6 39 14V21C39 28 34 31.4 28 31.4 22 31.4 17 28 17 21ZM17 14.4H39M28 2.6V14.4"/>${part}`;
 type Pic = [x: number, w: number, svg: string];
+/** The hand by itself, the tip of its finger at 0, 0. */
+export const palm = (dev: Device) => (dev === 'touch' ? `<svg viewBox="-12 -6 24 30" aria-hidden="true"><path class="g-body" transform="translate(-25 -8.6)" d="${HAND}"/></svg>` : `<svg viewBox="-12 -6 24 30" aria-hidden="true"><path class="g-body" transform="translate(-21.6 -9.4)" d="${CURSOR}"/></svg>`);
 /** The picture that goes with a prompt: what the hand does, on the thing it is holding. */
 function picture(g: Gesture, dev: Device): Pic {
   const touch = dev === 'touch', body = `<path class="g-body" d="${touch ? HAND : CURSOR}"/>`;

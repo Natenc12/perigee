@@ -121,9 +121,12 @@ void main(){ vec3 n=normalize(vN); if(!gl_FrontFacing&&vLeaf<.5) n=-n; vec3 a=po
 export const FLOATS = 16;
 /** What the levels of detail are cut to, world units per unit scale. The last is about one texel of the shadow map, and what shadows are always cast from. */
 const FINE = [0.0005, 0.0015, 0.0032, 0.0105], COARSE = FINE.length - 1;
-interface Level { vao: WebGLVertexArrayObject; count: number; /** first instance its attributes point at */ off: number }
+interface Level { vao: WebGLVertexArrayObject; bufs: WebGLBuffer[]; count: number; /** first instance its attributes point at */ off: number }
 interface Kind { name: string; lv: (Level | undefined)[]; inst: WebGLBuffer; cap: number; data: Float32Array; n: number; /** bounding radius */ r: number; /** see drawnAt */ unit: number; /** level wanted / drawn */ lod: number;
-  /** instances in view, first of those that cast a shadow anyone can see, and how many do */ seen: number; from: number; cast: number }
+  /** instances in view, first of those that cast a shadow anyone can see, and how many do */ seen: number; from: number; cast: number;
+  /** what never moves, worked out once; and whether nothing else was pushed this frame */ still: Still | null; only: boolean }
+/** The fixed instances of a kind as they were set down. For each: size, reach, height, and cosine and sine of how far beyond the edge of the world it still shows. `at`: which run each lies in now, in the buffer that was last sent (`sent`). */
+interface Still { src: number[]; n: number; r: number; core: number; d: Float32Array; a: Float32Array; at: Uint8Array; sent: boolean }
 /** Where the eye is this frame, for leaving out what it cannot see and choosing how finely to draw the rest. */
 export interface View { vp: M4; eye: V3; /** toward the light that casts shadows */ key: V3; /** nothing solid lies deeper than this radius */ core: number; /** pixels per unit at distance 1 */ px: number; /** allowed error, pixels */ tol: number }
 /** Instanced drawing for every mesh kind. `statics` persist until clear(); dynamic pushes are reset each frame. */
@@ -133,17 +136,17 @@ export class Batches {
   has(kind: string) { return kind in this.lib; }
   private kind(name: string): Kind | null {
     let k = this.kinds.get(name); if (k) return k; if (!this.lib[name]) { if (!this.missing.has(name)) { this.missing.add(name); console.warn('no model:', name); } return null; }
-    k = { name, lv: [], inst: buffer(this.gl, 16 * FLOATS * 4, this.gl.ARRAY_BUFFER, this.gl.DYNAMIC_DRAW), cap: 16, data: new Float32Array(16 * FLOATS), n: 0, r: 0, unit: (this.lib[name] as { unit?: number }).unit ?? 1, lod: 0, seen: 0, from: 0, cast: 0 }; this.kinds.set(name, k); return k;
+    k = { name, lv: [], inst: buffer(this.gl, 16 * FLOATS * 4, this.gl.ARRAY_BUFFER, this.gl.DYNAMIC_DRAW), cap: 16, data: new Float32Array(16 * FLOATS), n: 0, r: 0, unit: (this.lib[name] as { unit?: number }).unit ?? 1, lod: 0, seen: 0, from: 0, cast: 0, still: null, only: false }; this.kinds.set(name, k); return k;
   }
   private white = false; /** Snow lies on whatever faces the sky, on everything an author or the planet's own dressing has put down. Say so before the first frame of a chapter. */
-  set winter(on: boolean) { if (on === this.white) return; this.white = on; for (const k of this.kinds.values()) { for (const q of k.lv) if (q) this.gl.deleteVertexArray(q.vao); k.lv = []; k.r = 0; } }
+  set winter(on: boolean) { if (on === this.white) return; this.white = on; for (const k of this.kinds.values()) { for (const q of new Set(k.lv)) if (q) { this.gl.deleteVertexArray(q.vao); for (const b of q.bufs) this.gl.deleteBuffer(b); } k.lv = []; k.r = 0; } }
   /** Cut one level of a kind. */
   private make(k: Kind, l: number): Level {
     const gl = this.gl; cut.eps = FINE[l] / k.unit; const m = this.lib[k.name](); cut.eps = 0; if (this.white && this.fixed.has(k.name) && !WARM.test(k.name)) snowed(m); const vao = gl.createVertexArray()!; gl.bindVertexArray(vao); if (!k.r) for (let i = 0; i < m.p.length; i += 3) k.r = Math.max(k.r, Math.hypot(m.p[i], m.p[i + 1], m.p[i + 2]));
-    buffer(gl, new Float32Array(m.p)); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    buffer(gl, new Int8Array(m.n)); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.BYTE, true, 0, 0);
-    buffer(gl, new Uint8Array(m.c)); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, 0, 0);
-    for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(3 + i); gl.vertexAttribDivisor(3 + i, 1); } const q = (k.lv[l] = { vao, count: m.count, off: -1 }); this.aim(k, q, 0); gl.bindVertexArray(null); return q;
+    const bufs = [buffer(gl, new Float32Array(m.p))]; gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    bufs.push(buffer(gl, new Int8Array(m.n))); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.BYTE, true, 0, 0);
+    bufs.push(buffer(gl, new Uint8Array(m.c))); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, 0, 0);
+    for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(3 + i); gl.vertexAttribDivisor(3 + i, 1); } const q = (k.lv[l] = { vao, bufs, count: m.count, off: -1 }); this.aim(k, q, 0); gl.bindVertexArray(null); return q;
   }
   /** Point a level's instance attributes at instance `off` (WebGL has no base instance). Its vao must be bound. */
   private aim(k: Kind, q: Level, off: number) { if (q.off === off) return; q.off = off; const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, k.inst); for (let i = 0; i < 4; i++) gl.vertexAttribPointer(3 + i, 4, gl.FLOAT, false, FLOATS * 4, (off * FLOATS + i * 4) * 4); }
@@ -155,14 +158,23 @@ export class Batches {
   /** Cut the usual levels of everything the chapter shows while the curtain is still down, so that no frame has to stop for it when the camera first comes close. A generator, yielding progress 0..1; a kind is cut once for the whole game. */
   *cutAhead(): Generator<number> {
     const N = [...new Set([...this.fixed.keys(), ...this.due])]; for (let i = 0; i < N.length; i++) { const k = this.kind(N[i]); if (!k) continue;
-      for (const l of [1, COARSE, 2]) { if (k.lv[l]) continue; if (l === 2 && k.lv[1]!.count === k.lv[COARSE]!.count) { k.lv[2] = k.lv[1]; continue; } this.make(k, l); yield (i + 1) / N.length; } }
+      for (const l of [1, COARSE, 2, 0]) { if (k.lv[l]) continue; if (l === 2 && k.lv[1]!.count === k.lv[COARSE]!.count) { k.lv[2] = k.lv[1]; continue; } this.make(k, l); yield (i + 1) / N.length; } } // (the finest too: the first look from close by would otherwise stop for each part of a face)
   }
-  begin() { for (const k of this.kinds.values()) k.n = 0; for (const [name, a] of this.fixed) { const k = this.kind(name); if (!k) continue; this.reserve(k, a.length / FLOATS); k.data.set(a, 0); k.n = a.length / FLOATS; } }
+  /** Say so when a kind's fixed instances are edited in place while the chapter runs: the others are looked at once and never again. */
+  living(...kinds: string[]) { for (const k of kinds) this.alive.add(k); }
+  private alive = new Set<string>();
+  begin() {
+    for (const k of this.kinds.values()) { k.n = 0; k.only = false; } for (const [name, a] of this.fixed) { const k = this.kind(name); if (!k) continue; const n = a.length / FLOATS;
+      if (this.alive.has(name)) { this.reserve(k, n); k.data.set(a, 0); k.n = n; continue; }
+      if (k.still?.src !== a || k.still.n !== n) k.still = { src: a, n, r: -1, core: 0, d: Float32Array.from(a), a: new Float32Array(n * 5), at: new Uint8Array(n), sent: false }; k.n = n; k.only = true; }
+  }
+  /** Something is added to what stands there: this kind is laid out anew every frame. */
+  private mix(k: Kind) { k.only = false; k.still!.sent = false; this.reserve(k, k.n + 1); k.data.set(k.still!.d, 0); }
   private reserve(k: Kind, n: number) { if (n * FLOATS > k.data.length) { const d = new Float32Array(Math.max(n * FLOATS, k.data.length * 2)); d.set(k.data); k.data = d; } }
   /** Draw `kind` this frame. tint is linear RGB multiplier, glow scales emissive parts; below zero it also says that this is part of a person. */
-  push(kind: string, m: M4, tint: ArrayLike<number> = WHITE, glow = 1) { const k = this.kind(kind); if (!k) return; this.reserve(k, k.n + 1); pack(k.data, k.n++ * FLOATS, m, tint, glow); }
+  push(kind: string, m: M4, tint: ArrayLike<number> = WHITE, glow = 1) { const k = this.kind(kind); if (!k) return; if (k.only) this.mix(k); this.reserve(k, k.n + 1); pack(k.data, k.n++ * FLOATS, m, tint, glow); }
   addStatic(kind: string, m: M4, tint: ArrayLike<number> = WHITE, glow = 1) { let a = this.fixed.get(kind); if (!a) this.fixed.set(kind, (a = [])); const o = a.length; a.length += FLOATS; pack(a, o, m, tint, glow); }
-  clear() { this.fixed.clear(); }
+  clear() { this.fixed.clear(); this.alive.clear(); for (const k of this.kinds.values()) k.still = null; }
   /** Tell the batches where the eye is; call between begin() and upload(). Without it everything is drawn, as finely as it was made. */
   look(v: View) { this.eye = v; }
   /** Put the instances in the order [seen only | seen and casting | casting only | neither], so that each pass draws one run of them; and choose the level. */
@@ -177,18 +189,35 @@ export class Batches {
     }
     k.seen = N[0] + N[1]; k.from = N[0]; k.cast = N[1] + N[2];
     if (N[0] !== n && N[1] !== n && N[2] !== n && N[3] !== n) { if (this.tmp.length < n * FLOATS) this.tmp = new Float32Array(n * 2 * FLOATS); const t = this.tmp, at = [0, N[0], N[0] + N[1], N[0] + N[1] + N[2]]; for (let i = 0; i < n; i++) { const a = at[K[i]]++ * FLOATS, o = i * FLOATS; for (let j = 0; j < FLOATS; j++) t[a + j] = d[o + j]; } d.set(t.subarray(0, n * FLOATS)); }
-    if (k.seen) { const may = (V.tol * k.unit) / (V.px * near); let l = 0; while (l < COARSE && FINE[l + 1] <= may * (l + 1 > k.lod ? 0.85 : 1.1)) l++; k.lod = l; }
+    if (k.seen) this.fine(k, V, near);
   }
+  /** The same for a kind of which nothing moves. The answer is mostly that of the frame before: then there is nothing to lay out or to send. */
+  private sortStill(k: Kind, V: View) {
+    const S = k.still!, n = k.n, A = S.a, [ex, ey, ez] = V.eye, D = Math.hypot(ex, ey, ez), cr = V.core / D < 1 ? V.core / D : 1, sr = Math.sqrt(1 - cr * cr), pl = this.planes, [lx, ly, lz] = V.key, d = S.d, N = this.tally; N[0] = N[1] = N[2] = N[3] = 0; let near = 0, same = S.sent;
+    if (S.r !== k.r || S.core !== V.core) { S.r = k.r; S.core = V.core; for (let i = 0, o = 0, p = 0; i < n; i++, o += FLOATS, p += 5) { const s = Math.sqrt(Math.max(d[o] * d[o] + d[o + 4] * d[o + 4] + d[o + 8] * d[o + 8], d[o + 1] * d[o + 1] + d[o + 5] * d[o + 5] + d[o + 9] * d[o + 9], d[o + 2] * d[o + 2] + d[o + 6] * d[o + 6] + d[o + 10] * d[o + 10])), r = k.r * s + 0.06, h = Math.hypot(d[o + 3], d[o + 7], d[o + 11]) || 1e-6, a = h > V.core ? r / h + Math.acos(V.core / (h + r)) : 9; A[p] = s; A[p + 1] = r; A[p + 2] = h; A[p + 3] = a < 1.57 ? Math.cos(a) : -9; A[p + 4] = a < 1.57 ? Math.sin(a) : 0; } }
+    for (let i = 0, o = 0, p = 0; i < n; i++, o += FLOATS, p += 5) {
+      const x = d[o + 3], y = d[o + 7], z = d[o + 11], r = A[p + 1], h = A[p + 2]; let see = 1; for (let q = 0; q < 16; q += 4) if (pl[q] * x + pl[q + 1] * y + pl[q + 2] * z + pl[q + 3] < -r) { see = 0; break; }
+      if (see && x * ex + y * ey + z * ez < h * D * (cr * A[p + 3] - sr * A[p + 4])) see = 0; // over the horizon
+      const lit = x * lx + y * ly + z * lz > -0.09 * h - r && r > 0.075 ? 1 : 0, c = see ? lit : lit ? 2 : 3; if (see) near = Math.max(near, A[p] / Math.max(1, Math.hypot(x - ex, y - ey, z - ez) - r)); N[c]++; if (S.at[i] !== c) { S.at[i] = c; same = false; }
+    }
+    k.seen = N[0] + N[1]; k.from = N[0]; k.cast = N[1] + N[2]; if (k.seen) this.fine(k, V, near); if (same) return true;
+    this.reserve(k, n); const t = k.data, a0 = this.first; a0[0] = 0; a0[1] = N[0]; a0[2] = a0[1] + N[1]; a0[3] = a0[2] + N[2]; for (let i = 0; i < n; i++) { const a = a0[S.at[i]]++ * FLOATS, o = i * FLOATS; for (let j = 0; j < FLOATS; j++) t[a + j] = d[o + j]; } S.sent = true; return false;
+  }
+  private tally = [0, 0, 0, 0]; private first = [0, 0, 0, 0];
+  /** Choose the level for a kind whose nearest instance has size over distance `near`. */
+  private fine(k: Kind, V: View, near: number) { const may = (V.tol * k.unit) / (V.px * near); let l = 0; while (l < COARSE && FINE[l + 1] <= may * (l + 1 > k.lod ? 0.85 : 1.1)) l++; k.lod = l; }
   private planes = new Float32Array(16);
   upload() {
     const gl = this.gl, V = this.eye; if (V) { const q = V.vp, P = this.planes; for (let i = 0; i < 4; i++) { const s = i & 1 ? -1 : 1, c = i >> 1; for (let j = 0; j < 4; j++) P[i * 4 + j] = q[j * 4 + 3] + s * q[j * 4 + c]; const l = 1 / Math.hypot(P[i * 4], P[i * 4 + 1], P[i * 4 + 2]); for (let j = 0; j < 4; j++) P[i * 4 + j] *= l; } }
-    let spare = 3, t0 = 0; // milliseconds a frame for cutting levels that are wanted but can wait
+    let spare = 3; // milliseconds a frame for cutting levels that are wanted but can wait
     for (const k of this.kinds.values()) {
-      if (!k.n) continue; if (!k.r) this.make(k, V ? 1 : 0); if (V) this.sort(k, V); else { k.seen = k.cast = k.n; k.from = 0; k.lod = 0; }
+      if (!k.n) continue; if (!k.r) this.make(k, V ? 1 : 0); if (k.only && !V) this.mix(k); if (V && k.only && this.sortStill(k, V)) { if (spare > 0 && (!k.lv[k.lod] || !k.lv[COARSE])) spare = this.cutNow(k, spare); continue; }
+      if (V) { if (!k.only) this.sort(k, V); } else { k.seen = k.cast = k.n; k.from = 0; k.lod = 0; }
       gl.bindBuffer(gl.ARRAY_BUFFER, k.inst); if (k.n > k.cap) { k.cap = k.data.length / FLOATS; gl.bufferData(gl.ARRAY_BUFFER, k.data, gl.DYNAMIC_DRAW); } else gl.bufferSubData(gl.ARRAY_BUFFER, 0, k.data, 0, k.n * FLOATS);
-      if (spare > 0 && (!k.lv[k.lod] || !k.lv[COARSE])) { t0 = performance.now(); this.make(k, k.lv[k.lod] ? COARSE : k.lod); spare -= performance.now() - t0; }
+      if (spare > 0 && (!k.lv[k.lod] || !k.lv[COARSE])) spare = this.cutNow(k, spare);
     }
   }
+  private cutNow(k: Kind, spare: number) { const t0 = performance.now(); this.make(k, k.lv[k.lod] ? COARSE : k.lod); return spare - (performance.now() - t0); }
   draw(depth = false) {
     const gl = this.gl, p = depth ? this.dp : this.p; p.use(); if (!depth) gl.uniform1i(p.u('uShadowMap'), 0); gl.disable(gl.CULL_FACE);
     for (const k of this.kinds.values()) { const n = k.n && (depth ? k.cast : k.seen); if (!n) continue; const q = this.near(k, depth ? COARSE : k.lod); if (!q.count) continue; gl.bindVertexArray(q.vao); this.aim(k, q, depth ? k.from : 0); gl.drawArraysInstanced(gl.TRIANGLES, 0, q.count, n); }

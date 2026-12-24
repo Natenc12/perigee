@@ -17,7 +17,16 @@ export class Floes {
     this.tex = texture(gl, { w: M, h: M, layers: 6, internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT }); const B = grid().border, r: number[] = [], s: number[] = [];
     for (let i = 0; i < LEN; i++) if (at(B[i]) !== i) { r.push(i); s.push(at(B[i])); } this.rim = Int32Array.from(r); this.from = Int32Array.from(s);
   }
-  reset() { this.seen.fill(-1); this.stage = -1; this.fresh = true; }
+  /** Lay the first sheet ahead of the first frame, in slices. That frame then makes do with it, unless the frost has done more than breathe since. */
+  *ready(w: World): Generator<void> {
+    this.where(); yield;
+    for (let k = 0; k < 2; k++) { for (let i = 0; i < LEN; i++) { this.h[i] = i % 5 ? 0.01 * (i % 7) : NONE; this.ice[i] = this.cold[i] = 0.13 * (i % 8); this.wet[i] = i % 3 ? 0.9 : 0; } this.stage = 2; do { this.step(w); yield; } while (this.stage >= 0); } // (a rehearsal on made-up ice, which nobody sees: when the whole sea freezes over at once, that must not be the first time these loops have real work)
+    do { this.step(w); yield; } while (this.stage >= 0); this.fresh = this.laid = true;
+  }
+  private laid = false;
+  private asLaid(w: World) { this.laid = false; const { seen } = this, { cold } = w; for (let c = 0; c < CELLS; c++) if (Math.abs(seen[c] - cold[c]) > 0.05 || (seen[c] >= 1) !== (cold[c] >= 1)) return false; return true; }
+  /** nothing half done */ get idle() { return this.stage < 0 && !this.fresh; }
+  reset() { this.seen.fill(-1); this.stage = -1; this.fresh = true; this.laid = false; }
   /** Every cell borrows its frost from one up to four strides off, chosen by a slow noise: the frost line follows a circle round the moon, and that would be a ruled edge. */
   private where() { if (this.jog) return this.jog; const D = grid().dir, J = (this.jog = new Int32Array(CELLS)), k = 7.5, s = 0.13; for (let c = 0; c < CELLS; c++) { const x = D[c * 3], y = D[c * 3 + 1], z = D[c * 3 + 2]; J[c] = cellAt([x + s * noise3(x * k, y * k, z * k + 9), y + s * noise3(x * k + 31, y * k, z * k), z + s * noise3(x * k, y * k - 17, z * k)]); } return J; }
   private seam(v: Float32Array) { const { rim, from } = this; for (let i = 0; i < rim.length; i++) v[rim[i]] = v[from[i]]; }
@@ -30,7 +39,7 @@ export class Floes {
       v[o] = h + (a * wa + b * wb + c * wc + d * wd) / (1.5 + wa + wb + wc + wd); } }
   }
   /** One refresh is shared out over six frames; the frost is slower than that. */
-  update(w: World) { do this.step(w); while (this.fresh && this.stage >= 0); this.fresh = false; }
+  update(w: World) { if (this.laid && this.asLaid(w)) { this.fresh = false; return; } do this.step(w); while (this.fresh && this.stage >= 0); this.fresh = false; }
   private step(w: World) {
     const W = w.water, { seen, ice, wet, cold, h, film, wide } = this;
     if (this.stage < 0) { let same = true; for (let c = 0; c < CELLS; c++) if (seen[c] !== w.cold[c]) { seen[c] = w.cold[c]; same = false; } if (same) return; this.stage = 0; }
@@ -42,7 +51,7 @@ export class Floes {
       case 3: case 4: this.level(wide, 3); break;
       default: { const { t, out } = this; for (let o = 0; o < LEN; o++) wide[o] = h[o] < -8 ? 0 : h[o] - wide[o]; this.seam(wide);
         // the sheet goes on a little under the snow of the coast, and out over the open water
-        for (let k = 0; k < 3; k++) { this.seam(h); t.set(h); for (let f = 0; f < 6; f++) for (let j = 1; j <= N; j++) for (let i = 1, o = (f * M + j) * M + 1; i <= N; i++, o++) if (t[o] < -8) { let s = 0, n = 0; for (const q of [o - 1, o + 1, o - M, o + M]) if (t[q] > -8) { s += t[q]; n++; } if (n) h[o] = s / n; } } this.seam(h);
+        for (let k = 0; k < 3; k++) { this.seam(h); t.set(h); for (let f = 0; f < 6; f++) for (let j = 1; j <= N; j++) for (let i = 1, o = (f * M + j) * M + 1; i <= N; i++, o++) if (t[o] < -8) { const a = t[o - 1], b = t[o + 1], c = t[o - M], d = t[o + M]; let s = 0, n = 0; if (a > -8) { s += a; n++; } if (b > -8) { s += b; n++; } if (c > -8) { s += c; n++; } if (d > -8) { s += d; n++; } if (n) h[o] = s / n; } } this.seam(h);
         for (let o = 0, i = 0; o < LEN; o++, i += 4) { const n = wet[o], ok = n > 0.02; out[i] = h[o] > -8 ? h[o] : 0; out[i + 1] = ok && h[o] > -8 ? ice[o] / n : 0; out[i + 2] = ok ? cold[o] / n : 0; out[i + 3] = wide[o]; }
         const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tex); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, M, M, 6, gl.RGBA, gl.FLOAT, out); this.stage = -1; }
     }

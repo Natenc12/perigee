@@ -7,11 +7,12 @@ import { FULL_VS } from './sky.ts';
 // 1 = a thing with an outline; 2 = a person, who gets a keyline of white paper outside the ink as well. Sums of light must leave it alone.
 export const ALPHA = { paper: 0, thing: 1, person: 2 };
 
-const TAPS = `vec3 blur(vec2 d){ return s(vec2(0))*.25+(s(vec2(-1,-1))+s(vec2(1,-1))+s(vec2(-1,1))+s(vec2(1,1)))*.125+(s(vec2(-2,0))+s(vec2(2,0))+s(vec2(0,-2))+s(vec2(0,2)))*.0625; }`;
+// (Colours on their way to being blurred do well with half the digits, which phones do twice as fast. Places and depths do not.)
+const TAPS = `mediump vec3 blur(vec2 d){ return s(vec2(0))*.25+(s(vec2(-1,-1))+s(vec2(1,-1))+s(vec2(-1,1))+s(vec2(1,1)))*.125+(s(vec2(-2,0))+s(vec2(2,0))+s(vec2(0,-2))+s(vec2(0,2)))*.0625; }`;
 // The first halving also looks for edges: a = 1 where the depths under this quarter bend anywhere near enough for a contour. Four pixels in five are plain sea or sky,
 // and the last pass can then print those without searching each of them for a line.
 const FIRST = `in vec2 vUV; layout(location=0) out vec4 o; uniform sampler2D uT; uniform highp sampler2D uD; uniform vec2 uPx,uNF; uniform float uLines;
-vec3 s(vec2 d){ vec3 c=texture(uT,vUV+d*uPx).rgb; float l=max(c.r,max(c.g,c.b)); c*=smoothstep(.72,1.35,l); return min(c,vec3(6.)); }
+mediump vec3 s(vec2 d){ mediump vec3 c=texture(uT,vUV+d*uPx).rgb; mediump float l=max(c.r,max(c.g,c.b)); c*=smoothstep(.72,1.35,l); return min(c,vec3(6.)); }
 ${TAPS}
 float z(ivec2 p){ return uNF.x*uNF.y/(uNF.y-texelFetch(uD,p,0).r*(uNF.y-uNF.x)); }
 vec4 z4(ivec2 p){ return vec4(z(p),z(p+ivec2(1,0)),z(p+ivec2(2,0)),z(p+ivec2(3,0))); }
@@ -19,10 +20,10 @@ void main(){ float e=0.;
   if(uLines>.5){ ivec2 n=textureSize(uD,0), p=clamp(ivec2(vUV*vec2(n))-2,ivec2(0),n-4); vec4 a=z4(p),b=z4(p+ivec2(0,1)),c=z4(p+ivec2(0,2)),d=z4(p+ivec2(0,3));
     vec4 v=max(abs(a+c-2.*b),abs(b+d-2.*c)); vec4 h=max(max(abs(vec4(a.x+a.z-2.*a.y,a.y+a.w-2.*a.z,b.x+b.z-2.*b.y,b.y+b.w-2.*b.z)),abs(vec4(c.x+c.z-2.*c.y,c.y+c.w-2.*c.z,d.x+d.z-2.*d.y,d.y+d.w-2.*d.z))),v); e=step(.03,max(max(h.x,h.y),max(h.z,h.w))); }
   o=vec4(blur(vec2(0)),e); }`;
-const DOWN = `in vec2 vUV; layout(location=0) out vec4 o; uniform sampler2D uT; uniform vec2 uPx; vec3 s(vec2 d){ return texture(uT,vUV+d*uPx).rgb; }
+const DOWN = `in vec2 vUV; layout(location=0) out vec4 o; uniform sampler2D uT; uniform vec2 uPx; mediump vec3 s(vec2 d){ return texture(uT,vUV+d*uPx).rgb; }
 ${TAPS}
 void main(){ o=vec4(blur(vec2(0)),0.); }`;
-const UP = `in vec2 vUV; layout(location=0) out vec4 o; uniform sampler2D uT; uniform vec2 uPx; void main(){ vec3 c=texture(uT,vUV).rgb*4.; c+=(texture(uT,vUV+uPx*vec2(1,0)).rgb+texture(uT,vUV-uPx*vec2(1,0)).rgb+texture(uT,vUV+uPx*vec2(0,1)).rgb+texture(uT,vUV-uPx*vec2(0,1)).rgb)*2.; c+=texture(uT,vUV+uPx).rgb+texture(uT,vUV-uPx).rgb+texture(uT,vUV+uPx*vec2(1,-1)).rgb+texture(uT,vUV+uPx*vec2(-1,1)).rgb; o=vec4(c/16.,0.); }`;
+const UP = `in vec2 vUV; layout(location=0) out vec4 o; uniform sampler2D uT; uniform vec2 uPx; void main(){ mediump vec3 c=texture(uT,vUV).rgb*4.; c+=(texture(uT,vUV+uPx*vec2(1,0)).rgb+texture(uT,vUV-uPx*vec2(1,0)).rgb+texture(uT,vUV+uPx*vec2(0,1)).rgb+texture(uT,vUV-uPx*vec2(0,1)).rgb)*2.; c+=texture(uT,vUV+uPx).rgb+texture(uT,vUV-uPx).rgb+texture(uT,vUV+uPx*vec2(1,-1)).rgb+texture(uT,vUV+uPx*vec2(-1,1)).rgb; o=vec4(c/16.,0.); }`;
 const FINAL = `${NOISE}
 in vec2 vUV; layout(location=0) out vec4 o; uniform sampler2D uT,uB,uPaper; uniform highp sampler2D uD; uniform vec2 uPx; uniform vec2 uNF; uniform vec3 uInk,uKey; uniform float uBloom,uInkK,uTime,uFade,uScale,uCss,uSoft; uniform vec3 uFadeCol; uniform float uVig,uSat;
 uniform vec4 uWho[4]; /* people: centre in pixels, reach in pixels, strength of the keyline */ uniform int uPeople;
@@ -101,12 +102,13 @@ export class Post {
   }
   begin() { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms ?? this.main.f); gl.viewport(0, 0, this.w, this.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
   /** Resolve MSAA; afterwards `depth` may be sampled. */
-  resolve() { if (!this.ms) return; const gl = this.gl; gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.main.f); gl.blitFramebuffer(0, 0, this.w, this.h, 0, 0, this.w, this.h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.blitFramebuffer(0, 0, this.w, this.h, 0, 0, this.w, this.h, gl.DEPTH_BUFFER_BIT, gl.NEAREST); }
+  resolve() { if (!this.ms) return; const gl = this.gl; gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.main.f); gl.blitFramebuffer(0, 0, this.w, this.h, 0, 0, this.w, this.h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]); } // (a phone draws in tiles, and would otherwise carry every sample out to memory for nobody)
   finish(cw: number, ch: number, o: { ink: number[]; inkK: number; bloom: number; time: number; near: number; far: number; fade: number; fadeCol: number[]; vig: number; sat: number; scale: number; css: number; taps: number; key: number[]; /** people: x, y, reach (canvas pixels), keyline strength */ who: number[][] }) {
     const gl = this.gl; gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(this.vao);
     let src = this.main; this.chain.forEach((c, i) => {
       const p = i ? this.down : this.first; if (i < 2) { p.use(); gl.uniform1i(p.u('uT'), 0); } if (!i) { bindTex(gl, 2, this.depth); gl.uniform1i(p.u('uD'), 2); gl.uniform2f(p.u('uNF'), o.near, o.far); gl.uniform1f(p.u('uLines'), o.inkK > 0 ? 1 : 0); }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, c.f); gl.viewport(0, 0, c.w, c.h); bindTex(gl, 0, src.t); gl.uniform2f(p.u('uPx'), 1 / src.w, 1 / src.h); gl.drawArrays(gl.TRIANGLES, 0, 3); src = c;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, c.f); gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]); gl.viewport(0, 0, c.w, c.h); bindTex(gl, 0, src.t); gl.uniform2f(p.u('uPx'), 1 / src.w, 1 / src.h); gl.drawArrays(gl.TRIANGLES, 0, 3); src = c;
     });
     this.up.use(); gl.uniform1i(this.up.u('uT'), 0); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     for (let i = this.chain.length - 1; i > 0; i--) { const a = this.chain[i], b = this.chain[i - 1]; gl.bindFramebuffer(gl.FRAMEBUFFER, b.f); gl.viewport(0, 0, b.w, b.h); bindTex(gl, 0, a.t); gl.uniform2f(this.up.u('uPx'), 1 / a.w, 1 / a.h); gl.drawArrays(gl.TRIANGLES, 0, 3); }

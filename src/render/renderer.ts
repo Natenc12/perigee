@@ -213,6 +213,6 @@ export class Renderer {
   /** Where to look for people when the keyline is cut: canvas pixels. Strongest from far off, when they are a few specks of colour; close to, their own ink will do. */
   private people(w: World, cam: Camera) {
     const W = this.canvas.width, H = this.canvas.height, out: number[][] = []; for (const e of w.walkers) { const c = this.project(cam, scale(e.pos, R + e.alt + 0.35)); if (c.w <= 0) continue;
-      const unit = (cam.proj[5] / c.w) * H * 0.5, tall = (0.62 * unit * (this.post.h / this.px)) / H; out.push([(c.x * 0.5 + 0.5) * W, (c.y * 0.5 + 0.5) * H, unit * 1.3 + 12, lerp(0.84, 0.36, smooth(34, 130, tall))]); } return out;
+      const unit = (cam.proj[5] / c.w) * H * 0.5, tall = (0.62 * unit * (this.post.h / this.px)) / H; out.push([(c.x * 0.5 + 0.5) * W, (c.y * 0.5 + 0.5) * H, unit * 1.3 + 12, lerp(0.84, 0.08, smooth(34, 130, tall))]); } return out;
   }
 }

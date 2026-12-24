@@ -127,8 +127,9 @@ void main(){
   // Toward the limb a look down through the window would miss the bed and come out at the sky: how near the ray passes the planet's centre says whether anything lies behind.
   if(clear>0.){ float up2=dot(up,V); clear*=smoothstep(.22,.50,up2)*smoothstep(-.12,-.55,length(vP)*sqrt(max(0.,1.-up2*up2))-(length(vP)-dep)); }
   lit=mix(lit,cShallow*(uLightCol.rgb*.45+uFill.rgb*uFill.w),clear*.35);
-  // skin ice: frost ferns creeping over water that is about to freeze. They are the same stuff as the ice and stand in the same light.
-  float fz=clamp(fl.w*2.6,0.,1.)*uIce, fe=0.; if(fz>.02&&ice<1.){ float fn=vn(d*24.)*.5+vn(d*58.+7.)*.32+i0*.18, th2=mix(.86,.34,fz); fe=smoothstep(th2-.035,th2+.035,fn)*mix(.60,.86,fz); }
+  // Young ice: plates with straight edges, each beginning somewhere in its own time and growing until only a dark lead is left between it and the next. The same stuff as the ice, in the same light.
+  float fz=clamp(fl.w*2.6,0.,1.)*uIce, fe=0.; if(fz>.02&&ice<1.){ float id=.37, m=9., wv=(i0-.5)*.02+(i1-.5)*.012; for(int k=0;k<17;k++){ float a=float(k)*2.39996+.8, y=1.-(float(k)+.5)*.11765; vec3 nn=vec3(cos(a)*sqrt(1.-y*y),y,sin(a)*sqrt(1.-y*y)); float t=dot(up,nn)-(fract(a*3.1)-.5)*1.1+wv; m=min(m,abs(t)); id=fract(id*1.6180+(t>0.?.5471:.1093)+float(k)*.0137); }
+    float th2=mix(.04,.62,id), gr=smoothstep(th2,th2+.36,fz), gap=mix(.05,.0028,gr); fe=step(th2,fz)*smoothstep(gap,gap+pw*.12+.0006,m)*mix(.55,.90,gr); }
   if(ice>0.||fe>.0){ vec3 ic=cIce*.96, n=up;
     if(ice>0.){ // Cracks are straight and they stop: a handful of planes through the globe, each opened only where a slow noise lets it.
       float big=vn(d*2.2+9.), wob=(i0-.5)*.16+(i1-.5)*.05, cr=0., fine=0.; for(int k=0;k<11;k++){ float a=float(k)*2.39996, y=1.-(float(k)+.5)*.1818; vec3 nn=vec3(cos(a)*sqrt(1.-y*y),y,sin(a)*sqrt(1.-y*y)); float t=dot(up,nn)*10., gate=smoothstep(.13,.05,abs(fract(big*2.1+float(k)*.618)-.5)-.12), w=.026*gate;

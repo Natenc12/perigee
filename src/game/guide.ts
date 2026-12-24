@@ -50,6 +50,9 @@ export class Guide {
   /** The ring that says "send her here" is round this place: a tap in it means just that, whatever else may lie under the finger. */
   get ring(): { to: string | V3; at: V3 } | null { const h = this.help; return h && h.state === 'up' && (h.a.kind === 'send' || h.a.kind === 'go') && h.a.to !== undefined && h.a.who === this.g.world.active ? { to: h.a.to, at: this.where(h.a) } : null; }
 
+  /** What an answer that is still to be followed is about: the place shown for the moon, and the thing with the ring round it. The words keep off both. */
+  get about(): { moon: V3 | null; at: V3 | null } | null { const h = this.help; return h && h.state !== 'wait' ? { moon: h.a.moon ?? null, at: this.where(h.a) ?? null } : null; }
+
   // ------------------------------------------------------------ the answer
   ask() { const g = this.g; if (g.mode !== 'play' || g.finale?.running || g.world.complete) return; this.end(); this.steps = this.idles = this.since = 0; this.lit0 = g.world.litCount; this.stuck = Math.min(this.stuck, 21); this.sung = false; this.think(); }
   private think() { this.thinking = this.planner().answer(); this.thought = 0; }

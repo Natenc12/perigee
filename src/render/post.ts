@@ -45,7 +45,7 @@ void main(){
   for(int i=0;i<uPeople;i++){ vec4 w=uWho[i]; if(w.w<=0.||t.a>1.6) continue; vec2 g=gl_FragCoord.xy-w.xy; if(dot(g,g)>w.z*w.z) continue;
     float hit=0., ink=0., me=z(uv); for(int k=0;k<16;k++){ bool in1=k>7; float an=float(k)*.7853982+(in1?.3927:0.), r=(in1?1.15:2.75)*uCss; vec2 q=uv+vec2(cos(an),sin(an))*r*uSub; float a=texture(uT,q).a; if(a>1.2&&z(q)<me+.12){ a=smoothstep(1.2,1.8,a); if(in1) ink=max(ink,a); hit=max(hit,a*(in1?1.:.86)); } }
     if(hit<=0.) break; float out1=1.-smoothstep(1.2,1.7,t.a), pale=smoothstep(.34,.56,dot(c,vec3(.2126,.7152,.0722)));
-    c=mix(c,mix(uKey,uInk,pale),hit*w.w*mix(1.,.62,pale)*out1); c=mix(c,uInk,ink*.80*out1); break; }
+    c=mix(c,mix(uKey,uInk,pale),hit*w.w*mix(1.,.62,pale)*out1); c=mix(c,uInk,ink*min(.80,w.w*1.9)*out1); break; }
   // Key block: contour lines from depth, printed a hair out of register and pressed unevenly
   if(glow.a>0.){
     vec2 px=uPx*uScale; vec2 iu=uv+vec2(.55,-.35)*px; float w=.75+.55*pap.b; vec2 e=px*w;

@@ -34,17 +34,18 @@ interface Strip { def: LayerDef; fader: GainNode; nodes: AudioNode[]; on: boolea
 interface Bar { t0: number; dur: number; spb: number; h: Voicing[]; sec: string; i: number }
 type Q = { t: number; s: Strip; e: Ev; m: number; d: number; v: number; ring: number };
 
+/** All the way open: as high as this device can filter. */ const open = (c: BaseAudioContext) => Math.min(16000, c.sampleRate * 0.49);
 export class Player {
   readonly out: GainNode; private outWet: GainNode; private shadeLP: BiquadFilterNode[]; private strips: Strip[]; private bars: Bar[] = []; private q: Q[] = []; private next: number; private sec: string; private bi = 0; private fi = -1; private mode: 'song' | 'fin' | 'rest' = 'song'; private jump: string | null = null; private slots: boolean[]; private n: number; private seed = 1; stopped = Infinity; /** 0..1 how far the moon has let go */ let = 1; finished = false; /** when the opening fade is over */ private opened: number;
   constructor(private hands: Hands, private kit: Kit, readonly song: Song, lamps: number, start: number, fade = 0.02) {
     this.opened = start + fade + 0.01;
     const { desk } = hands, ctx = desk.ctx, g = (v: number) => { const x = ctx.createGain(); x.gain.value = v; return x; };
-    this.n = Math.max(0, lamps); this.slots = Array(this.n).fill(false); this.next = start; this.sec = ''; this.out = g(0); this.outWet = g(0); this.shadeLP = ([[this.out, desk.musicDry], [this.outWet, desk.musicWet]] as const).map(([a, b]) => { const f = filter(ctx, 'lowpass', 16000, 0.3); a.connect(f); f.connect(b); return f; });
+    this.n = Math.max(0, lamps); this.slots = Array(this.n).fill(false); this.next = start; this.sec = ''; this.out = g(0); this.outWet = g(0); this.shadeLP = ([[this.out, desk.musicDry], [this.outWet, desk.musicWet]] as const).map(([a, b]) => { const f = filter(ctx, 'lowpass', open(ctx), 0.3); a.connect(f); f.connect(b); return f; });
     for (const x of [this.out, this.outWet]) { x.gain.setValueAtTime(0, start); x.gain.linearRampToValueAtTime(this.lean(), start + fade); }
     this.strips = song.layers.map((def) => { const fader = g(0), p = ctx.createStereoPanner(), send = g(dB(def.wet ?? -9)), dry = g(dB(def.g)); p.pan.value = def.pan ?? 0; fader.connect(dry); dry.connect(p); p.connect(this.out); p.connect(send); send.connect(this.outWet); return { def, fader, nodes: [fader, dry, p, send], on: false, quietAt: 0, bow: null, pad: null, tied: false }; });
   }
   /** With few voices the desk leans in, so one harp in the dark is as present as the whole band. */
-  private lean() { const k = this.n ? this.slots.filter(Boolean).length / this.n : 0.6, few = this.mode === 'fin' ? 0 : this.mode === 'rest' ? 3 : 6.5 * Math.pow(1 - k, 1.4); return dB((this.song.trim ?? 0) + (this.song.entry.length ? few : 0)); }
+  private lean() { const k = this.n ? Math.min(1, this.slots.filter(Boolean).length / this.n) : 0.6, few = this.mode === 'fin' ? 0 : this.mode === 'rest' ? 3 : 6.5 * Math.pow(1 - k, 1.4); return dB((this.song.trim ?? 0) + (this.song.entry.length ? few : 0)); }
   private balance(t: number) { const v = this.lean(); for (const x of [this.out, this.outWet]) x.gain.setTargetAtTime(v, Math.max(t, this.opened), 1.1); }
   /** Which slots (lamps, in the order they were lit) are burning. */
   lit(slots: boolean[]) {
@@ -63,7 +64,7 @@ export class Player {
   /** Everything is alight: finish the phrase properly, then keep very quiet. */
   finish() { if (this.mode === 'song') { this.mode = 'fin'; this.fi = -1; this.jump = 'fin'; } }
   get ending() { return this.mode !== 'song'; }
-  shade(k: number) { const t = this.hands.desk.ctx.currentTime; for (const f of this.shadeLP) f.frequency.setTargetAtTime(16000 * Math.pow(0.05, k), t, 0.35); }
+  shade(k: number) { const c = this.hands.desk.ctx, t = c.currentTime; for (const f of this.shadeLP) f.frequency.setTargetAtTime(open(c) * Math.pow(0.05, k), t, 0.35); }
   private advance() {
     const S = this.song, cur = S.sections[this.sec], over = !cur || this.bi >= cur.bars, rested = this.breath; if (over || this.jump) this.breath = false;
     if (this.jump === 'fin') { this.jump = null; this.sec = S.fin[(this.fi = 0)]; this.bi = 0; this.balance(this.next); return; }

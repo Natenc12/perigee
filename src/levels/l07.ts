@@ -87,7 +87,7 @@ export const L07: LevelDef = {
   hearth: H.hearth, walkers: [{ id: 'ebba', at: H.door, age: 'woman' }],
   whales: [{ id: 'whale', name: 'The whale', at: pan, heading: go(pan, 120, 20) }],
   lamps: [{ id: 'pan', name: 'Cliff lamp', at: panLamp, h: 3 }, { id: 'saw', name: 'Skerry lamp', at: sLamp, h: 3 }, { id: 'holm', name: 'Meadow lamp', at: go(holm, 90, 1.5), h: 3 }, { id: 'kettle', name: 'Crater lamp', at: kLamp, kind: 'stone', h: 3, last: true }],
-  camera: { at: ll(-14, 14), zoom: 0.3, tilt: 46, yaw: 40 }, closing: { at: K(0, 0), zoom: 0.66, tilt: 56, yaw: 72 }, // over the notch, into the bowl: him, her, the lamp, one behind the other
+  camera: { at: ll(-14, 14), zoom: 0.3, tilt: 46, yaw: 40 }, closing: { yaw: 72, zoom: 1.1, tilt: 64 }, // over the notch, into the bowl: him, her, the lamp, one behind the other
   after: [{ to: kSeat, sit: true, face: K(6, 0) }], // on the bank beside the lamp, by his pool
   props: [
     ...H.props.filter((q) => q.kind !== 'net_rack'), { kind: 'bench', at: H.at(224, 4.4), rot: 200 }, { kind: 'cat', at: H.at(222, 5.6), rot: 170, s: 1.4 },

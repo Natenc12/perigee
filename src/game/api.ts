@@ -30,7 +30,7 @@ export interface Host {
   erase(): void;
   /** The credits count how far away the moon has got; 0..1, as they count, so that the one in the sky goes with it. */ distance?(u: number): void;
   sound(kind: UiSound): void;
-  /** The scene itself, for reading only: captions look where Ebba, the moon and the dark lamps are before they choose a corner, and what a menu calls itself comes from `index`. */ readonly world?: World; readonly cam?: Camera; readonly index?: number;
+  /** The scene itself, for reading only: captions look where Ebba, the moon and the dark lamps are before they choose a corner, and what a menu calls itself comes from `index`. */ readonly world?: World; readonly cam?: Camera; readonly index?: number; /** what the help is showing just now */ readonly about?: { moon: V3 | null; at: V3 | null } | null;
 }
 export type UiSound = 'move' | 'press' | 'back' | 'open' | 'page' | 'tick' | /** a tap on nothing */ 'miss' | /** a tap that took hold of something */ 'hit' | /** not that one, not now */ 'refuse' | /** the answer to a question sets out… */ 'help' | /** …and has come to its place */ 'ghost';
 

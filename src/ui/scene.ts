@@ -23,6 +23,7 @@ export function spots(host: Host): Spot[] {
   for (const s of w.sluices) on(s.at, 0.3, 0.6, 5);
   if (me?.goal) on(me.goal.at, 0.1, 0.5, 5); for (const b of w.boats) on(b.at, 0.2, 0.7, 4); for (const b of w.whales) on(b.at, 0.2, 1.3, 6);
   const m = disc(host); if (m) out.push({ ...m, k: 8 }); if (w.sun?.scorch) { const s = disc(host, w.sun.dir); if (s && !behind(c.eye, scale(w.sun.dir, w.moonR))) out.push({ x: s.x, y: s.y, r: s.r * 0.75, k: 6 }); } // (a small seal with long rays)
+  const q = host.about; if (q?.moon) { const g = disc(host, q.moon); if (g) out.push({ ...g, k: 12 }); } if (q?.at) on(q.at, 0.4, 0.5, 12); // (words that say "here" and lie on it are no use)
   return out;
 }
 /** Is the world between the eye and this? */

@@ -43,6 +43,7 @@ export class Game implements Host {
   /** A chapter or a wander is on, whether or not it is paused. */
   get inPlay() { return this.mode === 'play' || this.mode === 'free'; }
   get device() { return this.input.last; }
+  get about() { return this.guide.about; }
   get settings() { return this.save.settings; }
   get progress() { return this.save.progress; }
 
@@ -113,7 +114,7 @@ export class Game implements Host {
   sound(k: UiSound) { this.audio.ui(k); }
   distance(u: number) { this.finale?.distance(u); }
   near(k: number) { this.world.setNear(k); this.guide.progress(5); }
-  selectWalker(id: string) { const i = this.world.walkers.findIndex((w) => w.id === id); if (i >= 0) { if (this.world.active !== i) this.hands.forget(); this.world.active = i; } }
+  selectWalker(id: string) { const i = this.world.walkers.findIndex((w) => w.id === id); if (i < 0) return; if (this.world.active === i) return this.findHer(); /* (she is already the one: then it is a wish to see her) */ this.hands.forget(); this.world.active = i; }
   hint() { this.guide.ask(); }
   /** Turn the world until this lamp is in view and make it glint. */
   findLamp(id: string) { const at = this.world.entityAt(id); if (!at || this.hands.aside) return; this.dir.find(this.world, at); this.r.fx.beckon = id; }
@@ -181,7 +182,7 @@ export class Game implements Host {
     switch (e.type) {
       case 'say': this.bare(false); this.speech = this.ui.say(e.lines); break;
       case 'hint': this.guide.tell(e); break;
-      case 'look': (this.dir as { lookAt(at: V3, zoom?: number, secs?: number, tilt?: number): void }).lookAt(e.at, e.zoom ?? 0.45, e.secs ?? 3, e.tilt); if (e.id && !w.complete) { this.r.fx.beckon = null; this.r.fx.beckon = e.id; } break; // (what we are to look at shines, or a wheel among stones is one more stone)
+      case 'look': this.dir.lookAt(e.at, e.zoom ?? 0.45, e.secs ?? 3, e.tilt); if (e.id && !w.complete) { this.r.fx.beckon = null; this.r.fx.beckon = e.id; } break; // (what we are to look at shines, or a wheel among stones is one more stone)
       case 'light': this.guide.progress(); this.dir.nudge(); break;
       case 'douse': this.stats.douses++; break; case 'swim': if (w.t - (this.wet[e.who] ?? -99) > 8) this.stats.swims++; this.wet[e.who] = w.t; break; /* (who bobs about in one wave has got wet once) */ case 'board': case 'freed': case 'sluice': this.guide.progress(); break;
       case 'complete': if (this.finale) { this.finale.start(); break; } void this.finish(w); break;

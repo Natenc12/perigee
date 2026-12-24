@@ -93,7 +93,8 @@ export const L10: LevelDef = {
     { id: 'ten', name: "Ten o'clock lamp", at: lampTen }, { id: 'three', name: "Three o'clock lamp", at: lampThree }, { id: 'five', name: "Five o'clock lamp", at: quay }, { id: 'seven', name: "Seven o'clock lamp", at: seven },
     { id: 'noon', name: 'Noon lamp', at: lampNoon, last: true },
   ],
-  camera: { at: ll(37, 21.1), zoom: 0, yaw: -31.8 },   // the shell looks from 36° below this. Turned so that sun and moon stand to the right of the world and all of her fits a narrow window, with her shadow on the sea beside the road
+  camera: { at: ll(37, 21.1), zoom: 0, yaw: -31.8 }, closing: { yaw: 262, zoom: 2.1, tilt: 56, first: { secs: 6.8 } }, // first the dark over the whole road; then her face, turned up, for the line about it
+  // The shell looks from 36° below this. Turned so that sun and moon stand to the right of the world and all of her fits a narrow window, with her shadow on the sea beside the road
   props: [
     ...H.props.filter((p) => !['net_rack', 'crate', 'barrel'].includes(p.kind)),
     // Ten: one planted by the door the year Flora was born, and the ones it grew from, where the grass ends; then somewhere to sit half way over
@@ -132,7 +133,8 @@ export const L10: LevelDef = {
     { on: by(P(93, 5.4), 3), after: 1, look: { at: P(60, 7), zoom: 0, secs: 45 }, say: ['The road round the edge of the day is never hot.', 'The sun pulls too. When we stand in one line, the sea gets it from both of us.'] }, // (said where it is of use: the ford lies in front of her, and is dry only then)
     { on: 'event:saving', after: 0.3, every: 40, say: 'Not that one yet. She keeps it for noon.' },
     { on: by(P(4.6, 7), 2), after: 2.5, unless: 'lamp:noon', hint: 'Drag the moon right in front of the sun.', until: 'lamp:noon' },
-    { on: 'complete', after: 0.3, say: ['All the birds stopped at once.', 'She laughed at me. I saw her do it.'] },
+    { on: 'complete', after: 1.4, say: 'All the birds stopped at once.' },
+    { on: 'complete', after: 9, say: 'She laughed at me. I saw her do it.' }, // (when the picture has come round to her face)
   ],
   solution: [
     { wait: 6 }, { call: 'ten' }, { wait: 6 }, { moon: shade(P(52, 10)) }, { until: 'lit:ten', max: 30 },

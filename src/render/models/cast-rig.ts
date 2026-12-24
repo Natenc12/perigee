@@ -58,7 +58,8 @@ export class Figure {
     if (this.who === 'youth') this.chains = [new Chain(6, 0.043), new Chain(4, 0.041), new Chain(2, 0.05, 5, 4)]; else if (this.who === 'woman') this.chains = [new Chain(2, 0.036, 4, 4), new Chain(2, 0.032, 4, 4)]; else if (this.who === 'flora') this.chains = [new Chain(6, 0.036, 6, 4)];
   }
   /** The chapter is done: she looks up; the children wave. `hush`: nobody waves. She stays with what she has just lit, and then looks up, and goes on looking (see `quiet`). */
-  finish(t: number, hush = false) { this.cheer = t; this.hush = hush; if (!hush && (this.who === 'child' || this.who === 'youth')) this.waveT = t + 1.4; }
+  /** It is done. `hush`: and she has no heart for it. `laugh`: some seconds later she laughs, out loud, with her head back. */ private laughT = -1;
+  finish(t: number, hush = false, laugh = false) { this.cheer = t; this.hush = hush; this.laughT = laugh ? t + 8 : -1; if (!hush && (this.who === 'child' || this.who === 'youth')) this.waveT = t + 1.4; }
   private hush = false;
   /** At her mother's boat. How long since the lamp burned: below BOWED her head is down over it; then, in the time a breath takes to come back, it goes up, and stays up. −1 at any other time. */
   private quiet(t: number) { return this.hush && t > this.cheer ? t - this.cheer : -1; }
@@ -186,6 +187,7 @@ export class Figure {
       else { hl = [0.115, 0.0 + 0.004 * breath, 0.055]; hr = [-(b.sho + 0.045), y0 * 0 + seat.hip + b.T * 0.55, 0.1]; pd = [-0.14, 0.86, 0.42]; P.lean = 0.12 + 0.14 * seat.go; smile = 1; }
     }
     if (this.hop && !this.hop.easy) { hl = chest(b.sho + 0.12, -0.05 + 0.3 * air, 0.02); hr = chest(-(b.sho + 0.07), -0.2 + 0.22 * air, 0.06); pd = [-0.3, 0.9, 0.3]; P.lean = b.lean + 0.16; P.crouch = 0.03 * (1 - air); look = null; grip = 0; }
+    if (this.laughT > 0 && idle) { const q = time - this.laughT, k = smooth(0, 0.6, q) * (1 - smooth(5.4, 6.6, q)); if (k > 0) { const ha = k * Math.pow(0.5 + 0.5 * Math.cos(q * 1.9), 0.6), jig = Math.sin(q * 15); smile = 1; mouth = Math.max(mouth, 0.25 * k + ha); P.lean = b.lean - 0.17 * k; P.hz = -0.014 * k; P.roll += 0.022 * ha * jig; P.crouch += 0.011 * ha * (1 + jig); hl = mix3(hl, chest(0.035, -0.4, 0.105), k); } } // in peals: her shoulders go, and she has to hold her side
     if (time - this.waveT < 3.4 && time > this.waveT && idle) { const q = Math.min(1, (time - this.waveT) * 3, (this.waveT + 3.4 - time) * 3); hl = mix3(hl, chest(b.sho + (this.who === 'child' ? 0.118 : 0.095) + 0.03 * Math.sin(time * 9), this.who === 'child' ? 0.34 : 0.62, -0.012), ease(q)); wL = 24; if (this.who === 'child') { hr = mix3(hr, chest(-(b.sho + 0.06), 0.3, 0.02), ease(q)); pd = norm(mix3(pd, [-0.5 + 0.28 * Math.sin(time * 9), 1, 0.05], ease(q))); wR = 20; } /* (and with her lantern: from behind, her own head hides the one hand) */ if (q > 0.3) { look = S.moon; P.tip = Math.max(P.tip, 0.8 * q); } }
     if (this.who === 'old' && !seat && !this.hop && st !== 'swim') {
       // a stick is a third foot: it goes down with the right one
@@ -267,7 +269,7 @@ export class Figure {
   }
   /** What she is looking at while nothing is asked of her: mostly the moon. */
   private attention(S: Stage, e: Walker, moonUp: number): V3 | null {
-    const t = S.time, A = this.att; if (this.held) return this.held; if (this.hush && t > this.cheer) { A.kind = 'done'; A.until = t + 1; return (A.p = this.quiet(t) < BOWED ? this.last3 ?? A.p : this.aloft(S, e)); } if (t - this.cheer < 9 && t > this.cheer && moonUp > -0.1) { A.kind = 'moon'; A.until = t + 1; }
+    const t = S.time, A = this.att; if (this.held) return this.held; if (this.hush && t > this.cheer) { A.kind = 'done'; A.until = t + 1; return (A.p = this.quiet(t) < BOWED ? this.last3 ?? A.p : this.aloft(S, e)); } if (t - this.cheer < (this.laughT > 0 ? 17 : 9) && t > this.cheer && moonUp > -0.1) { A.kind = 'moon'; A.until = t + 1; }
     if (S.w.walkers.some((x) => x !== e && x.state === 'light' && (x.doing ?? x.goal?.target) === e.id)) { A.kind = 'friend'; A.until = t + 2.5; } // someone is giving her a light
     if (A.until < t || (A.kind === 'moon' && moonUp < -0.12)) {
       const o = S.w.walkers.find((x) => x !== e && angle(x.pos, e.pos) * R < 3.2), r = this.rnd() * (o ? 11 : 9); const at = this.rt!.p;

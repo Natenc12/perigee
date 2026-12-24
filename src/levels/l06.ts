@@ -88,7 +88,7 @@ export const L06: LevelDef = {
   // None of them can be put out: tonight it is enough that the sea comes up round their feet. Hers is kept for last: whatever has been lit in whatever order, it ends there.
   lamps: [{ id: 'saltings', at: lampA, h: 3 }, { id: 'rock', at: lampB, h: 3 }, { id: 'mole', at: lampC, h: 3 }, { id: 'halfway', at: halfway, h: 3 }, { id: 'signe', at: signe, kind: 'shrine', h: 9, last: true }],
   camera: { at: ll(38, 12), zoom: 0 }, // the shell looks from 36° south of this: her door in the middle, the first lamp on one side of it and the reef on the other. All of the story is in that picture, so the eye need not go anywhere
-  closing: { tilt: 34 }, // from high enough that the moon, at the edge of her sky, stands clear of the world: she looks up, and what she looks at has to be in the picture
+  closing: { tilt: 34, first: { yaw: 160, tilt: 56, zoom: 1.9, secs: 10.4 } }, // her face in the light of the lamp, while she looks up; then round behind her, to what she is looking at: from high enough that the moon, at the edge of her sky, stands clear of the world
   props: [
     ...H.props,
     // the Saltings: summer grazing, if you count the tides

@@ -114,7 +114,7 @@ export const L11: LevelDef = {
   ],
   lamps: [
     { id: 'mile', at: LM, h: 0.62 }, { id: 'garden', at: garden, h: 0.75 },
-    { id: 'bell', at: LB, kind: 'stone', h: 0.24 }, { id: 'orchard', at: LO, kind: 'stone', h: 0.24 }, { id: 'table', at: LT, kind: 'shrine', h: 0.75, last: true, name: 'The table lamp' },
+    { id: 'bell', at: LB, kind: 'stone', h: 0.24 }, { id: 'orchard', at: LO, kind: 'stone', h: 0.24 }, { id: 'table', at: LT, kind: 'shrine', h: 0.75, last: true, both: true, name: 'The table lamp' },
   ],
   finish: { at: LT, r: 0.9 },
   camera: { at: ll(41, 33), zoom: 0 },   // the shell looks from 36° south of this
@@ -148,7 +148,7 @@ export const L11: LevelDef = {
   beats: [
     { on: 'start', after: 0.6, say: ["Flora goes ahead now. Ebba says it's her knees.", "It isn't her knees."] },
     { on: 'start', after: 8, unless: 'called', look: { at: 'flora', zoom: 0.42, secs: 4.5 }, hint: 'Tap Flora, or her name, to call her instead.', until: 'seconds:6' },
-    { on: 'event:lantern-out', after: 0.6, unless: 'complete', hint: 'The sea put a lantern out. Any fire will light it again.', until: 'event:lantern-lit|seconds:8' },
+    { on: 'event:lantern-out', after: 0.3, unless: 'complete', say: 'I put a lantern out. Any fire will light it again.' }, // (spoken, for a prompt would wait behind the help, and by then nobody knows what it is about)
     { on: 'lamp:mile', after: 0.8, say: ['Whichever one I bring along, I have to stand over the other.', "I can't be fair. I can take turns."] },
     // Ebba, before a shut gate
     { on: by(Gh.at(OUT + 5), 3), after: 1.6, unless: 'sluice:door', look: { at: 'door', zoom: 0.9, secs: 5 }, say: 'The wheel for that gate is on the inside.' },
@@ -173,14 +173,11 @@ export const L11: LevelDef = {
     { on: 'sluice:bell-door', after: 0.1, look: { at: 'table', zoom: 0.8, secs: 5 } }, { on: 'sluice:orchard-door', after: 0.1, look: { at: 'table', zoom: 0.8, secs: 5 } },
     ...[['bell-door', 'orchard-door'], ['orchard-door', 'bell-door']].map(([a, b]) => ({ on: 'sluice:' + a, after: 13, unless: `call:${b}|sluice:${b}`, hint: 'The other door is still shut. Its wheel is beside the open one.', until: `call:${b}|sluice:${b}` })),
     { on: by(table, 6), after: 2.5, unless: 'complete', hint: 'Send them both to the table.', until: 'complete' },
-    { on: 'lamp:table', after: 0.1, unless: 'complete', look: { at: 'table', zoom: 0.8, secs: 14 } },
-    { on: 'lamp:table', after: 4, unless: 'complete', say: "One of them lit it on her own. They agreed it didn't count." },
-    { on: 'lamp:table', after: 16, unless: 'complete', look: { at: 'table', zoom: 0.8, secs: 5 }, hint: 'Send them both to the table.', until: 'complete' },
-    { on: 'complete', after: 0.6, look: { at: T.at(0, -17), zoom: 0.42, secs: 2 } },   // (a step back toward the south while the two of them sit down: see `closing`)
+    // (Whoever is there first waits beside it.)
+    { on: 'event:company', after: 6, unless: 'complete', look: { at: 'table', zoom: 0.8, secs: 5 }, hint: 'Send them both to the table.', until: 'complete' },
     { on: 'complete', after: 0.4, say: ['There was one lamp left over and they argued about who should light it.', 'They both did, in the end. It took ages.'] },
   ],
   // From the south, over the low wall: the two of them on the bench, the lamp at its end, the maple behind. From the side a gatepost would stand before them.
-  // (The shell works out this angle anew when she has moved, and then adds it twice: so it is not asked before they both sit. Hence the look on 'complete'.)
   closing: { yaw: 0, tilt: 62 },
   after: [{ who: 'ebba', to: SEAT, sit: true }, { who: 'flora', to: SEAT, sit: true }],
   solution: [

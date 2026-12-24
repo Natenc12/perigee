@@ -11,6 +11,7 @@ const sorry = (m: string | null, ...ways: [string, () => void][]) => {
   plate.hidden = m === null; if (m === null) return; plate.querySelector('p')!.textContent = m;
   plate.querySelector('div')!.replaceChildren(...ways.map(([t, f]) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; return b; })); plate.querySelector('button')?.focus();
 };
+let late = 0; // lost graphics mostly come back within a second or two, and the chapter goes on: only when they do not is there something to press, so that nobody who is just pressing Enter loses it
 addEventListener('keydown', (e) => { if (!plate.hidden) e.stopImmediatePropagation(); }, { capture: true }); // registered before anybody else's: while it is up, Tab and Enter are its own
 let failed = false; // once the game could not be set, nothing takes that plate away again
 const again: [string, () => void] = ['Reload', () => location.reload()], afresh: [string, () => void] = ['Set the saved game aside and start afresh', () => { forget(); location.reload(); }];
@@ -25,6 +26,6 @@ const broke = (e: unknown) => {
 canvas.addEventListener('webglcontextlost', (e) => e.preventDefault()); canvas.addEventListener('webglcontextrestored', () => { if (!failed) return; try { if (sessionStorage.getItem('perigee.again')) return; sessionStorage.setItem('perigee.again', '1'); } catch { return; } location.reload(); });
 (async () => {
   const ui = createUi(), audio = createAudio(), save = loadSave(), game = new Game(canvas, new Renderer(canvas), ui, audio, save); (window as unknown as { perigee: Game }).perigee = game;
-  game.trouble = (what, e) => (failed ? undefined : what === null ? sorry(null) : what === 'lost' ? sorry(e ? 'The picture could not be printed again. Your place is saved: load the page and go on from this chapter.' : 'The graphics card let go of the picture. It usually comes back by itself in a moment.', again) : broke(e));
+  game.trouble = (what, e) => { clearTimeout(late); if (what === 'lost' && !e && !failed) { const m = 'The graphics card let go of the picture. It usually comes back by itself in a moment.'; sorry(m); late = window.setTimeout(() => { if (!failed && !plate.hidden) sorry('The graphics card let go of the picture, and has not brought it back yet. ' + (hasSave() ? 'Your place is saved: load the page, and go on from this chapter.' : 'Loading the page again usually mends it.'), again); }, 7000); return; } return (failed ? undefined : what === null ? sorry(null) : what === 'lost' ? sorry('The picture could not be printed again. ' + (hasSave() ? 'Your place is saved: load the page and go on from this chapter.' : 'Load the page again, please.'), again) : broke(e)); };
   ui.mount(root, game); ui.loading(0.05); await initOcean(); ui.loading(0.2); requestAnimationFrame(game.frame); await game.boot();
 })().catch(broke);

@@ -5,7 +5,7 @@ import type { Terrain } from './terrain.ts';
 export type Age = 'child' | 'youth' | 'woman' | 'elder' | 'old';
 export type PaletteId = 'prussian' | 'farside' | 'kelp' | 'dusk' | 'locks' | 'wreck' | 'whale' | 'garden' | 'ice' | 'noon' | 'maple' | 'storm' | 'dawn';
 
-export interface LampDef { id: string; at: V3; /** what to call it when it is pointed at; without one it is counted ("Third lamp") */ name?: string; kind?: 'post' | 'stone' | 'shrine' | 'light'; lit?: boolean; /** flame height above ground; water above it douses the lamp */ h?: number; /** kept for the end: nobody lights it until every other lamp is lit (fires `event:saving`) */ last?: boolean }
+export interface LampDef { id: string; at: V3; /** what to call it when it is pointed at; without one it is counted ("Third lamp") */ name?: string; kind?: 'post' | 'stone' | 'shrine' | 'light'; lit?: boolean; /** flame height above ground; water above it douses the lamp */ h?: number; /** kept for the end: nobody lights it until every other lamp is lit (fires `event:saving`) */ last?: boolean; /** it takes two: whoever is there first waits beside it until the other has come (fires `event:company`), and then they light it together */ both?: boolean; /** the open sea comes to it: its flame begins to gutter as soon as the moon is taken where the sea will drown it */ low?: boolean }
 export interface WalkerDef { id: 'ebba' | 'flora'; at: V3; age: Age; speed?: number; /** carries fire at the start (default true for ebba) */ flame?: boolean }
 export interface BoatDef { id: string; at: V3; /** as in LampDef */ name?: string; heading?: V3 }
 /** Moored pontoon: rides the water between its keel resting height and `max`; a dry step at whatever height the sea holds it. */
@@ -13,12 +13,13 @@ export interface RaftDef { id: string; at: V3; /** as in LampDef */ name?: strin
 /** Moon-blossom bridge: a span that unfolds only while the moon stands within `angle`° of it (default 50). */
 export interface BloomDef { id: string; from: V3; to: V3; w?: number; angle?: number; h?: number }
 /** Gate she can crank. Cells along from→to are bed-raised to `closed` when shut, `openH` when open. */
-export interface SluiceDef { id: string; at: V3; /** as in LampDef */ name?: string; from: V3; to: V3; closed: number; openH: number; w?: number; open?: boolean }
+export interface SluiceDef { id: string; at: V3; /** as in LampDef */ name?: string; from: V3; to: V3; closed: number; openH: number; w?: number; open?: boolean; /** whoever turns it stays beside it till she is sent somewhere, and does not go on to the lamp she had in mind before */ stay?: boolean }
 export interface WhaleDef { id: string; at: V3; /** as in LampDef */ name?: string; heading?: V3 }
 export interface PropDef { kind: string; at: V3; /** degrees clockwise from north, or a point to face */ rot?: number | V3; s?: number; /** blocked radius in degrees */ solid?: number; /** variant seed */ v?: number; /** extra lift above ground */ up?: number }
 
+export interface Closing { at?: V3 | string; zoom?: number; tilt?: number; yaw?: number }
 export interface Beat {
-  /** 'start' | 'time:12' | 'lamp:id' | 'lamps:3' | 'near:id' (walker reaches entity) | 'at:lat,lon,deg' | 'event:type' | 'idle:20' | 'complete' | 'call:id' (somebody is sent to it) | 'sluice:id'. Several joined with | mean: whichever comes first. */
+  /** 'start' | 'time:12' | 'lamp:id' | 'lamps:3' | 'douse:id' (that one went out) | 'event:relit' (one that had gone out burns again) | 'near:id' (walker reaches entity) | 'at:lat,lon,deg' | 'event:type' | 'idle:20' | 'complete' | 'call:id' (somebody is sent to it) | 'sluice:id'. Several joined with | mean: whichever comes first. */
   on: string;
   /** Dropped, unspoken, if any of these (joined with |) has already happened when its moment comes. */
   unless?: string;
@@ -28,9 +29,13 @@ export interface Beat {
   say?: string | string[];
   /** A short control prompt (UI voice, not the moon's). `until` clears it: 'moved' | 'called' | 'lamp' | 'boarded' | 'near' | 'seconds:6'; several joined with | */
   hint?: string; until?: string;
-  /** Look at something for a moment. */
-  look?: { at: string | V3; zoom?: number; secs?: number };
+  /** Look at something for a moment. `tilt`: as in `camera`, 0 = from straight above, 60 = low over the horizon; without it the shell chooses. What is given by its id shines meanwhile. */
+  look?: { at: string | V3; zoom?: number; secs?: number; tilt?: number };
   after?: number;
+  /** Several beats with the same name here say the same thing: only the first of them whose moment comes is spoken. */
+  once?: string;
+  /** She sets out for this of her own accord, if she is standing about. */
+  go?: string;
 }
 export type BotStep =
   /** Send the moon to a direction and wait until it arrives (plus `settle` seconds). */
@@ -62,10 +67,10 @@ export interface LevelDef {
   beats: Beat[];
   /** Opening shot. zoom 0 = whole globe … 1 = close; yaw degrees around the focus */
   camera?: { at?: V3; zoom?: number; tilt?: number; yaw?: number; /** how far the picture leans from her toward where she is sent: 1 as usual, 0 not at all */ lead?: number };
-  /** Where they go of their own accord once the chapter is complete, before the last lines: e.g. to a bench, to sit and face the water. */
-  after?: { who?: string; to: V3; sit?: boolean; face?: V3 }[];
+  /** Where they go of their own accord once the chapter is complete, before the last lines: e.g. to a bench, to sit and face the water. Of several places for one of them, the first she has a dry way to. */
+  after?: { who?: string; to: V3; sit?: boolean; face?: V3; /** no hurry any more: units a second, instead of her usual walk */ pace?: number; /** somebody who was not in the chapter comes in here, on her own feet and nobody's to send (she needs no `who`) */ join?: WalkerDef }[];
   /** The closing picture held under the last lines and beside the end plate. Default: low and close on her. */
-  closing?: { at?: V3 | string; zoom?: number; tilt?: number; yaw?: number };
+  closing?: Closing & { /** another picture before it, for so many seconds after the last lamp */ first?: Closing & { secs: number } };
   /** A scripted solution. The test suite plays it; the hint system reads it. */
   solution: BotStep[];
 }
@@ -82,5 +87,5 @@ export type GameEvent =
   /** She will not do it: that lamp is kept for the end. */ | { type: 'refuse'; who: string; at: V3; target?: string }
   /** Asked to go by sea, but the boat she would use lies dry. */ | { type: 'aground'; who: string; id: string; at: V3 }
   | { type: 'sit'; who: string; at: V3 }
-  | { type: 'say'; lines: string[] } | { type: 'hint'; text: string; until?: string } | { type: 'look'; at: V3; zoom?: number; secs?: number }
+  | { type: 'say'; lines: string[] } | { type: 'hint'; text: string; until?: string } | { type: 'look'; at: V3; zoom?: number; secs?: number; /** degrees away from straight above */ tilt?: number; /** who or what it is, if it has a name */ id?: string }
   | { type: 'complete' };

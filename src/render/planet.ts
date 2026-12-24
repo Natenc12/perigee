@@ -37,9 +37,13 @@ void main(){
   vec4 sea=texture(uSea,vec3((vST.xy*${N}.+1.)/${M}.,vST.z));
   float g=vn(vP*9.), g2=vn(vP*31.), big=vn(vP*1.7+4.);
   // How steep it is here, asked of the ground itself and not of the triangle: colours that go by the triangles end in a row of their corners.
-  vec3 gt=vec3((vST.xy*uTH+1.)/(uTH+2.),vST.z); vec2 ge=vec2(1./(uTH+2.),0.); vec4 gq=vec4(texture(uGround,gt+ge.xyy).x,texture(uGround,gt-ge.xyy).x,texture(uGround,gt+ge.yxy).x,texture(uGround,gt-ge.yxy).x); vec2 gh=(gq.xz-gq.yw)*.5*uTH;
-  // (the lip of a wall has a drop beside it and is not one: nothing round it stands higher, where a face lies half way between its neighbours)
-  vec2 gm=max(gq.xz,gq.yw); float top=max(gm.x,gm.y), foot=min(min(gq.x,gq.y),min(gq.z,gq.w)), rise=length(gh)*.0637*smoothstep(.01,.06,(top-texture(uGround,gt).x)/max(top-foot,.02)), slope=1.-inversesqrt(1.+rise*rise);
+  // And not of the nearest four corners of the grid either, or every shore of grass that runs slantwise through it comes out in square steps: a smooth sheet is laid over sixteen of them, and asked how it leans (gh) and bends (gc).
+  vec2 gh=vec2(0.); float rise=0.; if(1.-dot(n,up)>.0015){ vec2 gp=vST.xy*uTH+.5, gi=floor(gp), f=gp-gi, e=1.-f, q=f*f, p=e*e, gc=vec2(0.); float mid=0.; ivec3 g0=ivec3(ivec2(gi)-1,int(vST.z+.5)); int gN=int(uTH)+1;
+    vec4 wx=vec4(p.x*e.x,3.*q.x*f.x-6.*q.x+4.,3.*p.x*e.x-6.*p.x+4.,q.x*f.x)/6., wy=vec4(p.y*e.y,3.*q.y*f.y-6.*q.y+4.,3.*p.y*e.y-6.*p.y+4.,q.y*f.y)/6., dx=vec4(-p.x,3.*q.x-4.*f.x,4.*e.x-3.*p.x,q.x)*.5, dy=vec4(-p.y,3.*q.y-4.*f.y,4.*e.y-3.*p.y,q.y)*.5, cx=vec4(e.x,3.*f.x-2.,1.-3.*f.x,f.x), cy=vec4(e.y,3.*f.y-2.,1.-3.*f.y,f.y);
+    for(int j=0;j<4;j++){ vec4 r; for(int i=0;i<4;i++) r[i]=texelFetch(uGround,ivec3(clamp(g0.xy+ivec2(i,j),0,gN),g0.z),0).x; float a=dot(r,wx); mid+=a*wy[j]; gh+=vec2(dot(r,dx)*wy[j],a*dy[j]); gc+=vec2(dot(r,cx)*wy[j],a*cy[j]); }
+    // (the lip of a wall has a drop beside it and is not one: nothing round it stands higher, where a face lies half way between its neighbours)
+    vec2 hi=abs(gh)+gc*.5, lo=gc*.5-abs(gh); float top=max(hi.x,hi.y), foot=min(lo.x,lo.y); gh*=uTH; rise=length(gh)*.0637*smoothstep(.10,.24,top/max(top-foot,.02)); }
+  float slope=1.-inversesqrt(1.+rise*rise);
   float along=abs(gh.x)>abs(gh.y)?vST.y:vST.x, low=(1.-smoothstep(.10,.26,vH))*(1.-smoothstep(.3,.6,vPaint.y)), fine=smoothstep(.030,.010,length(fwidth(vP))), fx=rise+(g-.5)*.5+(g2-.5)*.25*fine-low*1.1, fw0=clamp(fwidth(fx)*.6,.2,.6), face=smoothstep(1.15-fw0,1.15+fw0,fx); // sand banks up steeper than turf before it is rock
   // Colour blocks, cut along wandering lines the way a carver would.
   float h=vH+(g-.5)*.13+(g2-.5)*.05;
@@ -108,15 +112,16 @@ void main(){
   float rv=rim*42.+warp*2.6-T*.42, rip=line(rv,.30)*smoothstep(.40,.56,vn(d*17.+vec3(0,T*.12,0)))*film*smoothstep(.40,.15,lean)*smoothstep(.46,.24,dep)*smoothstep(.5,.25,fwidth(rv));
   float churn=clamp(s.z*1.5+s.y*.10-.06,0.,1.); c=mix(c,mix(cShallow,cFoam,.30),max(iso*.75+gl*(.26+churn*.5),rimk*.42)*(.35+.65*day)); c=mix(c,mix(cShallow,cFoam,.55),rip*(.30+.35*day));
   // The pull made visible while the moon is being moved: rings of high water, and the low road between them. The dashes shrink to nothing as they go.
-  float pl=smoothstep(.05,.8,uPull); if(pl>0.){ vec3 mx=normalize(cross(uMoon.xyz,abs(uMoon.y)<.9?vec3(0,1,0):vec3(1,0,0))); float az=atan(dot(up,cross(uMoon.xyz,mx)),dot(up,mx)), hi=line(th*7.64,.8)*smoothstep(1.0,.2,min(th,3.1416-th)), hw=.012*pl, e=abs(fract(az*17.825)-.5)-.31*pl;
+  float pl=smoothstep(.05,.8,uPull); if(pl>0.){ vec3 mx=normalize(cross(uMoon.xyz,abs(uMoon.y)<.9?vec3(0,1,0):vec3(1,0,0))); float az=atan(dot(up,cross(uMoon.xyz,mx)),dot(up,mx)), hi=line(th*7.64,.8)*smoothstep(1.0,.2,min(th,3.1416-th)), hw=min(.012,uRes.y*.00055*pw)*pl /* close to, no broader than a line should be */, e=abs(fract(az*17.825)-.5)-.31*pl;
     float lo=(1.-smoothstep(hw-.5*pw*.1,hw+.5*pw*.1+.002,rim))*(1.-smoothstep(-.02,.02,e)); c=mix(c,cFoam,pl*(hi*.30+lo*.75)); }
   // foam: white paper left uncut, a thread along the waterline and, where the sea is running, a few more behind it
   float run=smoothstep(.10,.55,churn), dsh=max(dep,0.)/max(length(vec2(dFdx(dep),dFdy(dep)))/max(length(px)+length(py),1e-5)*2.,.02), ed=1.-smoothstep(.02,.035+.05*r0*(1.+1.5*run),dsh);
   float sq=sqrt(max(dep,0.)), lap=line(sq*3.-T*.16,.7)*smoothstep(.20,.05,dep)*smoothstep(.50,.64,r0+.12), fm=line(sq*7.5+(r0-.5)*1.5-T*.55,.25+.5*run)*run*smoothstep(.42,.60,seg*.6+r0*.4+run*.12)*smoothstep(.75,.30,dep)*smoothstep(.0,.03,dep)*smoothstep(.05,.15,lean);
   float f=max(max(ed,fm*.8),lap*.7);
-  float sh=mix(1.,shadowAt(vP,up),.75*smoothstep(.05,.5,macro))*eclipseAt(vP);
+  float ec=eclipseAt(vP), sh=mix(1.,shadowAt(vP,up),.75*smoothstep(.05,.5,macro))*ec;
   vec3 lit=c*(uLightCol.rgb*uLightCol.w*(.50+.40*day)*mix(.55,1.,sh)+uFill.rgb*uFill.w*.75);
   lit=mix(lit,cFoam*(uLightCol.rgb*.75*day*mix(.6,1.,sh)+uFill.rgb*uFill.w*.8+.06),f*(1.-ice));
+  lit*=mix(vec3(.60,.56,.74),vec3(1.),ec); // (the sea is dark as it is: on it her shadow needs a colour of its own, or nobody sees it lie there)
   // A drowned lamp keeps a window of clear water over it, or nobody would ever find it.
   float clear=0.; for(int i=0;i<4;i++) if(uSunk[i].w>0.) clear=max(clear,uSunk[i].w*smoothstep(.0052,.0010,1.-dot(up,uSunk[i].xyz)));
   // Toward the limb a look down through the window would miss the bed and come out at the sky: how near the ray passes the planet's centre says whether anything lies behind.
@@ -222,13 +227,13 @@ export class Planet {
       }
       yield (f + 1) / 6;
     }
-    for (const b of this.bufs) gl.deleteBuffer(b); if (this.tVao) gl.deleteVertexArray(this.tVao);
+    for (const b of this.bufs) if (gl.isBuffer(b)) gl.deleteBuffer(b); if (this.tVao && gl.isVertexArray(this.tVao)) gl.deleteVertexArray(this.tVao); // (what belonged to a context that has been lost is nobody's any more)
     this.tVao = gl.createVertexArray()!; gl.bindVertexArray(this.tVao); this.bufs = [];
     const at = (l: number, data: ArrayBufferView, size: number, type: number, nrm = false) => { this.bufs.push(buffer(gl, data)); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, type, nrm, 0, 0); };
     at(0, pos, 3, gl.FLOAT); gl.bindBuffer(gl.ARRAY_BUFFER, null); this.bufs.push(buffer(gl, nor)); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.BYTE, true, 4, 0);
     at(2, paint, 4, gl.UNSIGNED_BYTE, true); at(3, st, 4, gl.FLOAT); this.bufs.push(buffer(gl, crag)); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.BYTE, true, 4, 0); this.bufs.push(buffer(gl, idx, gl.ELEMENT_ARRAY_BUFFER)); gl.bindVertexArray(null);
     cutAt[6 * CUT * CUT] = ii; const edge = (k: number) => ((k * Q) / CUT) | 0; this.tCut = patches(6 * CUT * CUT, cutAt, pos, 0, (t) => { const f = (t / (CUT * CUT)) | 0, i = t % CUT, j = ((t / CUT) | 0) % CUT; return [f * V * V + edge(j) * V + edge(i), edge(i + 1) - edge(i) + 1, edge(j + 1) - edge(j) + 1, V]; }); let low = 1e9; for (let i = 0; i < vn; i++) low = Math.min(low, st[i * 4 + 3]); this.low = R + low - 0.01; this.beyond(this.tCut); this.beyond(this.wCut);
-    if (this.groundTex) gl.deleteTexture(this.groundTex);
+    if (this.groundTex && gl.isTexture(this.groundTex)) gl.deleteTexture(this.groundTex);
     this.groundTex = texture(gl, { w: Q + 2, h: Q + 2, layers: 6, internal: gl.R16F, format: gl.RED, type: gl.HALF_FLOAT, data: hs }); this.made = w.terrain;
   }
   private buildWater() {

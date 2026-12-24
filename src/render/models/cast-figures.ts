@@ -14,6 +14,8 @@ export interface Build {
   /** rhythm */ mult: number; duty: number; bob: number; pole: number; hair: string; seatDrop: number;
 }
 const B = (hip: number, T: number, r: number, o: Partial<Build>): Build => { const a = o.ankle ?? 0.036, L = hip - 0.012 - a; return { hip, T, neck: 0.012, r, sho: 0.062, shoY: 0.86, aU: 0.088, aF: 0.092, hand: 0.0185, foot: 0.036, ankle: a, thigh: L * 0.5, shin: L * 0.52, len: 0.18, w0: [0.062, 0.052], w1: [0.12, 0.115], lean: 0.02, nod: 0, mult: 1, duty: 0.29, bob: 0.014, pole: 0.3, hair: '#262033', seatDrop: 0, ...o }; };
+/** Whose parts somebody is put together from: her own age's, but Flora has a set of her own, and at four or five a small one: a child's in every measure, in the yellow coat she will be known by. */
+export type Cut = Who | 'small';
 export const BUILD: Record<Who, Build> = {
   child: B(0.148, 0.12, 0.08, { sho: 0.056, aU: 0.066, aF: 0.092, foot: 0.032, ankle: 0.03, len: 0.135, w0: [0.074, 0.068], w1: [0.132, 0.13], duty: 0.2, bob: 0.02, pole: 0.27, hand: 0.015 }),
   youth: B(0.25, 0.15, 0.074, { sho: 0.056, aU: 0.085, aF: 0.088, len: 0.072, w0: [0.06, 0.05], w1: [0.088, 0.078], bob: 0.018, foot: 0.034 }),
@@ -141,6 +143,12 @@ for (const w of Object.keys(BUILD) as Who[]) {
   F[`${w}_skL`] = () => panel(b, cl, -10, 100, { ...seams, trim: true, grow: -0.0015 });
   F[`${w}_skR`] = () => panel(b, cl, -100, 10, { ...seams, trim: true, grow: 0.0015 });
 }
+// Flora at four: cut on the child's pattern, coloured like herself, with two plaits that stand out because nobody has told them not to
+{ const b = BUILD.child, brown = hx('#5b3128'), light = hx('#8b513b'), seams = { fold: 0.075, k: 5 };
+  F.small_head = () => head(b, hx('#e2b48c'), hx('#4a2a24')); F.small_torso = () => bodice(b, FCOAT, PROF(0.074, 0.068, 0.082), { collar: 0.066, collarH: 0.05, belt: I.umber, beltH: 0.013, buttons: 2 });
+  F.small_skB = () => panel(b, FCOAT, 78, 282, { ...seams, droop: 0.012 }); F.small_skL = () => panel(b, FCOAT, -10, 100, { ...seams, trim: true, grow: -0.0015 }); F.small_skR = () => panel(b, FCOAT, -100, 10, { ...seams, trim: true, grow: 0.0015 });
+  F.small_hair = () => { const m = new Mesh(), r = b.r; shell(m, r, banded([[-0.5, 1.0, 74, -0.08], [-0.25, 1.1, 64], [0.05, 1.14, 55], [0.25, 1.14, 47], [0.27, 1.14, 0], [0.45, 1.09, 0], [0.62, 0.98, 0], [0.8, 0.8, 0], [0.95, 0.56, 0], [1.05, 0.28, 0], [1.08, 0, 0]], 0.52, 0.66), strands(brown, light, r, 64, 0.52, 0.66), 64);
+    for (const s of [-1, 1]) rope(m, Array.from({ length: 13 }, (_, i) => { const t = i / 12; return [s * (0.98 + 0.76 * Math.sin(t * 1.45)) * r, (0.8 - 0.92 * Math.pow(t, 1.4)) * r, (-0.3 - 0.07 * Math.sin(t * Math.PI)) * r] as V3; }), (t) => r * (t < 0.7 ? 0.17 + 0.05 * Math.sin(t * 4.5) : t < 0.79 ? 0.12 : 0.2 * Math.sin((1.02 - t) * 6)), 7, (u, v) => (v > 0.66 && v < 0.8 ? I.coat : Math.sin(u * TAU * 2 + v * 26) > 0.35 ? light : brown)); return m; }; }
 F.child_torso = () => bodice(BUILD.child, COAT, PROF(0.074, 0.068, 0.082), { collar: 0.066, collarH: 0.05, rope: true, buttons: 1 });
 F.youth_torso = () => bodice(BUILD.youth, COAT, PROF(0.058, 0.049, 0.062), { collar: 0.043, collarH: 0.026, buttons: 3 });
 F.woman_torso = () => bodice(BUILD.woman, COAT, PROF(0.056, 0.048, 0.066), { collar: 0.045, collarH: 0.032, belt: hx('#33304f'), beltH: 0.02, buttons: 3 });
@@ -151,6 +159,7 @@ F.flora_torso = () => { const m = bodice(BUILD.flora, FCOAT, PROF(0.057, 0.049, 
   m.box(0.026, 0.055, 0.075, { at: [0.088, -0.078, 0.0], rot: [0, 0, 0.12], color: hx('#7a4c36'), top: hx('#8d5b41') }).box(0.03, 0.028, 0.08, { at: [0.0895, -0.048, 0.0], rot: [0, 0, 0.12], color: I.umber }); return m; };
 const ARM: Record<Who, [number, number, number, number]> = { child: [0.036, 0.036, 0.036, 0.05], youth: [0.03, 0.028, 0.027, 0.034], woman: [0.031, 0.03, 0.029, 0.043], elder: [0.03, 0.03, 0.03, 0.04], old: [0.027, 0.027, 0.027, 0.038], flora: [0.031, 0.029, 0.028, 0.036] };
 for (const w of Object.keys(BUILD) as Who[]) { const b = BUILD[w], cl = w === 'flora' ? FCOAT : COAT, [a, c, d, e] = ARM[w]; F[`${w}_armU`] = () => sleeveU(b.aU, a, c, cl); F[`${w}_armF`] = () => sleeveF(b.aF, d, e, cl, w === 'child' ? 0.03 : -0.006); }
+{ const b = BUILD.child, [a, c, d, e] = ARM.child; F.small_armU = () => sleeveU(b.aU, a, c, FCOAT); F.small_armF = () => sleeveF(b.aF, d, e, FCOAT, 0.03); F.small_thigh = () => leg(b.thigh, 0.026, 0.024, hx('#4a5a55')); F.small_shin = () => leg(b.shin, 0.024, 0.02, hx('#4a5a55')); F.small_boot = () => boot(0.098, 0.031, 0.062, hx('#6b4332'), I.cream); }
 F.youth_thigh = () => leg(BUILD.youth.thigh, 0.032, 0.029, I.indigo); F.youth_shin = () => leg(BUILD.youth.shin, 0.029, 0.026, I.indigo, { at: 0.52, c: I.indigoHi, skin: I.skin, r: 0.0165 });
 for (const [w, c] of [['child', hx('#3b3a5c')], ['woman', hx('#3a3a62')], ['elder', hx('#41405c')], ['old', hx('#45435a')], ['flora', hx('#4a5a55')]] as [Who, RGB][]) { const b = BUILD[w]; F[`${w}_thigh`] = () => leg(b.thigh, w === 'flora' ? 0.029 : 0.026, w === 'flora' ? 0.027 : 0.024, c); F[`${w}_shin`] = () => leg(b.shin, w === 'flora' ? 0.027 : 0.024, 0.02, c); }
 F.child_boot = () => boot(0.098, 0.031, 0.062, hx('#4b3a3c'), hx('#7a5a4a')); F.youth_boot = () => boot(0.088, 0.026, 0.052, hx('#51393a'), I.cream);

@@ -10,7 +10,7 @@ export interface Settings {
   text: 'normal' | 'large'; motion: 'full' | 'calm'; rings: 'dragging' | 'always' | 'never'; hints: boolean;
 }
 export const DEFAULTS: Settings = { music: 0.8, sound: 0.9, quality: 'auto', text: 'normal', motion: 'full', rings: 'dragging', hints: true };
-export interface Progress { /** highest chapter index unlocked (0-based) */ unlocked: number; done: Record<string, { secs: number; douses: number; swims: number }>; finished: boolean; last: number }
+export interface Progress { /** highest chapter index unlocked (0-based) */ unlocked: number; /** how each chapter went when it was last played to its end */ done: Record<string, { secs: number; douses: number; swims: number }>; finished: boolean; last: number }
 
 /** What the interface can ask the shell to do. */
 export interface Host {
@@ -22,9 +22,10 @@ export interface Host {
   near(k: number): void;                   // moon distance control, 0 far … 1 near
   selectWalker(id: string): void;
   /** Turn the world to a lamp (its mark in the counter was pressed), or to the moon (her marker was pressed). */
-  findLamp(id: string): void; findMoon(): void;
+  findLamp(id: string): void; findMoon(): void; /** …or back to the one the player is with (the sign that stands in for her was pressed). */ findHer?(): void;
   /** What the player last used: prompts are worded and drawn for it. */ readonly device: 'mouse' | 'touch' | 'keys' | 'pad';
   /** The pause menu's way to a picture with nothing printed over it. */ alone?(): void;
+  /** The whole screen, for as long as the player likes. Null where the page this one stands in does not allow it, and then nobody offers it. */ readonly full?: { readonly on: boolean; toggle(): void } | null;
   freePlay(index: number): void;           // after finishing: any planet, no goals
   erase(): void;
   /** The credits count how far away the moon has got; 0..1, as they count, so that the one in the sky goes with it. */ distance?(u: number): void;
@@ -38,8 +39,11 @@ export interface HudState {
   near: null | { value: number; min: number; max: number; /** the help button is showing how far away to stand, 0..1 */ mark?: number | null };   // null hides the distance control
   /** No part of the moon's disc can be seen. x, y: which way she is, in screen space (y down). hidden: she is behind the world, not past the frame; `at` is then the nearest point of the planet's rim in CSS px. */
   moonAway: null | { x: number; y: number; hidden: boolean; at?: { x: number; y: number } };
+  /** The same of the woman the player is with, when nothing of her can be seen and the picture is not on its way back to her by itself. */
+  herAway?: null | { x: number; y: number; hidden: boolean; at?: { x: number; y: number }; id: string };
   /** Projected pointer targets under the cursor, for a small label */ hover: null | { x: number; y: number; text: string };
   canHint: boolean; free: boolean; paused: boolean;
+  /** The last lamp is lit and the closing words are being said: nothing of all this is needed any more. */ done?: boolean; /** She is in the player's hand just now. */ held?: boolean;
   /** the ghost moon is on stage */ asking?: boolean; /** somebody below is standing at the water's edge, waiting for the moon */ waiting?: boolean;
   /** Somebody who has never moved the moon has just been asked to: a hand shows how, taking her this far across the picture, CSS px. */ lead?: [number, number] | null;
 }
@@ -55,7 +59,8 @@ export interface Ui {
   say(lines: string[], opt?: { speaker?: 'moon' | 'ebba'; slow?: boolean }): Promise<void>;
   hint(text: string | null): void;                       // control prompt; null clears
   pause(open: boolean): void;
-  complete(def: LevelDef, isLast: boolean): void;        // chapter finished panel → Host.next / toTitle
+  /** Chapter finished panel → Host.next / toTitle. `run`: how it went this time. */
+  complete(def: LevelDef, isLast: boolean, run?: Progress['done'][string]): void;
   ending(): Promise<void>;                               // credits over the dawn planet
   clear(): void;                                         // drop captions/prompts/panels
   /** How much of the window's edges is covered by paper just now (the end plate), 0..1 each: the camera keeps the scene in what is left. */

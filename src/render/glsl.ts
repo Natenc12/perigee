@@ -29,7 +29,7 @@ float shadowAt(vec3 p,vec3 n){
   return mix(1.,d*.25,smoothstep(-.02,.28,macro)*.92);
 }
 /** Her shadow is a rod of dark along the sun's rays, but it lands once: on the side that faces the sun. */
-float eclipseAt(vec3 p){ if(uEclipse.w<=0.) return 1.; vec3 d=p-uEclipse.xyz*10.; d-=uSun.xyz*dot(d,uSun.xyz); float r=length(d); return max(smoothstep(uEclipse.w-.12,uEclipse.w+.18,r),smoothstep(.06,-.10,dot(normalize(p),uSun.xyz))); }
+float eclipseAt(vec3 p){ if(uEclipse.w<=0.) return 1.; vec3 d=normalize(p)*10.-uEclipse.xyz*10.; /* (as sunlit() has it, whatever the height of the ground: or near the rim she would stand in the shade and be drawn in the sun) */ d-=uSun.xyz*dot(d,uSun.xyz); float r=length(d); return max(smoothstep(uEclipse.w-.05,uEclipse.w+.08,r),smoothstep(.06,-.10,dot(normalize(p),uSun.xyz))); }
 /** 0..1 printed tone from a raw light amount: three blocks with softly wiped edges, grain breaking them up. */
 float tone(float x,float g){ x+=(g-.5)*.10; return .42*smoothstep(.06,.24,x)+.33*smoothstep(.36,.54,x)+.25*smoothstep(.68,.92,x); }
 vec3 lamps(vec3 p,vec3 n,float wrap){

@@ -57,6 +57,7 @@ const wall: PropDef[] = ([1, -1] as const).flatMap((k): PropDef[] => [
   { kind: 'stone_wall', at: off(k, 6.1), rot: W + 176 + 4 * k, s: 0.95, solid: 1.6 }, { kind: 'rock', at: off(k, 3.6), s: 0.4, solid: 1, v: k > 0 ? 0 : 1 }, { kind: 'rock_flat', at: off(k, 9.8), rot: 40 * k, s: 0.6 }, { kind: 'stone_wall', at: off(k, 13 + k), rot: W + 176 - 9 * k, s: 0.7 }, { kind: 'rock', at: off(k, 17 + k), s: 0.45, v: 2 },
 ]);
 
+const ROAD = 'The road to the next one is under the water. I brought the water.';
 export const L01: LevelDef = {
   id: 'low-road', n: 1, title: 'The Low Road', year: 'Ebba is seven', palette: 'prussian', seed: 11,
   terrain(t) {
@@ -90,25 +91,27 @@ export const L01: LevelDef = {
     { kind: 'bench', at: bench, rot: 215 }, { kind: 'jetty', at: go(skerry, 205, 9.4), rot: 205 }, { kind: 'mooring_post', at: go(skerry, 214, 9.2) }, { kind: 'cairn', at: go(skerry, 320, 5), solid: 0.8 },
     { kind: 'pine', at: ll(48, -88), s: 1.2, v: 1 }, { kind: 'pine', at: ll(45, -96), v: 2 }, { kind: 'pine', at: ll(-43, 146), s: 1.1 }, { kind: 'pine_bent', at: ll(8, 168) },
   ],
+  // The first minute: a line, down to her with the second, one lamp close by, and then the water; whoever plays has the moon in hand some twenty seconds after beginning. One thing to do at a time.
   beats: [
-    { on: 'start', after: 0.6, say: 'Somebody has to light the lamps.' },
-    { on: 'start', after: 3.2, look: { at: slerp(H.door, lampA, 0.6), zoom: 0.72, secs: 60 } }, // down to her, and stay until she is sent: a girl, and a lamp that can be seen to be one
-    { on: 'start', after: 5, say: "Tonight it's her." },
-    { on: 'start', after: 6.5, hint: 'Tap a lamp and she will walk to it.', until: 'called' },
+    { on: 'start', after: 0.1, say: ['Somebody has to light the lamps.', "Tonight it's her."] },
+    { on: 'start', after: 2.4, look: { at: slerp(H.door, lampA, 0.6), zoom: 0.72, secs: 60 } }, // down to her, and stay until she is sent: a girl, and a lamp that can be seen to be one
+    { on: 'start', after: 3.2, hint: 'Tap a lamp and she will walk to it.', until: 'called' }, { on: 'time:34', unless: 'called', hint: 'Tap a lamp and she will walk to it.', until: 'called' },
     // Each lamp has its moment: nothing turns away until it has caught.
-    { on: by(lampA, 9.4), unless: 'call:b|call:c', look: { at: lampA, zoom: 0.7, secs: 4.4 } },
+    { on: by(lampA, 9.4), unless: 'call:b|call:c', look: { at: lampA, zoom: 0.7, secs: 2.2 } },
     { on: by(lampB, 5), look: { at: lampB, zoom: 0.55, secs: 4.6 } },
     { on: by(lampC, 4.5), look: { at: lampC, zoom: 0.55, secs: 4 } },
-    { on: 'lamps:1', after: 3.4, say: "I can't touch anything down there. Only the sea. I lean, and it leans." },
-    { on: 'event:wait', after: 0.4, say: 'The road to the next one is under the water. I brought the water.' },
-    { on: 'event:wait', after: 3.5, hint: 'Drag the moon. The sea goes with it.', until: 'moved|lamps:2', unless: 'moved|lamps:2' },
+    // On to the water: sent, or, if nobody has thought of sending her, of her own accord. (Whoever has moved the moon already may have opened the road.)
+    { on: 'lamp:a', after: 1.1, unless: 'call:b|call:c', look: { at: eastAt(29), zoom: 0.3, secs: 20 } },
+    { on: 'lamp:a', after: 0.4, unless: 'moved', once: 'road', say: ROAD }, { on: 'event:wait', after: 0.2, unless: 'lamps:2', once: 'road', say: ROAD },
+    { on: 'lamp:a', after: 4.2, unless: 'call:b|call:c', go: 'b' },
+    { on: 'event:wait', after: 0.3, hint: 'Drag the moon. The sea goes with it.', until: 'moved|lamps:2', unless: 'moved|lamps:2' },
+    { on: 'moved', after: 1.4, say: "I can't touch anything down there. Only the sea. I lean, and it leans." },
     { on: 'event:wait', after: 20, hint: 'Drag the moon away from the road.', until: 'moved|lamps:2', unless: 'lamps:2' },
     // The rule, where it is wanted: she stands before the second road, and the moon is over it, in the picture.
     { on: by(shore, 5.6), after: 1, look: { at: gate, zoom: 0.02, secs: 40 } },
     { on: by(shore, 5.6), after: 2, say: "It's highest right underneath me. If I go and stand at the edge of her sky, it lies down." },
     { on: by(shore, 5.6), after: 20, hint: 'Drag the moon until the dashed line lies across the road.', until: 'lamp:c|seconds:12', unless: 'lamp:c' },
     { on: by(westAt(26), 2.5), look: { at: gate, zoom: 0.6, secs: 3.4 }, say: 'That gate had a wall once. I took the wall.' },
-    { on: 'idle:22', hint: 'Tap a lamp to send her. Drag the moon to move the sea.', until: 'seconds:8' },
     { on: 'complete', after: 0.2, say: ['All three.', 'She sat down and watched the sea, as if someone might row in.', 'Nobody did. I could have told her that.'] },
   ],
   after: [{ to: bench, sit: true }],

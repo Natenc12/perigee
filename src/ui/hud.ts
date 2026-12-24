@@ -1,9 +1,10 @@
 // What stays on screen while playing: a mark for every lamp, the way to ask for help, the way out, sometimes a scale, sometimes two names, and a small moon at
 // the edge when the real one is out of the picture. All of them are buttons, none of them lets a press through to the world, and a drag that begins on one still moves the moon.
 import type { HudState } from '../game/api.ts';
-import { ASK, LAMP, LANTERN, PAUSE, litPath, palm } from './glyphs.ts';
+import { ageAt } from './almanac.ts';
+import { ASK, LAMP, LANTERN, PAUSE, litPath, palm, person } from './glyphs.ts';
 import { esc, h, handOver, letWheelThrough, words, type Box, type Ctx } from './core.ts';
-import { clearOf, disc, edgeAt } from './scene.ts';
+import { clearOf, disc, edgeAt, onWorld, spots } from './scene.ts';
 import type { Gesture } from './verbs.ts';
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v)), NTH = 'first second third fourth fifth sixth seventh eighth ninth tenth'.split(' ');
@@ -13,17 +14,17 @@ export class Hud {
   el = h('div', 'hud', '', { role: 'group', 'aria-label': 'In play' });
   private lamps = h('ul', 'grp lamps', '', { 'aria-label': 'Lamps' }); private tools = h('div', 'grp tools'); private ask = h('button', 'ask off', `<span class="tab">Show me</span>${ASK}`, { 'aria-label': 'Show me where to stand' }); private stop = h('button', 'stop', PAUSE, { 'aria-label': 'Pause' });
   private who = h('div', 'grp who', '', { role: 'radiogroup', 'aria-label': 'Who to call' }); private near = h('div', 'grp near'); private grab = h('div', 'grab', '', { role: 'slider', tabindex: '0', 'aria-label': 'Distance of the Moon', 'aria-orientation': 'vertical', 'aria-valuemin': '0', 'aria-valuemax': '100' });
-  private away = h('button', 'away', `<svg viewBox="-22 -22 44 44" aria-hidden="true"><path class="hollow" d="${MOON}"/><path class="full" d="${MOON}"/><path class="pt" d="${POINT}"/></svg>`, { 'aria-label': 'Find the Moon' }); private hover = h('div', 'hover tab', '', { 'aria-hidden': 'true' }); private news = h('p', 'vh', '', { role: 'status' });
+  private away = h('button', 'away', `<svg viewBox="-22 -22 44 44" aria-hidden="true"><path class="hollow" d="${MOON}"/><path class="full" d="${MOON}"/><path class="pt" d="${POINT}"/></svg>`, { 'aria-label': 'Find the Moon' }); private her = h('button', 'away her', `<svg viewBox="-22 -22 44 44" aria-hidden="true"><g class="one"></g><path class="pt" d="${POINT}"/></svg>`); private hover = h('div', 'hover tab', '', { 'aria-hidden': 'true' }); private news = h('p', 'vh', '', { role: 'status' });
   /** Once in a game, for somebody who has never moved her: a hand that takes her and draws her across the picture. */ private lead = h('div', 'lead', '<div class="go"><i></i></div>', { 'aria-hidden': 'true' }); private led = '';
   private hd!: HTMLElement; private ghost!: SVGElement; private notch!: HTMLElement;
   private sig = ''; private nearSig = ''; private last: HudState | null = null; private idle = 0; private off: (() => void) | null = null; private about: Gesture | null = null; private taught = 0; private teach = 0;
   private mine: number | null = null; private drag = false; private seen = 0; private still = 0; private lim: [number, number] = [0, 1]; private shown = -1; private ticked = 0; private pressed = false;
   constructor(private c: Ctx) {
-    this.tools.append(this.ask, this.stop); this.el.append(this.lamps, this.tools, this.near, this.who, this.away, this.lead, this.hover, this.news); this.near.hidden = this.who.hidden = true; c.root.append(this.el); letWheelThrough(this.el);
+    this.tools.append(this.ask, this.stop); this.el.append(this.lamps, this.tools, this.near, this.who, this.away, this.her, this.lead, this.hover, this.news); this.near.hidden = this.who.hidden = true; c.root.append(this.el); letWheelThrough(this.el);
     this.near.innerHTML = `<div class="rail"><svg aria-hidden="true"><path class="ru"/><path class="rd"/><path class="rl"/><path class="gh ru"/><path class="gh rl"/><path class="sea ru"/><path class="sea rl"/></svg><span class="lb f">far</span><span class="lb n">near</span><span class="notch"><svg viewBox="-26 -26 52 52" aria-hidden="true"><circle class="ring" r="20"/><path class="arrow" d="M30 0 45-8.6 44.6 8.8Z"/></svg></span><span class="hd"><svg viewBox="-26 -26 52 52" aria-hidden="true"><path class="m-lit" d="${litPath(23, Math.PI)}"/></svg></span></div>`; this.near.append(this.grab);
     this.hd = this.near.querySelector('.hd')!; this.ghost = this.near.querySelector('svg')!; this.notch = this.near.querySelector('.notch')!;
-    this.stop.onclick = () => { this.c.host.sound('open'); this.c.host.pause(); }; this.ask.onclick = () => { this.c.host.sound('press'); this.taught = 9; this.label(false); this.c.host.hint(); this.wake(); };
-    this.away.onclick = () => { this.c.host.sound('press'); this.c.host.findMoon(); }; for (const b of [this.stop, this.ask, this.away]) handOver(b);
+    this.stop.onclick = () => { this.c.host.sound('open'); this.c.host.pause(); }; this.ask.onclick = () => { if (!this.last?.canHint) return; this.c.host.sound('press'); this.taught = 9; this.label(false); this.c.host.hint(); this.wake(); };
+    this.away.onclick = () => { this.c.host.sound('press'); this.c.host.findMoon(); }; this.her.onclick = () => { this.c.host.sound('press'); this.c.host.findHer?.(); }; for (const b of [this.stop, this.ask, this.away, this.her]) handOver(b);
     this.scaleHands();
     // A mark that was pressed with a pointer does not keep the keyboard: the arrows go on moving the moon.
     this.el.addEventListener('click', (e) => { if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur?.(); });
@@ -39,7 +40,7 @@ export class Hud {
   /** The prompt on screen is about this: what it names comes forward, and stays. */
   prompted(g: Gesture | null) { this.about = g; this.el.dataset.about = g ?? ''; if (g) this.wake(); }
   /** The words beside the help mark: the first few times it appears, and whenever the pointer is on it. */
-  private label(on: boolean) { this.box = null; this.ask.classList.toggle('say', on); this.teach = on ? 7 : 0; }
+  private label(on: boolean) { this.box = null; const was = !on && this.ask.classList.contains('say'); this.ask.classList.toggle('say', on); this.teach = on ? 7 : 0; if (was) { this.ask.classList.add('was'); clearTimeout(this.wasT); this.wasT = window.setTimeout(() => this.ask.classList.remove('was'), 1100); } } private wasT = 0;
 
   // ------------------------------------------------------------ the scale
   /** Only the rail itself can be touched. Up and down belong to it; a drag that sets off sideways is meant for the moon. A finger resting on it changes nothing; a click with a mouse is exact enough to be obeyed. */
@@ -66,30 +67,35 @@ export class Hud {
     const sig = s.lamps.map((l) => l.id + +l.lit + +!!l.saved).join() + '|' + s.walkers.map((w) => w.name + +w.flame + +w.active).join() + '|' + +s.canHint + +s.free + +!!s.asking + +!!s.waiting;
     if (sig !== this.sig) { this.sig = sig; this.marks(s, was); if (was) this.wake(); }
     if (!!s.near === this.near.hidden) { this.near.hidden = !s.near; this.mine = null; this.box = null; this.wake(); } if (s.near) this.scale(s.near);
-    const m = disc(this.c.host), a = s.moonAway && !this.ringed(s.moonAway, m) ? s.moonAway : null; if (a) this.point(a); this.away.classList.toggle('on', !!a); this.away.tabIndex = a ? 0 : -1; this.near.classList.toggle('told', typeof s.near?.mark === 'number');
+    const m = disc(this.c.host), a = s.moonAway && !this.ringed(s.moonAway, m) ? s.moonAway : null; if (a) this.point(this.away, a, [...this.boxes(), ...this.c.words()]); this.away.classList.toggle('on', !!a); this.away.tabIndex = a ? 0 : -1;
+    const e = s.herAway ?? null; if (e) { const r = this.away.offsetWidth * 0.47 || 23, q = a ? this.spot : null; const who = e.id === 'flora' ? 'flora' : ageAt(this.c.host.index ?? 0); if (this.her.dataset.who !== who) { this.her.dataset.who = who; const g = this.her.querySelector<SVGGElement>('.one')!; g.innerHTML = person(who); const b = g.getBBox(), k = Math.min(21 / (b.height || 36), 20 / (b.width || 28)); g.setAttribute('transform', `scale(${k.toFixed(3)}) translate(${(-b.x - b.width / 2).toFixed(1)} ${(-b.y - b.height / 2).toFixed(1)})`); g.style.strokeWidth = (3.4 / k).toFixed(1); /* (a child fills the mark as well as a grown woman does) */ this.her.setAttribute('aria-label', `Back to ${who === 'flora' ? 'Flora' : 'Ebba'}`); } this.point(this.her, e, [...this.boxes(), ...this.c.words(), ...(q ? [{ left: q[0] - r, right: q[0] + r, top: q[1] - r, bottom: q[1] + r }] : [])]); } this.her.classList.toggle('on', !!e); this.her.tabIndex = e ? 0 : -1; this.near.classList.toggle('told', typeof s.near?.mark === 'number'); this.el.classList.toggle('done', !!s.done);
     const D = this.c.device(), L = s.lead && m && (D === 'touch' || D === 'mouse') ? s.lead : null; this.lead.classList.toggle('on', !!L); if (L && m) { if (this.led !== D) { this.led = D; this.lead.firstElementChild!.innerHTML = '<i></i>' + palm(D); } const st = this.lead.style; st.transform = `translate(${m.x.toFixed(1)}px,${m.y.toFixed(1)}px)`; st.setProperty('--r', m.r.toFixed(1) + 'px'); st.setProperty('--dx', L[0].toFixed(0) + 'px'); st.setProperty('--dy', L[1].toFixed(0) + 'px'); }
     this.near.classList.toggle('asked', !!s.near && !s.walkers.length && !s.free); // the last act: letting go is the only thing left to do, so the scale never rests
-    if (!this.who.hidden) { const b = (this.whoBox ??= boxOf(this.who)); this.who.classList.toggle('thin', !!m && !s.moonAway && Math.hypot(Math.max(b.left - m.x, 0, m.x - b.right), Math.max(b.top - m.y, 0, m.y - b.bottom)) < m.r); }
+    if (!this.who.hidden) { const b = (this.whoBox ??= boxOf(this.who)), gap = (p: { x: number; y: number }) => Math.hypot(Math.max(b.left - p.x, 0, p.x - b.right), Math.max(b.top - p.y, 0, p.y - b.bottom)); this.who.classList.toggle('thin', (!!m && !s.moonAway && gap(m) < m.r) || spots(this.c.host).some((p) => p.k !== 8 && gap(p) < Math.max(12, p.r * 0.7))); } // (or a wheel, a lamp, one of the two; k 8 is the moon once more)
+    // The scale gives way to her, and so does the row of lamps to what is behind it: she may be drawn past the one, and an island must not pass for a lamp in the other.
+    if (!this.near.hidden) { const b = (this.nearBox ??= boxOf(this.near, ...this.near.querySelectorAll('.lb'))); this.near.classList.toggle('thin', !this.drag && !!m && !s.moonAway && Math.hypot(Math.max(b.left - m.x, 0, m.x - b.right), Math.max(b.top - m.y, 0, m.y - b.bottom)) < m.r + (s.held ? 60 : 0)); }
+    if (!this.lamps.hidden) { const b = (this.rowBox ??= boxOf(this.lamps)); this.lamps.classList.toggle('thick', onWorld(this.c.host, b) > 0.08 || (!!m && !s.moonAway && Math.hypot(Math.max(b.left - m.x, 0, m.x - b.right), Math.max(b.top - m.y, 0, m.y - b.bottom)) < m.r)); }
     const v = s.hover, dev = this.c.device(), on = !!v && dev !== 'touch' && !(dev === 'mouse' && this.pressed) && s.walkers.length > 0; // nobody to send: the last act has begun, and nothing in it wants a label
     this.hover.classList.toggle('on', on);
     if (v && on) { if (this.hover.textContent !== v.text) { this.hover.textContent = v.text; this.hoverW = this.hover.offsetWidth; } const w = this.hoverW, x = clamp(v.x + 16, 8, innerWidth - w - 10), y = clamp(v.y - 34, 8, innerHeight - 34); this.hover.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`; }
   }
-  private whole = false; private whoBox: Box | null = null; private hoverW = 0;
+  private whole = false; private whoBox: Box | null = null; private nearBox: Box | null = null; private rowBox: Box | null = null; private hoverW = 0;
   /** Behind the world she is drawn through it, in a broken ring. While that ring can be made out in the picture it says all there is to say, and the little moon would only be printed on top of it. */
-  private ringed(a: NonNullable<HudState['moonAway']>, m: ReturnType<typeof disc>) { const inside = m ? Math.min(m.x, innerWidth - m.x, m.y, innerHeight - m.y) / m.r : -9; return (this.whole = a.hidden && inside > (this.whole ? -0.45 : -0.25)); }
-  private get box() { return this.box_; } private set box(b: Box[] | null) { this.box_ = b; this.whoBox = null; } private box_: Box[] | null = null;
+  private ringed(a: NonNullable<HudState['moonAway']>, m: ReturnType<typeof disc>) { const inside = m && !this.c.host.world?.complete /* (after the end it is not drawn) */ ? Math.min(m.x, innerWidth - m.x, m.y, innerHeight - m.y) / m.r : -9; return (this.whole = a.hidden && inside > (this.whole ? -0.45 : -0.25)); }
+  private get box() { return this.box_; } private set box(b: Box[] | null) { this.box_ = b; this.whoBox = this.nearBox = this.rowBox = null; } private box_: Box[] | null = null;
   /** What the marks along the edges cover, so that neither the words nor the little moon ever land on them. */
   boxes(): Box[] { return (this.box ??= [this.lamps, this.ask.classList.contains('off') ? this.stop : this.tools, this.who, this.near].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const b = boxOf(e, ...e.querySelectorAll('.lb,.say .tab')); if (e === this.near) { b.top -= 12; b.bottom += 22; } return b; })); }
-  /** The small moon: on the edge of the picture in her direction, or, when it is the world that hides her, hollow, on the rim where she went down. */
-  private point(a: NonNullable<HudState['moonAway']>) {
-    const l = Math.hypot(a.x, a.y) || 1, x = a.x / l, y = a.y / l, r = this.away.offsetWidth * 0.47 || 23, keep = [...this.boxes(), ...this.c.words()], p = a.hidden && a.at ? clearOf(a.at.x, a.at.y, r, keep) : edgeAt(x, y, r, keep);
-    const first = !this.away.classList.contains('on'); if (first) this.away.style.transition = 'none'; this.away.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px)`; if (first) { void this.away.offsetWidth; this.away.style.transition = ''; }
-    this.away.classList.toggle('behind', a.hidden); (this.away.querySelector('.pt') as SVGElement).setAttribute('transform', `rotate(${((Math.atan2(y, x) * 180) / Math.PI).toFixed(1)})`);
+  /** The small moon, or the small woman: on the edge of the picture in her direction, or, when it is the world that hides her, on the rim where she went down (the moon hollow, as she is drawn there herself). */
+  private point(el: HTMLElement, a: NonNullable<HudState['moonAway']>, keep: Box[]) {
+    const l = Math.hypot(a.x, a.y) || 1, x = a.x / l, y = a.y / l, r = el.offsetWidth * 0.47 || 23, p = a.hidden && a.at ? clearOf(a.at.x, a.at.y, r, keep) : edgeAt(x, y, r, keep);
+    const first = !el.classList.contains('on'); if (first) el.style.transition = 'none'; el.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px)`; if (first) { void el.offsetWidth; el.style.transition = ''; }
+    el.classList.toggle('behind', a.hidden); (el.querySelector('.pt') as SVGElement).setAttribute('transform', `rotate(${((Math.atan2(y, x) * 180) / Math.PI).toFixed(1)})`); if (el === this.away) this.spot = p;
   }
+  /** where the small moon is */ private spot: [number, number] = [0, 0];
   private marks(s: HudState, was: HudState | null) { this.box = null;
     const kids = this.lamps.children, names = s.lamps.length; while (kids.length > names) kids[kids.length - 1].remove();
     while (kids.length < names) { const i = kids.length, li = h('li'), b = h('button', '', LAMP); b.onclick = () => { const l = this.last?.lamps[i]; if (l) { this.c.host.sound('press'); this.c.host.findLamp(l.id); this.wake(); } }; handOver(b); b.addEventListener('animationend', (e) => { if ((e as AnimationEvent).animationName === 'pg-out') li.classList.remove('out'); }); li.append(b); this.lamps.append(li); }
-    s.lamps.forEach((l, i) => { const li = kids[i], old = was?.lamps[i]?.id === l.id ? was.lamps[i] : null; li.classList.toggle('lit', l.lit); li.classList.toggle('saved', !!l.saved); if (old?.lit && !l.lit) { li.classList.remove('out'); void (li as HTMLElement).offsetWidth; li.classList.add('out'); this.news.textContent = `The ${NTH[i] ?? 'last'} lamp has gone out.`; } else if (l.lit) li.classList.remove('out'); if (old?.saved && !l.saved && !l.lit) li.classList.add('due'); else if (l.lit) li.classList.remove('due');
+    s.lamps.forEach((l, i) => { const li = kids[i], old = was?.lamps[i]?.id === l.id ? was.lamps[i] : null; li.classList.toggle('lit', l.lit); li.classList.toggle('saved', !!l.saved); if (old?.lit && !l.lit) { li.classList.remove('out'); void (li as HTMLElement).offsetWidth; li.classList.add('out'); this.news.textContent = `The ${NTH[i] ?? 'last'} lamp has gone out.`; } else if (l.lit) { li.classList.remove('out'); if (old && !old.lit) this.news.textContent = ''; } if (old?.saved && !l.saved && !l.lit) li.classList.add('due'); else if (l.lit) li.classList.remove('due');
       li.firstElementChild!.setAttribute('aria-label', `${NTH[i] ? NTH[i][0].toUpperCase() + NTH[i].slice(1) : 'Next'} lamp, ${l.lit ? 'lit' : l.saved ? 'dark, to be left till last' : 'dark'}. Turn to it`); });
     this.lamps.style.setProperty('--n', String(Math.max(1, names))); const n = s.lamps.filter((l) => l.lit).length; this.lamps.setAttribute('aria-label', names ? `${words(n)} of ${words(names)} lamps lit` : ''); this.lamps.hidden = !names;
     const off = this.ask.classList.contains('off'); if (off === s.canHint) { this.ask.classList.toggle('off', !s.canHint); this.label(s.canHint && this.taught++ < 3); } this.ask.tabIndex = s.canHint ? 0 : -1; this.ask.classList.toggle('call', !!s.waiting && !s.asking); this.ask.classList.toggle('going', !!s.asking); this.who.hidden = s.walkers.length < 2;
@@ -117,5 +123,6 @@ export class Hud {
     const w = 1.5 * em, up = (0.12 + 0.62 * k * k) * em, y = H + 1.15 * em; for (const q of this.near.querySelectorAll('.sea')) q.setAttribute('d', `M${x - w} ${y}C${x - w * 0.5} ${y} ${x - w * 0.42} ${y - up} ${x} ${y - up}S${x + w * 0.5} ${y} ${x + w} ${y}`); // the sea at the foot of the scale rises as she nears
     this.grab.setAttribute('aria-valuenow', String(Math.round(k * 100))); this.grab.setAttribute('aria-valuetext', k < 0.2 ? 'far' : k < 0.42 ? 'rather far' : k < 0.58 ? 'ordinary' : k < 0.82 ? 'rather near' : 'as near as she comes');
   }
-  reset() { this.sig = ''; this.last = null; this.mine = null; }
+  /** A new world: nothing of the last one may be read from the marks, not even for a moment before the first of the new ones are set. */
+  reset() { this.el.classList.remove('done'); this.sig = ''; this.last = null; this.mine = null; this.news.textContent = ''; this.lamps.replaceChildren(); this.lamps.hidden = this.who.hidden = this.near.hidden = true; for (const e of [this.away, this.her, this.lead]) e.classList.remove('on'); this.box = null; }
 }

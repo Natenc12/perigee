@@ -7,16 +7,17 @@ import type { Device } from './verbs.ts';
 
 const DEVS: [Device, string][] = [['mouse', 'Mouse'], ['touch', 'Touch'], ['keys', 'Keys'], ['pad', 'Gamepad']];
 /** what · mouse · touch · keys · pad; `from` = the chapter that brings it in (nobody is told about it earlier) */
-const ROWS: { what: string; how: [string, string, string, string]; from?: number }[] = [
-  { what: 'Move the moon', how: ['Drag, anywhere', 'Drag with one finger', '[←] [↑] [↓] [→]', 'Left stick'] },
+const ROWS: { what: string; how: [string, string, string, string]; from?: number; /** only where the page may fill the screen */ full?: boolean }[] = [
+  { what: 'Move the moon', how: ['Drag the moon, or the sky', 'Drag the moon, or the sky', '[←] [↑] [↓] [→]', 'Left stick'] },
   { what: 'Send her', how: ['Click a lamp, or a place', 'Tap a lamp, or a place', '[Tab], then [Enter]', 'Bumpers, then [A]'] },
-  { what: 'Turn the world', how: ['Drag, right button', 'Drag with two fingers', '[Q] [E], tilt [R] [F]', 'Right stick'] },
+  { what: 'Turn the world', how: ['Drag the world', 'Drag the world, or two fingers', '[Q] [E], tilt [T] [G]', 'Right stick'] },
   { what: 'See less, see more', how: ['Wheel', 'Pinch', '[=] [–]', 'D-pad, up and down'] },
   { what: 'Moon far, near', how: ['The scale on the right', 'The scale on the right', '[Z] far, [X] near', 'Left, right trigger'], from: 6 },
   { what: 'Call the other one', how: ['Click her, or her name', 'Tap her, or her name', '[1] [2]', '[Y]'], from: 11 },
   { what: 'Find a lamp', how: ['Click {lamp} top left', 'Tap {lamp} top left', '[Tab]', 'Bumpers'] },
   { what: 'Be shown', how: ['Click {ask} top right', 'Tap {ask} top right', '[H]', '[X]'] },
   { what: 'Just the picture', how: ['In the pause menu', 'In the pause menu', '[V]', 'View button'] },
+  { what: 'Full screen', how: ['In the pause menu', 'In the pause menu', '[F]', 'In the pause menu'], full: true },
   { what: 'Pause', how: ['Click {pause} top right', 'Tap {pause} top right', '[Esc] or [P]', 'Start'] },
 ];
 const ARROWS: Record<string, string> = { '←': 'M22 16H9M14 10.6 8.4 16 14 21.4', '→': 'M10 16H23M18 10.6 23.6 16 18 21.4', '↑': 'M16 22V9M10.6 14 16 8.4 21.4 14', '↓': 'M16 10V23M10.6 18 16 23.6 21.4 18', '=': 'M9 13H23M9 19H23', '–': 'M9 16H23', '1': FIGURE[1], '2': FIGURE[2] }, SAY: Record<string, string> = { '←': 'left', '→': 'right', '↑': 'up', '↓': 'down', '=': 'equals', '–': 'minus', '1': 'one', '2': 'two' }, ICON: Record<string, string> = { lamp: LAMP, ask: ASK, pause: PAUSE };
@@ -35,7 +36,7 @@ export class ControlsPanel implements Panel {
   private get narrow() { return getComputedStyle(this.pick).display !== 'none'; }
   private fill(host: Host) {
     const far = Math.max(host.progress.unlocked, host.progress.finished ? 12 : 0) + 1; this.rows.replaceChildren(); const t = h('table'), hd = h('tr', '', '<th></th>' + DEVS.map(([d, n]) => `<th scope="col" data-d="${d}">${n}</th>`).join('')); t.append(hd);
-    for (const r of ROWS) if (!r.from || far >= r.from) t.append(h('tr', '', `<th scope="row">${cap(r.what)}</th>` + r.how.map((s, i) => `<td data-d="${DEVS[i][0]}">${caps(s)}</td>`).join(''))); this.rows.append(t);
+    for (const r of ROWS) if ((!r.from || far >= r.from) && (!r.full || host.full)) t.append(h('tr', '', `<th scope="row">${cap(r.what)}</th>` + r.how.map((s, i) => `<td data-d="${DEVS[i][0]}">${caps(s)}</td>`).join(''))); this.rows.append(t);
   }
   private show(d: Device) { this.dev = d; this.leaf.dataset.d = d; for (const b of this.pick.children as unknown as HTMLElement[]) { const on = b.dataset.d === d; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; if (on) b.dataset.f = ''; else delete b.dataset.f; } this.rows.scrollTop = 0; requestAnimationFrame(this.fades); }
   age(a: Parameters<typeof figure>[0]) { this.markEl.innerHTML = figure(a); }

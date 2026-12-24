@@ -15,21 +15,21 @@ const COMES = 42; // s after she has gone: the camera comes down to the low road
 export class Finale {
   /** 0 before the last act, → 1 as the moon recedes. The score listens to this. */ progress = 0;
   running = false; lockHud = true; /** the player may not steer or call just now */ locked = false; phase: 'wait' | 'speech' | 'letgo' | 'gone' = 'wait';
-  private t = 0; private quiet = 0; private lit = 0; private order: number[] = []; private sleepers: { t: number; f: () => void }[] = []; private home: V3 = [0, 1, 0]; private spoke = false; private asked = 0; private flora: Walker | null = null; private near = 1; private far = 0; private farTo = 0; private size: number; private calm = 0; private last: Promise<void> | null = null; private speaking = false;
+  private t = 0; private quiet = 0; private lit = 0; private order: number[] = []; private sleepers: { t: number; f: () => void }[] = []; private home: V3 = [0, 1, 0]; private spoke = false; private asked = false; private flora: Walker | null = null; private near = 1; private far = 0; private farTo = 0; private size: number; private calm = 0; /** for the last words the picture draws back, until the sea is in it: 0..1 */ private back = 0; private afar = false; private last: Promise<void> | null = null; private speaking = false;
   constructor(private g: Game) { this.size = g.r.moonSize; }
   private sleep(secs: number) { return new Promise<void>((f) => this.sleepers.push({ t: secs, f })); }
   /** Say something, then make sure we are still the finale anybody is watching. */
   private async say(lines: string[], o: { speaker?: 'moon' | 'ebba' } = {}) { this.here(); await this.g.say(lines, { slow: true, ...o }); this.here(); }
   private here() { if (this.g.finale !== this) throw new Left(); }
   private run(p: Promise<void>) { p.catch((e) => { if (!(e instanceof Left)) throw e; }); }
-  start() { if (this.running) return; this.running = true; this.run(this.speak()); }
+  start() { if (this.running) return; this.running = true; this.g.dir.yaw = 0; /* (from the south, whichever way play has left the world turned: from there the low road lies in plain view, and nobody comes home behind the tower) */ this.run(this.speak()); }
 
   private async speak() {
     const g = this.g, w = g.world, e = w.walkers[0]; g.input.release(); this.phase = 'speech'; this.t = 0; this.locked = true; this.home = e.pos; w.steer(w.moon.dir); g.audio.scene('ending', w.def); this.closeUp(e.pos, 2.3, 0.8); await this.sleep(5.5);
     await this.say(['She looked straight up and said something.', 'I can’t hear. But I’ve had seventy years to learn the shape of her mouth.']); await this.sleep(1);
     await this.say(['I know it was you.', 'I’ve known since I was seventeen.', 'You’ve been very kind. You’ve been much too close.', 'Go on, now. Go on, go on.'], { speaker: 'ebba' }); await this.sleep(1.6);
     // Hand over the one thing the whole game kept from the player: distance without end.
-    this.phase = 'letgo'; this.t = 0; this.quiet = 0; this.asked = 0; this.locked = false; this.lockHud = false; w.moon.range = [0, 1];
+    this.phase = 'letgo'; this.t = 0; this.quiet = 0; this.asked = false; this.locked = false; this.lockHud = false; w.moon.range = [0, 1];
     this.order = (w.def.lamps2 ?? []).map((_, i) => i).sort((a, b) => angle(w.def.lamps2![a], e.pos) - angle(w.def.lamps2![b], e.pos));
   }
   /** Zooming out counts as letting go, too. */
@@ -51,7 +51,7 @@ export class Finale {
   /** Nobody looks about her tonight: whoever stands still has her face to the moon, where the picture has it (up there, and beyond), and keeps it there. Flora has a look at Ebba first. */
   private gaze(dt: number) {
     const g = this.g, w = g.world, c = g.cam, M = c.see(scale(w.moon.dir, w.moonR)); for (const x of w.walkers) {
-      if (x.goal || x.state === 'hop' || (x.id === 'flora' && x.t < 3.5)) continue; const h = scale(x.pos, R + x.alt + 0.5), H = c.see(h), X = (M[0] - H[0]) * c.aspect, Y = M[1] - H[1], l = Math.hypot(X, Y) || 1, d = norm(add(scale(c.dir, -1), add(scale(c.right, (0.8 * X) / l), scale(c.top, (0.8 * Y) / l)))), at = add(h, scale(d, 4));
+      if (x.goal || x.state === 'hop' || (x.id === 'flora' && x.t < 3.5)) continue; const h = scale(x.pos, R + x.alt + 0.5), H = c.see(h), X = (M[0] - H[0]) * c.aspect, Y = M[1] - H[1], l = Math.hypot(X, Y) || 1, d = norm(add(scale(c.dir, this.phase === 'speech' ? 0.25 /* (while she speaks we see her face, lifted to the moon) */ : -1), add(scale(c.right, (0.8 * X) / l), scale(c.top, (0.8 * Y) / l)))), at = add(h, scale(d, 4));
       g.r.actors.gaze(x.id, at);
       const to = tangent(d, x.pos), k = angle(x.dir, to); if (k > 1e-3) x.dir = tangent(rotate(x.dir, x.pos, Math.sign(dot(cross(x.dir, to), x.pos)) * Math.min(k, 2.2 * dt * Math.min(1, k * 2 + 0.1))), x.pos);
     }
@@ -61,19 +61,19 @@ export class Finale {
     const g = this.g, w = g.world, near = w.moon.near, idle = Math.abs(w.moon.nearTarget - this.near) < 0.004; this.near = w.moon.nearTarget; this.t += dt; this.quiet = idle && !this.speaking ? this.quiet + dt : 0; const tall = g.cam.aspect < 1.05;
     this.progress = Math.max(this.progress, sat((1 - near) * 0.5)); w.lower(this.progress * 0.9, dt);
     g.dir.override = { focus: this.home, half: Math.max(7.5, 7.5 / g.cam.aspect), tilt: 44 * DEG, rate: 0.6, seat: [tall ? 0.1 : 0.2, -0.16], rise: w.walkers[0].alt + 0.3, things: [{ p: scale(this.home, R + w.walkers[0].alt + 0.4), r: 0.9 }, moonAt(w)] }; if (!g.hands.steering) this.drift(dt, tall ? SKY.tall : [-0.42, 0.5], 0.35);
-    // The words come at once, with the picture of the scale beside them, and grow if they are not enough. (The interface takes a prompt down after a while: say it again.)
-    if (!this.asked) { this.asked = 1; g.ui.hint('Let go'); } else if (near > 0.05 && !this.speaking && ((this.asked === 1 && this.quiet > 7) || (this.asked === 2 && this.quiet > 9))) { this.asked = 2; this.quiet = 0; g.ui.hint('Let go. Send the moon as far away as it will go.'); }
-    if (near < 0.8 && !this.spoke) { this.spoke = true; this.speaking = true; g.ui.hint(null); this.asked = 2; void g.say(['I can go further. I’ve known how for just as long.'], { slow: true }).then(() => { this.speaking = false; this.quiet = 5; }); }
+    // The whole sentence at once, with the picture of the scale beside it: the two words alone were taken for a button. (The interface takes a prompt down after a while: say it again.)
+    if (!this.asked || (near > 0.05 && !this.speaking && this.quiet > 8)) { this.asked = true; this.quiet = 0; g.ui.hint('Let go. Send the moon as far away as it will go.'); }
+    if (near < 0.8 && !this.spoke) { this.spoke = true; this.speaking = true; g.ui.hint(null); void g.say(['I can go further. I’ve known how for just as long.'], { slow: true }).then(() => { this.speaking = false; this.quiet = 5; }); }
     if (near < 0.05 && w.moon.nearTarget < 0.04) { this.phase = 'gone'; this.t = 0; this.locked = true; this.lockHud = true; g.input.release(); g.ui.hint(null); this.run(this.leave()); }
   }
   /** Low, from behind her, with the sky she is looking at. */
   private closeUp(at: V3, half: number, rate: number, x = 0.22) { const g = this.g, w = g.world; g.dir.override = { focus: at, half: g.cam.aspect < 1.05 ? half * 1.7 : half, tilt: 72 * DEG, rate, seat: g.cam.aspect < 1.05 ? [0.16, -0.1] : [x, -0.4], rise: w.walkers[0].alt + 0.3 }; }
-  /** One slow turn of the whole world, home again at the end; then down to the low road, along with whoever is on it, and up the hill. */
+  /** One slow turn of the whole world, home again at the end; then down to the low road, along with whoever is on it, and up the hill; and a little way off again, to see the sea get up. */
   private shot(dt: number, tall: boolean) {
     const g = this.g, w = g.world, f = this.flora, e = w.walkers[0], T = this.t; if (T < COMES || !f) { const turn = smooth(0, COMES + 1, T) * Math.PI * 2; g.dir.override = { focus: rotate(this.home, norm([0.16, 1, 0.1]), turn), half: g.cam.field(0) * 1.04, tilt: 32 * DEG, rate: 0.75, seat: [tall ? 0 : 0.16, (R * Math.sin(32 * DEG)) / (g.cam.field(0) * 1.04)], rise: 0 }; return; }
-    const d = angle(f.pos, e.pos) * R, k = smooth(3.4, 0.7, d); this.calm = damp(this.calm, k, 1.6, dt); const both = norm(add(f.pos, e.pos)), at = norm(slerp(f.pos, both, this.calm)), ending = g.mode === 'ending', half = lerp(3.7, 2.2, this.calm);
-    this.closeUp(at, half, T < COMES + 6 ? 1.05 : 0.9); const O = g.dir.override!; O.tilt = lerp(56, 72, this.calm) * DEG; O.rise = lerp(f.alt, e.alt, this.calm) + 0.3; O.things = [{ p: scale(f.pos, R + f.alt + 0.35), r: 0.5 }, ...(this.calm > 0.3 ? [{ p: scale(e.pos, R + e.alt + 0.35), r: 0.5 }] : [])];
-    if (!tall) O.seat = [ending ? 0.5 : lerp(0.12, 0.24, this.calm), lerp(-0.12, -0.4, this.calm)]; else if (ending) O.seat = [0.12, 0.16];
+    const d = angle(f.pos, e.pos) * R, k = smooth(3.4, 0.7, d); this.calm = damp(this.calm, k, 1.6, dt); this.back = damp(this.back, this.afar && g.mode !== 'ending' ? 1 : 0, 0.9, dt); const both = norm(add(f.pos, e.pos)), at = norm(slerp(f.pos, both, this.calm)), ending = g.mode === 'ending', half = lerp(lerp(3.7, 2.2, this.calm), 5, this.back);
+    this.closeUp(at, half, T < COMES + 6 ? 1.05 : 0.9); const O = g.dir.override!; O.tilt = lerp(lerp(56, 72, this.calm), 60, this.back) * DEG; O.rise = lerp(f.alt, e.alt, this.calm) + 0.3; O.things = [{ p: scale(f.pos, R + f.alt + 0.35), r: 0.5 }, ...(this.calm > 0.3 ? [{ p: scale(e.pos, R + e.alt + 0.35), r: 0.5 }] : [])];
+    if (!tall) O.seat = [ending ? 0.5 : lerp(0.12, 0.24, this.calm), lerp(lerp(-0.12, -0.4, this.calm), 0.12, this.back)]; else if (ending) O.seat = [0.12, 0.16];
   }
   /** Wherever the last chapter left her, she comes into the first picture of the end from the left, over our shoulder: never through behind the lighthouse. */
   private came = false;
@@ -97,7 +97,7 @@ export class Finale {
       w.join({ id: 'flora', at: k > 0 ? cellDir(way[k]) : w.def.flora.from, age: 'woman', speed: 0.62, flame: true }); this.flora = w.walkers.find((x) => x.id === 'flora') ?? null; await till(COMES + 0.5); w.call(to, 'flora'); g.r.fx.beckon = 'flora'; await this.sleep(2.6); await this.say(['That’s Flora, coming by the low road.']);
       for (let i = 0; i < 80 && this.flora?.goal; i++) await this.sleep(0.25);
     } else await till(COMES + 8);
-    await this.sleep(3); await this.say(['I’m a long way off now.']); await this.sleep(1.2); await this.say(['Twice a day, the sea still gets up to look.']); await this.sleep(4.5); this.here(); await g.ended();
+    await this.sleep(3); this.afar = true; await this.say(['I’m a long way off now.']); await this.sleep(1.2); await this.say(['Twice a day, the sea still gets up to look.']); await this.sleep(4.5); this.here(); await g.ended();
   }
   /** The world as the finale leaves it, for the title screen and for wandering about in afterwards. */
   static after(w: World) {

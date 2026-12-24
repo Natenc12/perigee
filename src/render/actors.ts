@@ -4,10 +4,11 @@ import { DEG, M4, TAU, V3, add, angle, clamp, cross, damp, dot, frame, len, lerp
 import type { GameEvent } from '../sim/types.ts';
 import type { Bloom, Boat, Lamp, Raft, Sluice, Walker, Whale, World } from '../sim/world.ts';
 import type { Camera } from './camera.ts';
+import { cotOf } from './dress.ts';
 import { GL, Prog, buffer, program } from './gl.ts';
 import { FRAME, NOISE } from './glsl.ts';
 import { Spring, basis, bone, ease, pop } from './models/cast-kit.ts';
-import { Figure, Seat, Stage } from './models/cast-rig.ts';
+import { Figure, Seat, Stage, cutOf, figure } from './models/cast-rig.ts';
 import { FLAME_Y, HEARTH_Y, WHEEL, boatLid } from './models/cast-things.ts';
 import { HEAD_Z, SLICES, SPINE, axisY, backY, eyeAt } from './models/cast-whale.ts';
 import type { FrameOpts, Renderer } from './renderer.ts';
@@ -31,7 +32,7 @@ const LID_FS = `layout(location=0) out vec4 o; void main(){ o=vec4(0.); }`;
 
 interface Mark { at: V3; t: number; target?: string; who: string; h: number[] }
 /** An unlit pane is paper by moonlight. */
-const COLD = [0.56, 0.72, 1.75], ONE = [1, 1, 1];
+const COLD = [0.56, 0.72, 1.75], ONE = [1, 1, 1], PAPERLIT = [1, 0.84, 0.72];
 
 export class Actors {
   private figs = new WeakMap<Walker, Figure>(); private boats = new WeakMap<Boat, { ph: number; row: Spring; ship: Spring; aflo: Spring; alt: Spring; sl: [Spring, Spring] }>(); private whales = new WeakMap<Whale, { ph: number; bend: Spring; eff: Spring; lie: Spring; dir: V3; sup: Spring[]; blink: number; lid: Spring; alt: Spring; flop: number; puff: number }>();
@@ -45,17 +46,19 @@ export class Actors {
     this.rVao = gl.createVertexArray()!; gl.bindVertexArray(this.rVao); this.rBuf = buffer(gl, this.rData.byteLength, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12); gl.bindVertexArray(null);
   }
   programs(): Prog[] { return [this.fp, this.rp, this.bp, this.lp, this.ap]; }
-  load(w: World) { this.r.batches.winter = w.def.palette === 'ice'; this.core = R + w.ground.reduce((a, b) => Math.min(a, b), 0) - 0.05; this.kept = new WeakMap(); this.marks.length = 0; this.held.clear(); this.figs = new WeakMap(); this.boats = new WeakMap(); this.whales = new WeakMap(); this.wheels = new WeakMap(); void this.pres; void this.bodies;
-    const D = w.def, own: Record<string, string[]> = { youth: ['scarf', 'pony'], woman: ['tail'], old: ['c_stick'], flora: ['braid', 'c_handF'] }; this.r.batches.expect(['c_eye', 'c_lash', 'c_mouth', 'c_hand', 'c_pole', 'c_lantern', 'c_lglass', 'hearth', ...w.lamps.map((l) => (l.kind === 'light' ? 'lp_great' : 'lp_' + l.kind)), ...w.walkers.flatMap((e) => { const n = e.id === 'flora' ? 'flora' : e.age; return [n + '_', ...(own[n] ?? [])]; }), ...(D.boats?.length ? ['boat', 'oar'] : []), ...(D.rafts?.length ? ['rf_'] : []), ...(D.blooms?.length ? ['bl_'] : []), ...(D.sluices?.length ? ['sl_', 'c_rope'] : []), ...(D.whales?.length ? ['wh_'] : [])]);
+  /** Where a child lies asleep who is not yet one of the walkers (see dress.ts). */
+  cot: V3 | null = null;
+  load(w: World) { this.cot = cotOf(w); this.r.batches.winter = w.def.palette === 'ice'; this.core = R + w.ground.reduce((a, b) => Math.min(a, b), 0) - 0.05; this.kept = new WeakMap(); this.marks.length = 0; this.held.clear(); this.strings = (w.def.props ?? []).filter((q) => q.kind === 'lantern_string').map((q) => ({ p: scale(q.at, R + w.terrain.spot(q.at) + (q.up ?? 0) + 0.4 * (q.s ?? 1)), r: 1 + 0.7 * (q.s ?? 1) })); this.figs = new WeakMap(); this.boats = new WeakMap(); this.whales = new WeakMap(); this.wheels = new WeakMap(); void this.pres; void this.bodies;
+    const D = w.def, own: Record<string, string[]> = { youth: ['scarf', 'pony'], woman: ['tail'], old: ['c_stick'], flora: ['braid', 'c_handF'] }; this.r.batches.expect(['c_eye', 'c_lash', 'c_mouth', 'c_hand', 'c_pole', 'c_lantern', 'c_lglass', 'hearth', ...(this.cot ? ['sleeper'] : []), ...w.lamps.map((l) => (l.kind === 'light' ? 'lp_great' : 'lp_' + l.kind)), ...[...w.walkers, ...(D.after ?? []).flatMap((a) => a.join ?? [])].flatMap((e) => { const n = cutOf(e); return [n + '_', ...(own[n] ?? [])]; }), ...(D.boats?.length ? ['boat', 'oar'] : []), ...(D.rafts?.length ? ['rf_'] : []), ...(D.blooms?.length ? ['bl_'] : []), ...(D.sluices?.length ? ['sl_', 'c_rope'] : []), ...(D.whales?.length ? ['wh_'] : [])]);
   }
   private core = R - 2; // no ground lies deeper than this, so nothing is seen through it
   private held = new Map<string, V3>(); /** fires burning this frame, hers left out */ private pools: { p: V3; k: number }[] = [];
   /** Hold somebody's eyes on a point of the world until told otherwise: whenever she has nothing to do she looks there, and nowhere else. null: she may look about her again. */
   gaze(id: string, at: V3 | null) { if (at) this.held.set(id, [...at] as V3); else this.held.delete(id); }
   event(e: GameEvent, w: World) {
-    if (e.type === 'call') { const at = e.target ? w.entityAt(e.target) ?? e.at : e.at; this.marks = this.marks.filter((m) => m.who !== e.who).slice(-3); this.marks.push({ at: [...at] as V3, t: this.now, target: e.target, who: e.who, h: [] }); }
+    if (e.type === 'call') { if (w.complete && e.who === this.r.fx.beckon) return; /* the ending shows us somebody setting out: nobody tapped */ const at = e.target ? w.entityAt(e.target) ?? e.at : e.at; this.marks = this.marks.filter((m) => m.who !== e.who).slice(-3); this.marks.push({ at: [...at] as V3, t: this.now, target: e.target, who: e.who, h: [] }); }
     else if (e.type === 'refuse') { const x = w.walkers.find((q) => q.id === e.who), at = e.target ? this.fires.get(e.target) : null; if (x) this.figs.get(x)?.refuse(this.now, at ?? scale(e.at, R + w.terrain.spot(e.at) + 0.4)); }
-    else if (e.type === 'complete') for (const x of w.walkers) this.figs.get(x)?.finish(this.now + 0.4);
+    else if (e.type === 'complete') for (const x of w.walkers) this.figs.get(x)?.finish(this.now + 0.4, w.def.id === 'the-wreck');
   }
 
   collect(w: World, cam: Camera, o: FrameOpts) {
@@ -69,10 +72,13 @@ export class Actors {
       seat: (id) => this.seats.get(id) ?? null, knob: (id) => this.knobs.get(id) ?? null, fire: (id) => this.fires.get(id) ?? this.figs.get(w.walkers.find((x) => x.id === id)!)?.lantern ?? null,
       deck: (d) => { for (const q of this.decks) { const a = Math.asin(clamp(dot(cross(q.x.at, q.x.dir), q.ax) * dot(d, q.x.dir), -1, 1)) * R, s = Math.asin(clamp(dot(d, q.ax), -1, 1)) * R; if (Math.abs(a) < q.L + 0.02 && Math.abs(s) < q.W + 0.02 && dot(d, q.x.at) > 0) return q.lap(a); } return 0; },
     };
-    w.lamps.forEach((l, i) => this.lamp(S, l, i)); if (w.hearth) this.hearth(S, w.hearth);
+    w.lamps.forEach((l, i) => this.lamp(S, l, i)); if (w.hearth) this.hearth(S, w.hearth); if (this.cot && w.walkers.some((e) => e.id === 'flora')) this.cot = null;
     for (const x of w.boats) this.boat(S, x); for (const x of w.whales) this.whale(S, x); for (const x of w.rafts) this.raft(S, x); for (const x of w.blooms) this.bloom(S, x); for (const x of w.sluices) this.sluice(S, x, dt);
-    for (const e of w.walkers) { const who = e.id === 'flora' ? 'flora' : e.age; let f = this.figs.get(e); if (!f || f.who !== who) this.figs.set(e, (f = new Figure(e))); f.update(S, e, this.held.get(e.id) ?? null); }
+    for (const e of w.walkers) { const who = figure(e); let f = this.figs.get(e); if (!f || f.who !== who) this.figs.set(e, (f = new Figure(e))); f.update(S, e, this.held.get(e.id) ?? null); }
+    // Paper lanterns on a string throw a little of their own light on the ground below. (After the people, so that nobody's lantern is looked for among them.)
+    for (const q of this.strings) S.light(q.p, q.r, 0.72 * (1 - this.day) * (1 + 0.05 * Math.sin(t * 1.7 + q.p[0] * 5)), PAPERLIT);
   }
+  private strings: { p: V3; r: number }[] = [];
 
   // ---------------------------------------------------------------- lamps
   private lamp(S: Stage, l: Lamp, i: number) {
@@ -82,7 +88,7 @@ export class Actors {
     if (tower) { b.push('lighthouse', m, undefined, g * fl); S.push('lp_great', mul4(m, trs([0, y, 0], [0, t * 0.42, 0])), tint, g * 1.1 * fl); }
     else { S.push('lp_' + l.kind, m); S.push(`lp_${l.kind}_g`, about(swell), tint, Math.max(0.26, g * (0.98 + 0.5 * jump + 0.5 * this.day) * fl)); }
     if (g > 0.02) {
-      const k = g * fl * (1 + 0.8 * jump) * (1 + 0.9 * this.day); S.light(p, tower ? 5.2 : 3.1, (tower ? 1.8 : 1.5) * k); S.glow(p, (tower ? 2.3 : 1.0) + 0.9 * jump, 0.5 * k); S.flame(p, l.at, tower ? 0.09 : l.kind === 'stone' ? 0.045 : 0.058, k, i + 11); S.wash(p, tower ? 1 : 0.46, k); this.pools.push({ p, k: sat(g) });
+      const k = g * fl * (1 + 0.8 * jump) * (1 + 0.9 * this.day); S.light(p, tower ? 5.2 : 3.1, (tower ? 1.8 : 1.5) * k); S.glow(p, (tower ? 2.3 : 1.0) + 0.9 * jump, 0.5 * k); S.flame(p, l.at, tower ? 0.09 : l.kind === 'stone' ? 0.045 : 0.058, k, i + 11); S.wash(p, tower ? 1 : 0.46, k, tower ? 0.6 : undefined); this.pools.push({ p, k: sat(g) });
       if (age < 1.6 && age > 0) this.glows.push({ at: p, r: 0.4 + 2.6 * ease(age / 1.4), a: 0.24 * (1 - sat(age / 1.5)), c: this.r.col.lamp });
       if (tower) { const a = t * 0.42, z = tangent([0, 1, 0], l.at), x = cross(l.at, z); for (const s of [1, -1]) { const d = norm(add(add(scale(z, Math.cos(a) * s), scale(x, Math.sin(a) * s)), scale(l.at, -0.1))); this.beams.push({ p, d, k: g }); if (s > 0) S.light(mad(mad(p, d, 3.4), l.at, -1.0), 3.2, 0.5 * g); } }
     } // (the small cold mark an unlit lamp wears is the air's: see fx.ts)
@@ -92,6 +98,7 @@ export class Actors {
     const t = S.time, m = frame(scale(at, R + S.w.terrain.spot(at)), at, [0.35, -1, 0.1]), p = xform(m, [0, HEARTH_Y, 0]), fl = 1 + 0.10 * Math.sin(t * 9.1) + 0.07 * Math.sin(t * 20.3 + 2) + 0.12 * noise3(t * 3.1, 4, 4);
     S.push('hearth', m); S.push('hearth_coals', m, ONE, 0.8 + 0.2 * fl); this.fires.set('hearth', p); this.pools.push({ p, k: 1 }); S.light(p, 2.3, 0.95 * fl, [1, 0.84, 0.72]); S.glow(p, 0.55, 0.26 * fl);
     for (let i = 0; i < 3; i++) { const a = i * 2.1 + 0.4, q = 0.75 + 0.35 * noise3(t * 2.3, i * 5, 1); S.flame(xform(m, [Math.sin(a) * 0.045 * (i ? 1 : 0.2), HEARTH_Y - 0.03 * i * 0.6, Math.cos(a) * 0.04 * (i ? 1 : 0.2)]), at, (i ? 0.058 : 0.088) * q, 0.9, 31 + i * 3); }
+    if (this.cot) { const q = 1 + 0.03 * Math.sin(t * 1.5); S.push('sleeper', mul4(frame(scale(this.cot, R + S.w.terrain.spot(this.cot)), this.cot, sub(at, this.cot)), trs([0, 0, 0], [0, 0, 0], [1, q, 1])), ONE, 1); } // (her face to the fire, and breathing)
   }
 
   // ---------------------------------------------------------------- boat
@@ -143,9 +150,9 @@ export class Actors {
     for (let i = 0; i < k; i++) {
       const s = ((i + 0.5) / k) * total, o0 = openAt(near(s)), o = pop(o0), [d] = at(s), a = at(Math.max(0, s - 0.05))[0], c = at(Math.min(total, s + 0.05))[0], f = tangent(sub(c, a), d), p = pos(s), m = frame(p, d, f), wob = 0.05 * noise3(i * 4.1, 2, 7), breathe = 0.02 * Math.sin(t * 1.1 + i * 0.9) * o;
       for (const sd of [1, -1]) {
-        const j = i * 2 + (sd > 0 ? 0 : 1), fold = lerp(-1.42 + 0.06 * Math.sin(t * 0.8 + j), 0.02 + breathe, clamp(o, 0, 1.08)), ln = hw * lerp(0.62, 1.1 + wob, o), wd = lerp(0.1, 1, o), yaw = (sd > 0 ? 0 : Math.PI) + wob * 2 + (i & 1 ? 0.12 : -0.08) * o, tint = mix3([0.42, 0.5, 0.62], ONE, sat(o0 * 1.25)), q = mul4(m, trs([0, 0, 0], [0, yaw, 0])), lf = mul4(q, trs([0, -0.012 + 0.006 * (i & 1), (sd * W) * 0.24 * o], [0, sd * 0.2 * o, fold - 0.05], [ln * 1.04, lerp(0.5, 0.75, o), W * lerp(0.14, 0.94, o)]));
+        const j = i * 2 + (sd > 0 ? 0 : 1), fold = lerp(-1.42 + 0.06 * Math.sin(t * 0.8 + j), 0.02 + breathe, clamp(o, 0, 1.08)), ln = hw * lerp(0.62, 1.1 + wob, o), wd = lerp(0.26, 1, o), yaw = (sd > 0 ? 0 : Math.PI) + wob * 2 + (i & 1 ? 0.12 : -0.08) * o, tint = mix3([0.86, 0.7, 0.84], ONE, sat(o0 * 1.25)), q = mul4(m, trs([0, 0, 0], [0, yaw, 0])), lf = mul4(q, trs([0, -0.012 + 0.006 * (i & 1), (sd * W) * 0.24 * o], [0, sd * 0.2 * o, fold - 0.05], [ln * 1.04, lerp(0.5, 0.75, o), W * lerp(0.14, 0.94, o)]));
         S.push('bl_leaf', lf); S.push('bl_petal', mul4(q, trs([0, 0.004 + 0.005 * (i & 1), 0], [0, 0, fold], [ln, lerp(0.6, 0.85, o), W * wd])), tint, 0.3 + 0.7 * lum);
-        if (i % 2 === (sd > 0 ? 0 : 1)) { const e = xform(m, [sd * lerp(0.02, hw * 1.05, o), lerp(-0.01, 0.0, o), 0.02 * sd]), fm = frame(e, d, f), z = pop(sat(o0 * 1.6 - 0.6)); if (z > 0.02) S.push('bl_star', mul4(fm, trs([0, 0.012, 0], [-0.2 * sd * 0, i * 1.3, -sd * 0.42], 0.62 * z)), ONE, 0.4 + 0.9 * lum); if (z < 0.98) S.push('bl_bud', mul4(fm, trs([0, 0, 0], [0.12 * Math.sin(t * 0.9 + i), i, 0.12 * Math.sin(t * 0.7 + i * 2)], (0.8 + 0.25 * noise3(i * 3.3, 6, 6)) * (1 - z)))); }
+        if (i % 2 === (sd > 0 ? 0 : 1)) { const e = xform(m, [sd * lerp(0.02, hw * 1.05, o), lerp(-0.01, 0.0, o), 0.02 * sd]), fm = frame(e, d, f), z = pop(sat(o0 * 1.6 - 0.6)); if (z > 0.02) S.push('bl_star', mul4(fm, trs([0, 0.012, 0], [-0.2 * sd * 0, i * 1.3, -sd * 0.42], 0.62 * z)), ONE, 0.4 + 0.9 * lum); if (z < 0.98) S.push('bl_bud', mul4(fm, trs([0, 0.01, 0], [Math.PI + 0.12 * Math.sin(t * 0.9 + i), i, sd * 0.35 + 0.12 * Math.sin(t * 0.7 + i * 2)], (1.7 + 0.35 * noise3(i * 3.3, 6, 6)) * (1 - z))), ONE, 0.5); /* shut, they stand up out of the vine, pale and pointed: that is how a closed bridge is known for a flower */ }
       }
       if (lum > 0.03 && i % 2 === 0) this.glows.push({ at: mad(p, d, 0.06), r: 0.46, a: 0.05 * lum * (1 + 0.2 * Math.sin(t * 1.3 + i)), c: up0 });
     }
@@ -209,13 +216,13 @@ export class Actors {
   }
   private behind(p: V3, eye: V3) { const d = sub(p, eye), l = Math.hypot(...d), q = scale(d, 1 / l), b = -dot(eye, q); if (b < 0 || b > l) return false; const x = mad(eye, q, b); return dot(x, x) < (R - 0.25) ** 2; }
   private drawMarks(w: World) {
-    const gl = this.gl, t = this.now, L = this.r.col.light; this.marks = this.marks.filter((m) => { const e = w.walkers.find((x) => x.id === m.who); return t - m.t < 2.6 || (!!e?.goal && !e.vessel); }); if (!this.marks.length) return;
+    const seen = this.r.fx.marks; if (seen < 0.02) return; const gl = this.gl, t = this.now, L = this.r.col.light; this.marks = this.marks.filter((m) => { const e = w.walkers.find((x) => x.id === m.who); return t - m.t < 2.6 || (!!e?.goal && !e.vessel); }); if (!this.marks.length) return;
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); const p = this.rp; p.use(); gl.bindVertexArray(this.rVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.rBuf);
     for (const m of this.marks) {
       const age = t - m.t, e = w.walkers.find((x) => x.id === m.who); if (m.target) { const q = w.entityAt(m.target); if (q) m.at = q; } const big = m.target && w.whales.some((x) => x.id === m.target) ? 0.95 : m.target && w.boats.some((x) => x.id === m.target) ? 0.55 : m.target ? 0.26 : 0.13;
       const vs = m.target && (w.boats.find((x) => x.id === m.target) ?? w.whales.find((x) => x.id === m.target)), lv = vs ? Math.max(w.footing(m.at), w.water.surfaceAt(m.at)) : -99;
-      const held = e?.goal ? 0.2 + 0.07 * Math.sin(t * 2.4) : 0; this.ring(w, m.at, big + 0.52 * Math.pow(1 - sat(age / 0.75), 2.4), 0.022 + 0.012 * (1 - sat(age / 0.75)), L, Math.max(0.85 * smooth(0, 0.09, age) * (1 - smooth(0.75, 2.1, age)), held * smooth(0.1, 0.8, age)), lv);
-      if (age < 1.15 && age > 0.13) this.ring(w, m.at, big + 0.26 * Math.pow(1 - sat((age - 0.13) / 0.7), 2), 0.012, L, 0.5 * smooth(0.13, 0.25, age) * (1 - smooth(0.55, 1.15, age)), lv);
+      const held = e?.goal ? 0.2 + 0.07 * Math.sin(t * 2.4) : 0; this.ring(w, m.at, big + 0.52 * Math.pow(1 - sat(age / 0.75), 2.4), 0.022 + 0.012 * (1 - sat(age / 0.75)), L, Math.max(0.85 * smooth(0, 0.09, age) * (1 - smooth(0.75, 2.1, age)), held * smooth(0.1, 0.8, age)) * seen, lv);
+      if (age < 1.15 && age > 0.13) this.ring(w, m.at, big + 0.26 * Math.pow(1 - sat((age - 0.13) / 0.7), 2), 0.012, L, 0.5 * smooth(0.13, 0.25, age) * (1 - smooth(0.55, 1.15, age)) * seen, lv);
     }
   }
   private ring(w: World, at: V3, r: number, th: number, c: number[], a: number, level = -99) {

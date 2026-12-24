@@ -5,7 +5,7 @@ const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
 export const mix = (a: string, b: string, k: number) => '#' + hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * k).toString(16).padStart(2, '0')).join('');
 const lum = (c: string) => hex(c).map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
 export const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-const PAPER = '#f3ecd9';
+export const PAPER = '#f3ecd9';
 /** Take a colour toward `to` until paper-white (or `ink`) can be read on it. */
 const until = (c: string, to: string, ink: string, k: number) => { for (let i = 0; i < 14 && contrast(c, ink) < k; i++) c = mix(c, to, 0.12); return c; };
 

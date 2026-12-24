@@ -1,7 +1,7 @@
 // Weather and small events: sparks, smoke, spray, petals, birds. All of it cut from flat shapes, all of it falling toward the planet's centre.
 //   fx-print.ts  the shapes and the three draw calls     fx-pool.ts  particle motion     fx-air.ts  what each chapter's sky is made of
 // Also the marks that help somebody find their way: the bead of cold light on a lamp nobody has lit, the answer to a tap, the word over a walker's head.
-import { CELLS, R, grid } from '../core/grid.ts';
+import { CELLS, R, cellAt, grid } from '../core/grid.ts';
 import { V3, lerp, rotate, sat, smooth, tangent } from '../core/math.ts';
 import type { GameEvent } from '../sim/types.ts';
 import { WADE, type Lamp, type Walker, type World } from '../sim/world.ts';
@@ -9,12 +9,14 @@ import type { Camera } from './camera.ts';
 import { Air } from './fx-air.ts';
 import { F, G, MV, O, Pool, Wind, basis, isSea, lay, reseed, rnd, rr, smoothAt, topAt } from './fx-pool.ts';
 import { H, M, Press, S } from './fx-print.ts';
-import { FLAME_Y, HEARTH_Y } from './models/cast-things.ts';
+import { FLAME_Y, HEARTH_Y, WHEEL } from './models/cast-things.ts';
 import type { Prog } from './gl.ts';
 import type { FrameOpts, Renderer } from './renderer.ts';
 import { rgb } from './palette.ts';
 
 const EMBER = rgb('#ffb45c'), SPARK = [2.6, 1.25, 0.42], SMOKE = rgb('#a9b8cc'), STEAM = rgb('#dfe8ee'), PETAL = rgb('#ffe3e2'), RIME = rgb('#f2fbff'), GLOWSEA = [0.35, 1.5, 1.35], COLD = rgb('#dcf0ff'), PAPER = rgb('#f3ecd9'), HOT = rgb('#d63a18'), LANTERN = rgb('#ffae55');
+/** The child asleep by the fire is nobody in the world's books yet, and can be shown all the same. */
+const COT = '@cot', STOVE = /asleep\s+by\s+the\s+stove/i;
 /** What became of a tap: she was sent to a place, or to a thing; there was nothing there; it cannot be done. */
 export type Tap = 'go' | 'hit' | 'miss' | 'no';
 
@@ -24,8 +26,8 @@ const POTS: Record<string, V3> = { house: [0.25, 1.16, -0.05], house_1: [-0.2, 1
 const enum E { SPARKS, STEAM, SPOUT, DRIP, GATE, HULL, PLUME }
 interface Emit { on: boolean; kind: E; t: number; dur: number; acc: number; x: number; y: number; z: number; dx: number; dy: number; dz: number; ref: number; wait: number; seed: number }
 
-/** The paper token over a walker's head. t: since it was put up; out: how long yet to speak of a lantern gone out; held: how long she has been stopped; turn: the clock by which two words share one token; flip: 0 edge-on, 1 facing us; way: how long her road has been drawn; side: CSS pixels it stands aside for a lamp's mark */
-interface Note { kind: number; a: number; t: number; out: number; held: number; turn: number; flip: number; way: number; side: number }
+/** The paper token over a walker's head. t: since it was put up; out: how long yet to speak of a lantern gone out; held: how long she has been stopped; turn: the clock by which two words share one token; flip: 0 edge-on, 1 facing us; way: how long her road has been drawn; side: CSS pixels it stands aside for other marks; why: what keeps her, as last looked into, and look: seconds to the next look */
+interface Note { kind: number; a: number; t: number; out: number; held: number; turn: number; flip: number; way: number; side: number; why: number; next: number; look: number }
 
 export class Fx {
   /** Reduced motion: no lightning, thinner weather, and the marks hold still. */
@@ -46,7 +48,7 @@ export class Fx {
   programs(): Prog[] { return this.press.programs(); }
   load(w: World) {
     this.w = w; this.fresh = true; reseed(w.def.seed * 7919 + 13); this.flat.clear(); this.pool.clear(); this.press.clear(); for (const e of this.em) e.on = false; this.hull.fill(0); this.swimT.fill(0); this.shoreN = this.crestN = 0; this.shore.fill(-1); this.crest.fill(-1); this.frozen.fill(0);
-    this.touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches; this.lit1.fill(0); this.chose.fill(0); this.taps.length = 0; this.bk = null; this.star = -1; this.starT = 0; for (const n of this.notes) n.a = n.kind = n.out = n.held = n.turn = n.way = n.side = 0;
+    this.touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches; this.lit1.fill(0); this.chose.fill(0); this.taps.length = 0; this.cutUp(w); this.bk = null; this.star = -1; this.starT = 0; for (const n of this.notes) n.a = n.kind = n.out = n.held = n.turn = n.way = n.side = n.why = n.next = n.look = 0; this.lean.fill(0); this.plain = 0; this.asked = null;
     for (let c = 0; c < CELLS; c++) if (w.water.open[c] === 0) this.frozen[c] = 1; this.air.load(w); this.nPots = 0;
     for (const q of w.def.props ?? []) { const c = POTS[q.kind]; if (!c || this.nPots >= 8 || w.def.palette === 'noon') continue; const s = q.s ?? 1, n = tangent([0, 1, 0], q.at), f = Array.isArray(q.rot) ? tangent([q.rot[0] - q.at[0], q.rot[1] - q.at[1], q.rot[2] - q.at[2]], q.at) : rotate(n, q.at, (-(q.rot ?? 0) * Math.PI) / 180), u = q.at, h = R + w.terrain.height(u) + (q.up ?? 0) - 0.02 + c[1] * s, x = [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]], P = [0, 1, 2].map((i) => u[i] * h + x[i] * c[0] * s + f[i] * c[2] * s); this.pots.set([P[0], P[1], P[2], s, rnd(), rnd() * 60, 1 / Math.hypot(P[0], P[1], P[2]), 0], this.nPots++ * 8); }
   }
@@ -68,16 +70,19 @@ export class Fx {
       case 'ashore': this.start(E.DRIP, e.at, w, 1.8, w.walkers.findIndex((x) => x.id === e.who)); break;
       case 'flee': if (isSea(w, e.at[0], e.at[1], e.at[2])) this.splash(e.at, w, 0.45, 5); break;
       case 'scorch': this.dust(e.at, w, C.sand, 4, 0.8); break;
-      case 'call': { if (w.complete && e.who === this.bk) break; /* the ending shows us somebody setting out: nobody tapped */ this.beam(e.at, w, e.ok); const q = e.target ? w.entityAt(e.target) : e.at; if (q) this.ripple(q, e.target ? 'hit' : 'go', e.target); break; }
+      case 'call': { if (w.complete && e.who === this.bk) break; /* the ending shows us somebody setting out: nobody tapped */ this.beam(e.at, w, e.ok); const q = e.target ? w.entityAt(e.target) : e.at; if (q) this.ripple(q, e.target ? 'hit' : 'go', e.target); this.asked = e.target && w.sluices.some((x) => x.id === e.target) ? { id: e.target, who: e.who, t: 0 } : null; break; }
       case 'board': case 'alight': if (w.whales.some((x) => x.id === e.id)) this.splash(e.at, w, 0.7, 7); else { this.ring(e.at, w, 0.1, 0.8, 1.6, 0.8); this.ring(e.at, w, 0.05, 0.5, 1.2, 0.6); } break;
       case 'float': this.start(E.HULL, e.at, w, 1.4, 0); break;
       case 'ground': this.dust(e.at, w, C.wet, 5, 1); break;
       case 'strand': this.splash(e.at, w, 1, 8); this.dust(e.at, w, C.wet, 6, 1.5); break;
       case 'freed': this.splash(e.at, w, 1.9, 22); this.start(E.HULL, e.at, w, 2.2, 1); break;
       case 'breach': { const h = w.whales.find((x) => x.id === e.id); if (h) this.start(E.SPOUT, e.at, w, 2.05, w.whales.indexOf(h)); break; }
-      case 'sluice': { const i = w.sluices.findIndex((x) => x.id === e.id); if (i >= 0) this.start(E.GATE, e.at, w, e.open ? 3.2 : 1.2, i); break; }
+      case 'sluice': { if (this.told?.id === e.id) this.told = null; const i = w.sluices.findIndex((x) => x.id === e.id); if (i >= 0) this.start(E.GATE, e.at, w, e.open ? 3.2 : 1.2, i); break; }
       case 'bloom': case 'wilt': { const b = w.blooms.find((x) => x.id === e.id); if (b) this.petals(b.pts, b.hs, b.w, e.type === 'bloom' ? 46 : 18, e.type === 'bloom'); break; }
       case 'freeze': case 'thaw': { const q = topAt(w, e.at[0], e.at[1], e.at[2]) + R + 0.02; if (e.type === 'freeze') f.add(S.STAR | H.FLAT, e.at[0] * q, e.at[1] * q, e.at[2] * q).axis(...this.heading(e.at)).size(0.05, 0.42).ink(RIME, 0.5, 0.5).life(1.8, 0.1, 0.6).move(MV.STILL); break; }
+      case 'hint': if (/\bwheels?\b/i.test(e.text)) this.speak(w); break;
+      case 'look': if (e.id && w.sluices.some((x) => x.id === e.id)) this.speak(w, e.id); break;
+      case 'say': if (this.r.actors.cot && e.lines.some((x) => STOVE.test(x))) this.due = 40; break;
       case 'complete': for (let i = 0; i < w.lamps.length; i++) { const l = w.lamps[i]; if (l.lit) this.start(E.SPARKS, l.at, w, 1.6, i, 0.25 + i * 0.35); } break;
     }
   }
@@ -202,7 +207,7 @@ export class Fx {
         e.acc += dt * 10 * (1 - k * 0.7); while (e.acc > 1) { e.acc--; this.up(u, rr(0.8, 1.3) * v, 0.14 * v); const q = this.tmp; p.add(S.PUFF, x, y, z).vel(q[0], q[1], q[2]).phys(-0.05, 0.55, 0.35, 0.1).size(L * 0.07, L * rr(0.2, 0.34)).ink(c, night ? 0.75 : 0.55, 0.7, night ? 0.85 : 1).turn(rr(-3, 3), rr(-0.5, 0.5)).life(rr(1.7, 2.7), 0.04, 0.5); }
       }
       else if (e.kind === E.SPOUT) this.spout(e, dt, k, u, w);
-      else if (e.kind === E.DRIP) { const q = w.walkers[e.ref]; if (!q) { e.on = false; continue; } e.acc += dt * 14 * (1 - k); while (e.acc > 1) { e.acc--; const h = R + q.alt, a = q.pos, y = h + rr(0.12, 0.4), s = 0.09; p.add(S.DROP | H.AXIS, a[0] * y + rr(-s, s), a[1] * y + rr(-s, s), a[2] * y + rr(-s, s)).vel(-a[0] * 0.2, -a[1] * 0.2, -a[2] * 0.2).phys(3.6, 0.2).along().size(0.014, 0.012, 0.5).ink(C.foam, 0.9, 0.1).floor(h, F.DIE).life(0.6, 0.1, 0.1); } }
+      else if (e.kind === E.DRIP) { const q = w.walkers[e.ref]; if (!q) { e.on = false; continue; } const fling = e.t > 0.2 && e.t < 1.25 /* (she shakes herself: see cast-rig.ts) */; e.acc += dt * (14 * (1 - k) + (fling ? 36 : 0)); while (e.acc > 1) { e.acc--; const h = R + q.alt, a = q.pos, y = h + rr(0.12, 0.4), s = 0.09; if (fling && rnd() < 0.75) { this.up(a, rr(0.3, 0.95), 0.75); const v = this.tmp; p.add(S.DROP | H.AXIS, a[0] * y + v[0] * 0.09, a[1] * y + v[1] * 0.09, a[2] * y + v[2] * 0.09).vel(v[0], v[1], v[2]).phys(3.6, 0.4).along().size(rr(0.014, 0.022), 0.012, 0.6).ink(C.foam, 0.95, 0.2).floor(h, F.DIE).life(0.7, 0.05, 0.15); continue; } p.add(S.DROP | H.AXIS, a[0] * y + rr(-s, s), a[1] * y + rr(-s, s), a[2] * y + rr(-s, s)).vel(-a[0] * 0.2, -a[1] * 0.2, -a[2] * 0.2).phys(3.6, 0.2).along().size(0.014, 0.012, 0.5).ink(C.foam, 0.9, 0.1).floor(h, F.DIE).life(0.6, 0.1, 0.1); } }
       else if (e.kind === E.HULL) { e.acc += dt * (e.ref ? 7 : 4) * (1 - k * 0.7); while (e.acc > 1) { e.acc--; const s = e.ref ? 0.075 : 0.03; let x = ux + rr(-s, s), y = uy + rr(-s, s), z = uz + rr(-s, s); const n = 1 / Math.hypot(x, y, z); u[0] = x *= n; u[1] = y *= n; u[2] = z *= n; if (!isSea(w, x, y, z)) continue; if (e.ref) this.splash(u, w, rr(0.35, 0.8), 4); else this.ring(u, w, 0.06, rr(0.4, 0.8), 1.5, 0.75); } }
       else if (e.kind === E.GATE) { const s = w.sluices[e.ref]; if (!s || !s.cells.length) { e.on = false; continue; } e.acc += dt * (s.open ? 12 : 5) * (1 - k); while (e.acc > 1) { e.acc--; const c = s.cells[(rnd() * s.cells.length) | 0] * 3, D = grid().dir; u[0] = D[c]; u[1] = D[c + 1]; u[2] = D[c + 2]; if (w.water.d[c / 3] > 0.04) this.splash(u, w, rr(0.25, 0.5), 3); else this.dust(u, w, C.stone, 2, 1); } }
     }
@@ -261,9 +266,10 @@ export class Fx {
   // ---------------------------------------------------------------- signs
   // Everything here is measured in CSS pixels, so that it reads the same on a telephone with the whole world in it as on a monitor up close.
   /** the player has just been told about lamps: glint harder */ pointing = false;
-  private marks = 1; private zoom = 0; private star = -1; private starT = 0; private bk: string | null = null; private bkT = 0; private bkAll = 0; private away = false;
+  /** How much there is to be seen of everything that is not in the world itself but written over it: nothing behind the title, and nothing for somebody who has asked for just the picture. */ marks = 1;
+  private plain = 0; private page: Element | null = null; /** s left in which the line about the child by the stove may yet be spoken: other words can stand before it */ private due = 0; private zoom = 0; private star = -1; private starT = 0; private bk: string | null = null; private bkT = 0; private bkAll = 0; private away = false;
   private taps: { k: Tap; at: V3; id?: string; t: number }[] = [];
-  private notes = Array.from({ length: 4 }, (): Note => ({ kind: 0, a: 0, t: 0, out: 0, held: 0, turn: 0, flip: 1, way: 0, side: 0 }));
+  private notes = Array.from({ length: 4 }, (): Note => ({ kind: 0, a: 0, t: 0, out: 0, held: 0, turn: 0, flip: 1, way: 0, side: 0, why: 0, next: 0, look: 0 }));
   /** Make one thing shine hard for about three seconds: `fx.beckon = 'b'`. A lamp, a boat, a wheel, 'hearth', a walker. Setting the same id again while it shines does nothing. */
   get beckon() { return this.bk; }
   set beckon(id: string | null) { if (id === this.bk) return; this.bk = id; this.bkT = this.bkAll = 0; }
@@ -271,6 +277,25 @@ export class Fx {
   ripple(at: V3, kind: Tap = 'miss', id?: string) {
     const w = this.w; if (!w) return; if (this.taps.some((q) => q.k === kind && q.t < 0.2 && q.at[0] * at[0] + q.at[1] * at[1] + q.at[2] * at[2] > 0.999)) return; if (this.taps.length > 5) this.taps.shift();
     this.taps.push({ k: kind, at: [at[0], at[1], at[2]], id, t: 0 });
+  }
+  private wheel = new Float32Array(16); /** per wheel: how much of its mark shows, and how firmly */ private told: { id: string; t: number } | null = null; /** the wheel somebody has just been sent to */ private asked: { id: string; who: string; t: number } | null = null; private now = 0;
+  /** The chapter's own solution, cut up at its lamps: which wheels have to stand open or shut before each of them can be lit. */
+  private parts: { lamp: string; turn: { id: string; open: boolean }[] }[] = [];
+  private cutUp(w: World) {
+    this.parts = []; this.told = null; this.due = 0; this.wheel.fill(0); if (!w.def.sluices?.length) return; const open = new Map(w.def.sluices.map((s) => [s.id, !!s.open])); let turn: { id: string; open: boolean }[] = [];
+    for (const s of w.def.solution) if ('call' in s && typeof s.call === 'string' && open.has(s.call)) { const o = !open.get(s.call); open.set(s.call, o); turn = [...turn.filter((q) => q.id !== s.call), { id: s.call, open: o }]; } else if ('until' in s && s.until.startsWith('lit:')) { this.parts.push({ lamp: s.until.slice(4), turn }); turn = []; }
+    if (turn.length) this.parts.push({ lamp: '', turn }); // (for the end itself)
+  }
+  /** Does this wheel stand the wrong way for a lamp whose turn it is? That is any dark one as far as the one after the last that burns, and the one somebody has been sent to. */
+  private wants(w: World, s: { id: string; open: boolean }) {
+    const N = this.parts, lit = (id: string) => !!w.lamps.find((l) => l.id === id)?.lit; let last = -1; for (let i = 0; i < N.length; i++) if (lit(N[i].lamp)) last = i;
+    for (const mine of [true, false]) for (let i = 0; i < N.length; i++) { const { lamp, turn } = N[i]; if (lit(lamp) || (mine ? !w.walkers.some((x) => x.goal && lamp && (x.goal.then ?? x.goal).target === lamp) : i > last + 1)) continue; const q = turn.find((x) => x.id === s.id); if (q) return q.open !== s.open; }
+    return false;
+  }
+  /** Words about a wheel: it is the one being shown, or one that is wanted, or the nearest. */
+  private speak(w: World, id?: string) {
+    if (!w.sluices.length) return; const a = w.walkers[w.active]?.pos ?? w.sluices[0].at, d = (s: { at: V3 }) => s.at[0] * a[0] + s.at[1] * a[1] + s.at[2] * a[2], L = [...w.sluices].sort((p, q) => d(q) - d(p));
+    const s = w.sluices.find((x) => x.id === id) ?? (this.told && this.told.t > this.now ? null : L.find((x) => this.wants(w, x)) ?? L[0]); if (s) this.told = { id: s.id, t: this.now + 25 };
   }
   /** CSS pixels to one unit of the world, at a point. */
   private ppu(x: number, y: number, z: number) { const c = this.cam; if (!c) return 40; const m = c.vp; return (c.proj[5] * this.cssH * 0.5) / Math.max(0.5, m[3] * x + m[7] * y + m[11] * z + m[15]); }
@@ -286,37 +311,75 @@ export class Fx {
   }
   /** Where the cold glass of an unlit lamp is. (Not `flame`: a lantern held close by would be mistaken for it.) */
   private glass(l: Lamp, out: V3) { const h = R + l.ground + (FLAME_Y[l.kind] ?? FLAME_Y.post); out[0] = l.at[0] * h; out[1] = l.at[1] * h; out[2] = l.at[2] * h; return out; }
+  private sx = 0; private sy = 0; /** Where a point stands in the picture: CSS pixels from the middle, up and to the right. Left in sx, sy. */
+  private flat2(g: ArrayLike<number>, c: Camera) { const m = c.vp, w = m[3] * g[0] + m[7] * g[1] + m[11] * g[2] + m[15]; this.sx = ((m[0] * g[0] + m[4] * g[1] + m[8] * g[2] + m[12]) / w) * this.cssW * 0.5; this.sy = ((m[1] * g[0] + m[5] * g[1] + m[9] * g[2] + m[13]) / w) * this.cssH * 0.5; }
+  /** per lamp: x and y of its mark in the picture, pixels to the unit there, the mark's size and strength, and how deep the glass lies */ private spot = new Float32Array(32 * 6); /** … and how far the mark has stepped aside for the others */ private lean = new Float32Array(64); /** marks somebody's own sign must not cover: x, y, half-width, and whose they are */ private busy: number[] = [];
+  /** Lamps that stand close together on a far hill would share one blot of rings: there each mark makes a little room for the next. */
+  private part(n: number, dt: number, K: number) {
+    const Q = this.spot, L = this.lean, T = this.want; for (let i = 0; i < n * 2; i++) T[i] = 0;
+    for (let it = 0; it < 5; it++) for (let i = 0; i < n; i++) if (Q[i * 6 + 4] > 0.1) for (let j = i + 1; j < n; j++) {
+      if (Q[j * 6 + 4] <= 0.1) continue; let x = Q[j * 6] + T[j * 2] - Q[i * 6] - T[i * 2], y = Q[j * 6 + 1] + T[j * 2 + 1] - Q[i * 6 + 1] - T[i * 2 + 1]; const l = Math.hypot(x, y), need = (Q[i * 6 + 3] + Q[j * 6 + 3]) * 0.86; if (l >= need) continue; if (l < 0.5) { x = 1; y = 0; } else { x /= l; y /= l; } const k = (need - l) * 0.5; T[i * 2] -= x * k; T[i * 2 + 1] -= y * k; T[j * 2] += x * k; T[j * 2 + 1] += y * k; }
+    for (let i = 0; i < n; i++) { const l = Math.hypot(T[i * 2], T[i * 2 + 1]), q = Q[i * 6 + 4] < 0.02 ? 0 : Math.min(1, (15 * K) / (l || 1)), k = Math.min(1, dt * 6); L[i * 2] += (T[i * 2] * q - L[i * 2]) * k; L[i * 2 + 1] += (T[i * 2 + 1] * q - L[i * 2 + 1]) * k; }
+  }
+  private want = new Float32Array(64);
+  /** Move a point to where the mark of that lamp has stepped. `m`: pixels to the unit there, if that is known. */
+  private beside(g: V3, i: number, m: number, c: Camera) { const x = this.lean[i * 2], y = this.lean[i * 2 + 1]; if (Math.abs(x) + Math.abs(y) > 0.1) { const k = 1 / (m || this.ppu(g[0], g[1], g[2])); for (let j = 0; j < 3; j++) g[j] += (c.right[j] * x + c.top[j] * y) * k; } return g; }
+  /** CSS pixels from a lamp's mark to the nearest other. */
+  private crowd(i: number, n: number) { const Q = this.spot, L = this.lean; let b = 1e9; for (let j = 0; j < n; j++) if (j !== i && Q[j * 6 + 4] > 0.1) b = Math.min(b, Math.hypot(Q[j * 6] + L[j * 2] - Q[i * 6] - L[i * 2], Q[j * 6 + 1] + L[j * 2 + 1] - Q[i * 6 + 1] - L[i * 2 + 1])); return b; }
+  /** How far a sign of half-width r must step to the side to stand clear of the marks near her: whichever way is shorter, unless it already leans the other way and that will do nearly as well. */
+  private clear(x: number, y: number, r: number, p: V3, now: number) {
+    const B = this.busy; let best = 0, least = 1e9; for (const s of [1, -1]) {
+      let o = 0; for (let q = 0; q < 3; q++) for (let i = 0; i < B.length; i += 6) { if (B[i + 3] * p[0] + B[i + 4] * p[1] + B[i + 5] * p[2] < 0.98) continue; const v = y - B[i + 1], w = r + B[i + 2]; if (v * v >= w * w) continue; const k = Math.sqrt(w * w - v * v); if (Math.abs(x + o - B[i]) < k - 0.5) o = B[i] + s * k - x; }
+      const c = Math.abs(o) - (now * s > 3 ? 10 : 0); if (c < least) { least = c; best = o; } } return best;
+  }
   /** About half the width of a thing that can be chosen, in the world's own measure. */
   private girth(id: string, w: World) { return w.whales.some((x) => x.id === id) ? 0.9 : w.boats.some((x) => x.id === id) ? 0.55 : 0.2; }
   private gp: V3 = [0, 0, 0];
   private signs(dt: number, t: number, w: World, cam: Camera) {
     const P = this.press, C = this.r.col, W = w.water, g = this.gp, K = this.touch ? 1.35 : 1, n = Math.min(32, w.lamps.length); this.cam = cam; this.zoom = cam.zoom; this.cssW = this.r.post.w / this.r.px; this.cssH = this.r.post.h / this.r.px;
-    this.marks = 1 - smooth(0.05, 0.25, Math.max(Math.abs(cam.shift[0]), Math.abs(cam.shift[1]))); if (this.marks <= 0.01) return; // behind the title there is nothing to be found yet
+    // Behind the title there is nothing to be found yet: the camera stands back from it, as it does at no other time. (Not its shift: that also carries the player's own, who zooms in on a corner of the picture and must find the marks there.)
+    if (!this.page && typeof document !== 'undefined') this.page = document.querySelector('.pg'); this.plain += ((this.page?.classList.contains('bare') ? 1 : 0) - this.plain) * Math.min(1, dt * 7); this.marks = (1 - smooth(0.02, 0.08, Math.abs(cam.back - 1))) * (1 - smooth(0.02, 0.98, this.plain)); if (this.marks <= 0.01) return;
+    if (this.due > 0 && Math.floor(this.due * 4) !== Math.floor((this.due -= dt) * 4) && STOVE.test(this.page?.querySelector('.voice .ln:last-child')?.textContent ?? '')) { this.due = 0; this.beckon = COT; }
     const wanted = (id: string) => w.walkers.some((x) => x.goal && (x.goal.target === id || x.goal.then?.target === id));
-    const pale = this.air.id === 'ice' || this.air.id === 'noon' || this.air.id === 'dawn', dark = (l: Lamp) => !l.lit && !w.complete && !w.saved(l);
-    // An unlit lamp: a bead of cold light in the glass and a ring round it, no smaller however far away, fainter once the lamp itself can be seen. Nothing else in the game may look like this.
+    const ice = this.air.id === 'ice', pale = ice || this.air.id === 'noon' || this.air.id === 'dawn', dark = (l: Lamp) => !l.lit && !w.complete && !w.saved(l);
+    const life = this.pointing ? 1.5 : 1.9, rest = this.pointing ? 1.6 : 2.7, glint = () => smooth(0, 0.2, this.starT) * (1 - smooth(life * 0.62, life, this.starT));
+    // An unlit lamp: a small cold flame in the glass and a ring round it, no smaller however far away. Once the lamp itself is big in the picture the ring draws in until it is inside the glass, and pales. Nothing else in the game may look like this. While its own star is out the ring stands back: rays in a ring are a wheel.
+    const Q = this.spot, B = this.busy; B.length = 0;
     for (let i = 0; i < n; i++) {
-      const l = w.lamps[i], on = dark(l) ? 1 : 0; this.lit1[i] += (on - this.lit1[i]) * Math.min(1, dt * (on ? 2.5 : 9) + (this.lit1[i] === 0 && on && w.t < 1 ? 1 : 0)); this.chose[i] += ((wanted(l.id) ? 1 : 0) - this.chose[i]) * Math.min(1, dt * 8);
-      const f = this.face(l.at); this.glass(l, g); const a = this.lit1[i] * this.marks * this.above(g, cam); if (a < 0.02) continue; const m = this.ppu(g[0], g[1], g[2]), c = l.cell, frozen = W.open[c] === 0, top = frozen ? w.deck[c] : W.d[c] > 0.03 ? W.surf[c] : -9, under = top + R - Math.hypot(g[0], g[1], g[2]);
-      P.sign(M.LAMP, g[0], g[1], g[2], 13 * K * (1 + 0.22 * this.chose[i]), COLD, a * (under > 0 ? lerp(0.95, 0.6, sat(under / 1.4)) : lerp(1, 0.72, smooth(26, 90, m))), C.ink, (under > 0 ? 1 : 0.7) * smooth(-0.13, -0.01, f), this.chose[i] + (pale ? 2 : 0), i * 0.37 + 0.11, under > 0 && !frozen ? Math.min(1.5, 0.5 + under) * K : 0);
+      const l = w.lamps[i], o = i * 6, on = dark(l) ? 1 : 0; this.lit1[i] += (on - this.lit1[i]) * Math.min(1, dt * (on ? 2.5 : 9) + (this.lit1[i] === 0 && on && w.t < 1 ? 1 : 0)); this.chose[i] += ((wanted(l.id) ? 1 : 0) - this.chose[i]) * Math.min(1, dt * 8);
+      this.glass(l, g); const a = (Q[o + 4] = this.lit1[i] * this.marks * this.above(g, cam)); if (a < 0.02) continue; const m = this.ppu(g[0], g[1], g[2]), c = l.cell, top = W.open[c] === 0 ? w.deck[c] : W.d[c] > 0.03 ? W.surf[c] : -9; Q[o + 5] = top + R - Math.hypot(g[0], g[1], g[2]);
+      this.flat2(g, cam); Q[o] = this.sx; Q[o + 1] = this.sy; Q[o + 2] = m; Q[o + 3] = 13 * K * (ice ? 1.12 : 1) * (1 + 0.22 * this.chose[i]) * lerp(1, 0.64, Q[o + 5] > 0 ? 0 : smooth(48, 135, m));
+    }
+    this.part(n, dt, K);
+    for (let i = 0; i < n; i++) {
+      const l = w.lamps[i], o = i * 6, a = Q[o + 4]; if (a < 0.02) continue; const m = Q[o + 2], z = Q[o + 3], under = Q[o + 5], f = this.face(l.at), star = this.bk === l.id && this.bkT < 3.3 ? 1 : this.star === i ? glint() : 0; this.beside(this.glass(l, g), i, m, cam); if (a > 0.3) B.push(Q[o] + this.lean[i * 2], Q[o + 1] + this.lean[i * 2 + 1], z, l.at[0], l.at[1], l.at[2]);
+      P.sign(M.LAMP, g[0], g[1], g[2], z, COLD, a * (1 - 0.9 * star) * (under > 0 ? lerp(0.95, 0.6, sat(under / 1.4)) : lerp(1, lerp(0.55, 0.85, this.chose[i]), smooth(40, 135, m))), C.ink, (under > 0 ? 1 : 0.7) * smooth(-0.13, -0.01, f), this.chose[i] + (pale ? 2 : 0), i * 0.37 + 0.11, under > 0 && W.open[l.cell] !== 0 ? Math.min(1.5, 0.5 + under) * K : 0);
     }
     // ... and in its turn each of them catches the moon, the near side of the world first.
-    const life = this.pointing ? 1.5 : 1.9, rest = this.pointing ? 1.6 : 2.7; this.starT += dt; if (this.starT > rest || this.star < 0) { this.starT = 0; let j = -1; for (let q = 1; q <= n && j < 0; q++) { const i = (this.star + q + n) % n, l = w.lamps[i]; if (dark(l) && this.air.shown(l.at[0], l.at[1], l.at[2], l.ground + 0.5)) j = i; } this.star = j < 0 ? -1 : j; }
+    this.starT += dt; if (this.starT > rest || this.star < 0) { this.starT = 0; let j = -1; for (let q = 1; q <= n && j < 0; q++) { const i = (this.star + q + n) % n, l = w.lamps[i]; if (dark(l) && this.air.shown(l.at[0], l.at[1], l.at[2], l.ground + 0.5)) j = i; } this.star = j < 0 ? -1 : j; }
     if (this.star >= 0 && this.star < n && this.starT < life && dark(w.lamps[this.star])) {
-      const l = w.lamps[this.star], q = this.starT, e = smooth(0, 0.2, q) * (1 - smooth(life * 0.62, life, q)); this.glass(l, g); const m = this.ppu(g[0], g[1], g[2]), f = this.face(l.at), under = (W.d[l.cell] > 0.03 ? W.surf[l.cell] : -9) + R - Math.hypot(g[0], g[1], g[2]);
-      P.sign(M.STAR, g[0], g[1], g[2], Math.max(24 * K, 0.27 * m) * (this.pointing ? 1.45 : 1) * (this.calm ? 1 : 0.6 + 0.4 * e), C.foam, e * this.marks * (under > 0 ? 0.7 : 1), C.ink, (under > 0 ? 1 : 0.5) * smooth(-0.13, -0.01, f), 0, 0.12 + (this.calm ? 0 : 0.22 * q), under > 0 ? 1.2 * K : 0);
+      const l = w.lamps[this.star], q = this.starT, e = glint(); this.glass(l, g); const m = this.ppu(g[0], g[1], g[2]), f = this.face(l.at), near = this.crowd(this.star, n), under = (W.d[l.cell] > 0.03 ? W.surf[l.cell] : -9) + R - Math.hypot(g[0], g[1], g[2]);
+      this.beside(g, this.star, m, cam); P.sign(M.STAR, g[0], g[1], g[2], Math.max(Math.min(24 * K, Math.max(15 * K, 0.92 * near)) /* (and no wider than its neighbours leave it room for) */, 0.27 * m) * (this.pointing ? 1.45 : 1) * (this.calm ? 1 : 0.6 + 0.4 * e), C.foam, e * this.marks * (under > 0 ? 0.7 : 1), C.ink, (under > 0 ? 1 : 0.5) * smooth(-0.13, -0.01, f), pale ? 1 : 0, 0.12 + (this.calm ? 0 : 0.22 * q), under > 0 ? 1.2 * K : 0);
+    }
+    for (let i = 0; i < w.sluices.length && i < 8; i++) { // a wheel somebody will have to turn: a small wheel of paper on it, or just over it once the thing itself can be seen. It gives a quarter turn now and then
+      const s = w.sluices[i], go = w.walkers.some((x) => (x.goal && (x.goal.target ?? '') === s.id) || x.goal?.then?.target === s.id || x.doing === s.id), told = this.told?.id === s.id && t < this.told.t, on = !w.complete && (go || told || this.bk === s.id || this.wants(w, s)) ? 1 : 0;
+      this.wheel[i * 2] += (on - this.wheel[i * 2]) * Math.min(1, dt * (on ? 3 : 6)); this.wheel[i * 2 + 1] += ((go || told ? 1 : 0) - this.wheel[i * 2 + 1]) * Math.min(1, dt * 8);
+      const h = R + w.terrain.spot(s.at) + WHEEL.y, f = this.face(s.at); g[0] = s.at[0] * h; g[1] = s.at[1] * h; g[2] = s.at[2] * h; const a = this.wheel[i * 2] * this.marks * this.above(g, cam); if (a < 0.02) continue; const m = this.ppu(g[0], g[1], g[2]), c = this.wheel[i * 2 + 1], z = 9.5 * K * (1 + 0.2 * c), up = (smooth(34, 80, m) * (z + 5 + 0.13 * m)) / m, T = cam.top, q = (t * 0.17 + i * 0.4) % 1; if (a > 0.3) { this.flat2(g, cam); B.push(this.sx, this.sy + up * m, z, s.at[0], s.at[1], s.at[2]); }
+      P.sign(M.WHEEL, g[0] + T[0] * up, g[1] + T[1] * up, g[2] + T[2] * up, z, PAPER, a * lerp(0.86, 1, c), C.ink, 0.6 * smooth(-0.13, -0.01, f), c, 0.38 + (this.calm ? 0 : 1.5708 * smooth(0.8, 1, q)));
     }
     if (this.bk) { // somebody asked: this one
-      const l = w.lamps.find((x) => x.id === this.bk), at = l ? l.at : w.entityAt(this.bk); this.bkT += dt; this.bkAll += dt; if (this.bkT > 2.1 && at && this.bkAll < 7 && this.away) this.bkT -= 1.05; /* the picture is still turning toward it */ const q = this.bkT; if (!at || q > 3.3) this.bk = null; else {
-        if (l) this.glass(l, g); else { const h = R + Math.max(w.footing(at), topAt(w, at[0], at[1], at[2])) + 0.35; g[0] = at[0] * h; g[1] = at[1] * h; g[2] = at[2] * h; }
-        this.away = this.face(at) < -0.02; if (this.away) this.rim(at, g); if (this.edge(g, cam)) this.away = true; const e = smooth(0, 0.15, q) * (1 - smooth(2.7, 3.3, q)), u = this.calm ? 0.62 : (q / 1.05) % 1, m = this.ppu(g[0], g[1], g[2]), id = this.bk, who = w.walkers.some((x) => x.id === id);
+      const l = w.lamps.find((x) => x.id === this.bk), at = l ? l.at : this.bk === COT ? this.r.actors.cot : w.entityAt(this.bk); this.bkT += dt; this.bkAll += dt; if (this.bkT > 2.1 && at && this.bkAll < 7 && this.away) this.bkT -= 1.05; /* the picture is still turning toward it */ const q = this.bkT; if (!at || q > 3.3) this.bk = null; else {
+        if (l) this.beside(this.glass(l, g), w.lamps.indexOf(l), 0, cam); else { const h = R + Math.max(w.footing(at), topAt(w, at[0], at[1], at[2])) + (this.bk === COT ? 0.1 : 0.35); g[0] = at[0] * h; g[1] = at[1] * h; g[2] = at[2] * h; }
+        this.away = this.face(at) < -0.02; if (this.away) this.rim(at, g); if (this.edge(g, cam)) this.away = true; const e = smooth(0, 0.15, q) * (1 - smooth(2.7, 3.3, q)), u = this.calm ? 0.62 : (q / 1.05) % 1, m = this.ppu(g[0], g[1], g[2]), id = this.bk, who = id === COT || w.walkers.some((x) => x.id === id);
         if (who) for (let j = 0; j < 2; j++) { // somebody: nothing to be tapped and nothing to be hidden, so lamplight opens round her, wide enough to see her in
           const k = this.calm ? 1 - j : (q / 1.6 + j * 0.5) % 1, z = Math.max(27 * K, 0.62 * m); P.sign(M.HERE, g[0], g[1], g[2], z * 1.1, LANTERN, 0.95 * e * smooth(0, 0.25, k) * (1 - smooth(0.62, 1, this.calm ? 0.6 * k : k)), C.ink, 0.5, 1 - (1 - k) * (1 - k), 0.3 + j * 0.37); }
         else { // a thing: brush strokes close on it. A lamp has its star as well
-          const z = l ? Math.min(Math.max(34 * K, 0.42 * m), 54 * K) : Math.min(Math.max(26 * K, this.girth(id, w) * m), 60 * K), b = this.calm ? 0.5 : 0.5 + 0.5 * Math.cos(q * 6.283 / 1.05); if (l) P.sign(M.STAR, g[0], g[1], g[2], z * (0.72 + 0.42 * b), C.foam, e, C.ink, 0.85, 0, 0.12 + (this.calm ? 0 : 0.3 * q));
+          const z = l ? Math.min(Math.max(34 * K, 0.42 * m), 54 * K) : Math.min(Math.max(26 * K, this.girth(id, w) * m), 60 * K), b = this.calm ? 0.5 : 0.5 + 0.5 * Math.cos(q * 6.283 / 1.05); if (l) P.sign(M.STAR, g[0], g[1], g[2], z * (0.72 + 0.42 * b), C.foam, e, C.ink, 0.85, pale ? 1 : 0, 0.12 + (this.calm ? 0 : 0.3 * q));
           const c = l ? Math.min(z, 34 * K) : z; if (q < 3.1) P.sign(M.CLASP, g[0], g[1], g[2], c * lerp(1.3, 0.62, 1 - (1 - u) * (1 - u)), l ? COLD : C.foam, (this.calm ? e : smooth(0, 0.2, u) * (1 - smooth(0.78, 1, u))) * 0.95, C.ink, 0.85, 1, 0.3); }
       }
     }
+    if (this.asked) { // Sent to a wheel, and standing still: she cannot get to it yet, or no further. The wheel says so itself, since that is where the player is looking.
+      const A = this.asked, q = w.walkers.find((x) => x.id === A.who); A.t += dt; if (!q || q.goal?.target !== A.id || q.state === 'crank') this.asked = null; else if (q.state === 'wait' && q.t > 0.5 && A.t > 1) { this.asked = null; const s = w.sluices.find((x) => x.id === A.id); if (s) this.ripple(s.at, 'no', s.id); } }
     for (let i = 0; i < this.taps.length; i++) { // the ring that closes on what was chosen; the one that shakes its head
       const q = this.taps[i]; q.t += dt; if (q.t > 1.3) { this.taps.splice(i--, 1); continue; } const at = (q.id && w.entityAt(q.id)) || q.at, l = q.id ? w.lamps.find((x) => x.id === q.id) : undefined;
       if (l) this.glass(l, g); else { const h = R + Math.max(w.footing(at), topAt(w, at[0], at[1], at[2])) + (q.k === 'hit' ? 0.25 : 0.05); g[0] = at[0] * h; g[1] = at[1] * h; g[2] = at[2] * h; }
@@ -335,17 +398,34 @@ export class Fx {
     if (!q.flame && q.state !== 'swim' && (n.out > 0 || (g ? g.then || (g.target && w.lamps.some((l) => l.id === g.target && !l.lit)) : q.state === 'idle' && w.lamps.some((l) => !l.lit && near(l.at) > 0.994)))) lack = M.LANTERN;
     if (q.state === 'wait') { // what is in the way, a few steps on?
       n.held += dt; const D = grid().dir; for (let k = q.pi; k < P.length && first < 0; k++) { const c = P[k]; if (w.wetAt(c) > WADE * 0.85) first = k; else if (w.sun?.scorch && w.sunlit(this.at3(D[c * 3], D[c * 3 + 1], D[c * 3 + 2]))) { first = k; } }
-      if (n.held > 0.7) stop = this.bud(w, p, P, first) ? M.BLOSSOM : first < 0 ? M.DOTS : w.wetAt(P[first]) > WADE * 0.85 ? M.WAVES : M.SUN;
-    } else if (n.held > 0) n.held = Math.max(0, Math.min(n.held, 1.2) - dt * 2); // a moment's hesitation is not a change of mind
-    if (lack && stop && stop !== M.DOTS) { n.turn += dt; if (n.turn % 4.8 > 2.9) lack = 0; } else n.turn = 0;
+      if (n.held > 0.7) { if ((n.look -= dt) <= 0) { n.look = 0.4; const k = this.why(w, q, first); if (k === n.next || (!n.why && k !== M.DOTS)) n.why = k; n.next = k; /* (looked at twice: one swell is no reason to change her mind, nor a road that is just being thought over a reason to say nothing) */ } stop = n.why; }
+    } else n.why = n.next = n.look = 0;
+    if (q.state !== 'wait' && n.held > 0) n.held = Math.max(0, Math.min(n.held, 1.2) - dt * 2); // a moment's hesitation is not a change of mind
+    if (lack && stop && stop !== M.DOTS) { n.turn += dt; if (n.turn % 5 < 3.1) lack = 0; } else n.turn = 0; // what stops her comes first: it is there that something can be done
     let kind = lack || stop; if (q.state !== 'wait' && n.held > 0 && !kind && n.kind !== M.LANTERN) kind = n.kind;
     if (kind && kind !== n.kind) { if (!n.kind || n.a < 0.05) { n.kind = kind; n.t = n.way = 0; n.flip = 1; } else if (this.calm || (n.flip -= dt * 7) <= 0) { n.kind = kind; n.flip = Math.max(0, n.flip); } } else n.flip = Math.min(1, n.flip + dt * 7);
     const want = kind && this.marks > 0.5 && !w.complete ? 1 : 0; n.a += (want - n.a) * Math.min(1, dt * (want ? 12 : 9)); if (!want && n.a < 0.02) { n.a = n.kind = n.way = 0; return; } n.t += dt;
-    const f = this.face(p); if (f < -0.12) return; const h = R + q.alt + (q.age === 'child' ? 0.56 : 0.70), x = p[0] * h, y = p[1] * h, z = p[2] * h, m = this.ppu(x, y, z), pop = this.calm ? 1 : 1 + 0.35 * Math.exp(-n.t * 5) * Math.cos(n.t * 14), s = 15 * K * lerp(1.18, 1, smooth(1.6, 2.6, n.t)) * pop * (0.6 + 0.4 * n.a), o = (s + 3 + (this.calm ? 0 : 1.2 * Math.sin(t * 2.1))) / m, T = cam.top, X = cam.right, l = w.lamps.find((e) => !e.lit && near(e.at) > 0.985); let aside = 0;
-    if (l) { const e = this.glass(l, this.gp), a = x - e[0], b = y - e[1], c = z - e[2], u = (a * X[0] + b * X[1] + c * X[2]) * m, v = (a * T[0] + b * T[1] + c * T[2] + o) * m, r = s + 13 * K; if (v * v < r * r) { const k = Math.sqrt(r * r - v * v) - Math.abs(u); if (k > 0) aside = u < 0 ? -k : k; } } // the lamp beside her is the thing to be seen
-    n.side += (aside - n.side) * Math.min(1, dt * 7); const j = n.side / m; this.press.sign(n.kind, x + T[0] * o + X[0] * j, y + T[1] * o + X[1] * j, z + T[2] * o + X[2] * j, s, PAPER, n.a, C.ink, 0.6 * smooth(-0.12, 0, f), Math.sin(n.flip * 1.5708), 0.3);
-    if ((stop === M.WAVES || stop === M.SUN) && first >= 0) { n.way += dt; this.road(t, w, P, first, stop === M.SUN, n.a * smooth(0, 0.3, n.way), this.calm ? 9 : n.way, m); } else n.way = 0;
+    const f = this.face(p); if (f < -0.12) return; const h = R + q.alt + (q.age === 'child' ? 0.56 : 0.70), x = p[0] * h, y = p[1] * h, z = p[2] * h, m = this.ppu(x, y, z), pop = this.calm ? 1 : 1 + 0.35 * Math.exp(-n.t * 5) * Math.cos(n.t * 14), s = 16 * K * lerp(1.18, 1, smooth(1.6, 2.6, n.t)) * pop * (0.6 + 0.4 * n.a), o = (s + 3 + (this.calm ? 0 : 1.2 * Math.sin(t * 2.1))) / m, T = cam.top, X = cam.right; this.gp[0] = x; this.gp[1] = y; this.gp[2] = z; this.flat2(this.gp, cam); const Y = this.sy + o * m, aside = this.clear(this.sx, Y, s, p, n.side); // the lamp beside her, or the wheel, is the thing to be seen
+    n.side += (aside - n.side) * Math.min(1, dt * 7); const j = n.side / m; this.press.sign(n.kind & 31, x + T[0] * o + X[0] * j, y + T[1] * o + X[1] * j, z + T[2] * o + X[2] * j, s, PAPER, n.a, C.ink, 0.6 * smooth(-0.12, 0, f), Math.sin(n.flip * 1.5708), 0.3 + (n.kind >> 5)); this.busy.push(this.sx + n.side, Y, s, p[0], p[1], p[2]);
+    if (((stop & 31) === M.WAVES || stop === M.ICE || stop === M.SUN) && first >= 0) { n.way += dt; this.road(t, w, P, first, stop === M.SUN, n.a * smooth(0, 0.3, n.way), this.calm ? 9 : n.way, m); } else n.way = 0;
   }
+  /** What it is that keeps her, and which way it would have to move. Her road is walked ahead of her from step to step, and on toward the place itself if the road ends short of it: the first step she cannot take has the answer. */
+  private why(w: World, q: Walker, first: number): number {
+    const P = q.path, p = q.pos, D = grid().dir, W = w.water, here = cellAt(p); if (this.bud(w, p, P, first)) return M.BLOSSOM; if (first >= 0 && w.wetAt(P[first]) <= WADE * 0.85) return M.SUN;
+    const raft = (c: number) => w.rafts.some((r) => r.cells.includes(c)), frost = (c: number) => W.open[c] === 0; let a = here, seen = false;
+    /** 0: she can. */ const step = (b: number, beyond: boolean): number => {
+      if (b === a || w.block[b]) return 0; const c = Math.min(1, D[a * 3] * D[b * 3] + D[a * 3 + 1] * D[b * 3 + 1] + D[a * 3 + 2] * D[b * 3 + 2]), run = Math.max(0.2, Math.acos(c) * R), rise = w.floorAt(b) - w.floorAt(a), up = rise > 1.35 * run + 0.05, down = -rise > 1.35 * run * (w.dyn[a] | w.dyn[b] ? 1.25 : 1) + 0.05, on = raft(b), off = raft(a); if (on || off) seen = true;
+      if ((up || down) && on !== off) { const lift = up === off; /* the pontoon would have to come up */ return !lift ? M.RAFT + M.DOWN : this.closer(w, p) ? M.NEARER : M.RAFT + M.UP; }
+      if (w.wetAt(b) > WADE * 0.85) { if (w.def.ice) return M.ICE; if (!beyond) return M.WAVES + M.DOWN; const v = w.boats.filter((x) => !x.rider); return v.length ? M.BOAT + (v.some((x) => x.afloat) ? 0 : M.UP) : w.whales.length ? M.BOAT : M.WAVES + M.DOWN; }
+      if (!up && !down) return 0; const A = frost(a), B = frost(b); return A !== B ? M.WAVES + (up === A ? M.UP : M.DOWN) /* ice that froze too low, or too high */ : up ? M.STEP : M.DOTS;
+    };
+    for (let k = q.pi; k < P.length; k++) { const s = step(P[k], false); if (s) return s; a = P[k]; }
+    if (!q.reach && q.goal) { const e = this.at3(D[a * 3], D[a * 3 + 1], D[a * 3 + 2]), x = e[0], y = e[1], z = e[2], g = q.goal.at, l = Math.hypot(g[0] - x, g[1] - y, g[2] - z), n = Math.min(24, Math.floor((l * R) / 0.09)); for (let i = 1; i <= n; i++) { const k = (i * 0.09) / (l * R), u = this.ut; u[0] = x + (g[0] - x) * k; u[1] = y + (g[1] - y) * k; u[2] = z + (g[2] - z) * k; const m = 1 / Math.hypot(u[0], u[1], u[2]); u[0] *= m; u[1] *= m; u[2] *= m; const b = cellAt(u), s = step(b, true); if (s) return s; if (!w.block[b]) a = b; } }
+    const id = q.goal?.then?.target ?? q.goal?.target, l = w.lamps.find((x) => x.id === id); if (l && !l.lit && (w.t - l.under < 2 || (frost(l.cell) && w.deck[l.cell] > l.ground + Math.min(l.h, 0.5)))) return M.WAVES + M.DOWN; // she is there: it is the flame that has the sea over it, or the ice
+    return seen ? M.RAFT + M.UP : M.DOTS;
+  }
+  /** The moon stands over her already, the sea has come to rest, and it is not enough: then she has to come nearer, where that is to be had. */
+  private closer(w: World, p: V3) { const m = w.moon, d = m.dir; return m.range[1] - Math.max(m.near, m.nearTarget) > 0.08 && w.still > 1.2 && d[0] * p[0] + d[1] * p[1] + d[2] * p[2] > 0.9; }
   /** Is it a closed flower that stops her? One hangs beside her, and its other end is where her way would come out of the water, or she has no way at all. */
   private bud(w: World, p: V3, P: number[], first: number) {
     const D = grid().dir; for (const b of w.blooms) if (!b.solid) for (let i = 0; i < 2; i++) {
@@ -378,7 +458,7 @@ export class Fx {
         this.flat.add(S.ARC | H.FLAT, u[0] * h, u[1] * h, u[2] * h).axis(hx, hy, hz).size(0.02, 0.07 + 0.19 * big * big).ink(this.r.col.foam, 0.62, 0.1).life(0.5 + 0.5 * big, 0.04, 0.6).move(MV.STILL); } else if (rnd() < 0.5) this.pool.add(S.CROWN | H.AXIS, x + u[0] * 0.03, y + u[1] * 0.03, z + u[2] * 0.03).size(0.035, 0.05, 1.0).ink(this.r.col.foam, 0.6, 0.05).life(0.22, 0.02, 0.3).move(MV.STILL); return; }
     if (sea) this.ring(u, w, 0.02, 0.05 + s * 5, 0.7, 0.6);
   }
-  private ld: V3 = [0, 0, 0]; private now = 0;
+  private ld: V3 = [0, 0, 0];
 
   // ---------------------------------------------------------------- the sea itself
   /** Walk the whole grid every half second, remembering where water runs fast at a shore, where crests run fast offshore, and what has just frozen. */
@@ -418,7 +498,8 @@ export class Fx {
   }
   private frost(x: number, y: number, z: number, froze: boolean, w: World) {
     const h = R + topAt(w, x, y, z) + 0.02; if (froze) { if (rnd() > 0.28) return; const j = 0.08, k = h + rr(0, 0.12); this.pool.add(S.STAR, x * k + rr(-j, j), y * k + rr(-j, j), z * k + rr(-j, j)).size(0.02, rr(0.045, 0.095)).ink(RIME, 0.95, 1, 1.2).turn(rr(0, 1)).life(rr(0.5, 1.1), 0.25, 0.6).move(MV.STILL); }
-    else { if (rnd() > 0.12) return; const u = this.ut; u[0] = x; u[1] = y; u[2] = z; if (rnd() < 0.5) this.ring(u, w, 0.04, rr(0.2, 0.4), 1.1, 0.6); for (let i = 0; i < 2; i++) this.drop(x * h, y * h, z * h, u, rr(0.3, 0.7), 0.2, 0.012, h); }
+    else { // it goes to pieces: here and there a floe, broken straight, that lies on the water a while and wears away
+      if (rnd() > 0.08) return; const u = this.ut; u[0] = x; u[1] = y; u[2] = z; if (rnd() < 0.3) { const a = this.heading(u), s = rr(0.24, 0.46); this.flat.add(S.FLOE | H.FLAT, x * h, y * h, z * h).axis(a[0], a[1], a[2]).size(s, s * 0.72, rr(0.7, 1)).ink(RIME, 0.96, 0.25).life(rr(2.4, 4.2), 0.02, 0.35).move(MV.STILL); } this.drop(x * h, y * h, z * h, u, rr(0.3, 0.7), 0.2, 0.012, h); }
   }
 }
 

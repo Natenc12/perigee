@@ -98,7 +98,7 @@ export class Post {
       gl.bindRenderbuffer(gl.RENDERBUFFER, b); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.DEPTH_COMPONENT24, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, b);
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { gl.deleteFramebuffer(this.ms); this.ms = null; }
     }
-    let cw = w, ch = h; for (let i = 0; i < 6 && Math.min(cw, ch) > 12; i++) { cw = Math.max(1, cw >> 1); ch = Math.max(1, ch >> 1); this.chain.push(this.fb(cw, ch)); }
+    let cw = w, ch = h; for (let i = 0; i < 6 && (!i || Math.min(cw, ch) > 12); i++) /* (one at least, however small the window) */ { cw = Math.max(1, cw >> 1); ch = Math.max(1, ch >> 1); this.chain.push(this.fb(cw, ch)); }
   }
   begin() { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms ?? this.main.f); gl.viewport(0, 0, this.w, this.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
   /** Resolve MSAA; afterwards `depth` may be sampled. */

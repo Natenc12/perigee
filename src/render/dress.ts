@@ -79,10 +79,13 @@ function hues(pal: PaletteId) {
 const hash = (p: V3) => { const x = Math.sin(p[0] * 1271.7 + p[1] * 3117.3 + p[2] * 7473.1) * 43758.5453; return x - Math.floor(x); };
 
 // ------------------------------------------------------------------ entry
+/** The night garden, before Flora is anybody who can be sent anywhere: she is four, and asleep by the fire at the door, where she has been told to stay. The place, or null when there is no such child. */
+export const cotOf = (w: World): V3 | null => (w.def.id === 'night-garden' && w.hearth ? go(w.hearth, 205, 2.7) : null);
 export function dress(w: World, b: Batches) {
   const hue = hues(w.def.palette), day = w.def.palette === 'noon';
   for (const p of w.def.props ?? []) {
     if (p.kind === 'lighthouse' && w.lamps.some((l) => l.kind === 'light' && angle(l.at, p.at) < 6 * DEG)) continue; // a tower that can be lit is raised by its lamp (actors.ts)
+    if (p.kind === 'scarecrow' && w.terrain.height(p.at) < w.sea + w.amp) continue; // nobody guards a field that the tide comes over; and up to his hat in the sea he is somebody drowning
     const h = w.terrain.height(p.at) + (p.up ?? 0), n = tangent([0, 1, 0], p.at), q = hash(p.at), nv = VARIANTS[p.kind] ?? 1;
     const f = Array.isArray(p.rot) ? tangent([p.rot[0] - p.at[0], p.rot[1] - p.at[1], p.rot[2] - p.at[2]], p.at) : rotate(n, p.at, (-(p.rot ?? 0) * Math.PI) / 180);
     const v = p.v !== undefined ? ((p.v % nv) + nv) % nv : WILD.has(p.kind) ? Math.floor(q * nv) : 0, kind = v ? `${p.kind}_${v}` : p.kind;
@@ -100,6 +103,7 @@ function scatter(w: World, b: Batches, hue: ReturnType<typeof hues>) {
   const no = new Uint8Array(CELLS), seen = new Int32Array(CELLS), D = g.dir, stack: number[] = []; let stamp = 0;
   const mark = (p: V3, deg: number, bit: number) => { const lim = Math.cos((deg + 0.4) * DEG); stamp++; stack.length = 0; stack.push(cellAt(p)); seen[stack[0]] = stamp; while (stack.length) { const c = stack.pop()!; no[c] |= bit; for (let k = 0; k < 4; k++) { const q = g.nb[c * 4 + k]; if (seen[q] !== stamp && D[q * 3] * p[0] + D[q * 3 + 1] * p[1] + D[q * 3 + 2] * p[2] >= lim) { seen[q] = stamp; stack.push(q); } } } };
   const lamps = w.lamps.map((l) => l.at), feet = [...lamps, ...def.walkers.map((x) => x.at), ...(w.hearth ? [w.hearth] : []), ...(def.finish ? [def.finish.at] : []), ...w.sluices.map((s) => s.at), ...w.boats.map((x) => x.at)];
+  { const p = cotOf(w); if (p) for (const k of [1, 2, 8]) mark(p, 2.6, k); }
   for (const p of feet) { mark(p, 1.4, 1); mark(p, 2.4, 2); mark(p, 3.2, 4); }
   // A lamp has to be the only thing of its size where it stands, from whichever side it is looked for. The tower gets the whole hilltop, where she will be standing at the end.
   for (const l of w.lamps) { const k = l.kind === 'light' ? 1.8 : 1; mark(l.at, 4.4 * k, 8); mark(l.at, 3.8, 2); mark(l.at, 5.2, 4); } for (const p of def.lamps2 ?? []) { mark(p, 2.2, 8); mark(p, 2.2, 2); } if (def.flora) mark(def.flora.to, 4, 8);

@@ -1,5 +1,6 @@
 // What the air of each chapter is made of: petals, snow, rain, mist, birds. Populations are kept steady on screen, whatever the zoom.
 import { CELLS, R, grid } from '../core/grid.ts';
+import { smooth } from '../core/math.ts';
 import type { Paint } from '../sim/terrain.ts';
 import type { PaletteId } from '../sim/types.ts';
 import type { World } from '../sim/world.ts';
@@ -120,7 +121,9 @@ export class Air {
       if (!this.glimpse(0)) continue; const x = this.hx, y = this.hy, z = this.hz; if (!this.paved[cellOf(x, y, z)] || !w.sunlit(this.at3(x, y, z))) continue; const sz = rr(0.18, 0.34), h = R + topAt(w, x, y, z) + sz * 0.9;
       p.add(S.HEAT | H.AXIS, x * h, y * h, z * h, G.HEAT).vel(x * 0.05, y * 0.05, z * 0.05).axis(x, y, z).size(sz, sz * 1.15, 0.62).ink(POLLEN, 0.42, 1, 1.15).life(rr(3, 5), 0.3, 0.4);
     }
-    if (s.dart) for (n = this.due(G.DART, s.dart * q, 5, dt); n > 0; n--) {
+    // All the birds stopped at once: when the moon has the sun covered nothing new flies up, and what was flying hangs where it was and sinks.
+    const sun = w.sun, dim = sun?.scorch ? smooth(0.9945, 0.9975, w.moon.dir[0] * sun.dir[0] + w.moon.dir[1] * sun.dir[1] + w.moon.dir[2] * sun.dir[2]) : 0; p.hush += (dim - p.hush) * Math.min(1, dt * 2.5);
+    if (s.dart && dim < 0.5) for (n = this.due(G.DART, s.dart * q, 5, dt); n > 0; n--) {
       if (!this.glimpse(0.4)) continue; const x = this.hx, y = this.hy, z = this.hz; if (w.ground[cellOf(x, y, z)] < 0.2) continue; const h = R + topAt(w, x, y, z) + rr(0.25, 0.8);
       p.add(S.DRAGON | H.AXIS, x * h, y * h, z * h, G.DART).vel(rr(-1, 1), rr(-1, 1), rr(-1, 1)).along().move(MV.DART).floor(h, F.NONE).size(0.066, 0.066, 1).ink(C.ink, 0.95, 0.1, 1).life(rr(6, 11), 0.08, 0.1);
     }

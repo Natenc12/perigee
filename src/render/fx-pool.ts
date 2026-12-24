@@ -48,10 +48,11 @@ export class Wind {
 
 export class Pool {
   readonly d: Float32Array; n = 0; readonly count = new Int32Array(G.COUNT); private o = 0; private D: Float32Array;
+  /** 0..1: how far the dragonflies have fallen still (an eclipse) */ hush = 0;
   /** Called when a DRIP particle meets the floor. */
   onLand: ((x: number, y: number, z: number, group: number, size: number) => void) | null = null;
   constructor(readonly cap: number) { this.D = this.d = new Float32Array((cap + 1) * STRIDE); }
-  clear() { this.n = 0; this.count.fill(0); }
+  clear() { this.n = this.hush = 0; this.count.fill(0); }
   /** Begin a particle at a world position; every setter returns the pool so recipes read as one line. When full, the setters write to a spare slot. */
   add(code: number, x: number, y: number, z: number, group = 0) {
     const d = this.D, full = this.n >= this.cap, o = (this.o = (full ? this.cap : this.n++) * STRIDE); if (!full) this.count[group]++;
@@ -95,8 +96,8 @@ export class Pool {
         const dr = d[o + P.drag]; if (dr > 0) { const k = 1 / (1 + dr * dt); vx *= k; vy *= k; vz *= k; }
         if (mv === MV.FIREFLY || mv === MV.DART) { // hover near a remembered height, turning idly
           const a = Math.sin(t * 0.9 + ph) + 0.6 * Math.sin(t * 2.3 + ph * 3), k = a * dt * (mv === MV.DART ? 7 : 2.2), cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx; vx += cx * k; vy += cy * k; vz += cz * k;
-          const want = d[o + P.floor] + (mv === MV.DART ? 0.12 : 0.16) * Math.sin(t * 0.7 + ph * 2), h = (want - rad) * 2.5 * dt - (vx * ux + vy * uy + vz * uz) * Math.min(1, 2.5 * dt); vx += ux * h; vy += uy * h; vz += uz * h;
-          const sp = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1, ws = mv === MV.DART ? (Math.sin(t * 1.9 + ph) > 0.55 ? 2.2 : 0.10) : 0.20 + 0.16 * Math.sin(t * 0.6 + ph), f = 1 + (ws / sp - 1) * Math.min(1, dt * (mv === MV.DART ? 9 : 1.5)); vx *= f; vy *= f; vz *= f;
+          const hush = mv === MV.DART ? this.hush : 0, want = d[o + P.floor] - 0.2 * hush + (mv === MV.DART ? 0.12 : 0.16) * (1 - hush) * Math.sin(t * 0.7 + ph * 2), h = (want - rad) * 2.5 * dt - (vx * ux + vy * uy + vz * uz) * Math.min(1, 2.5 * dt); vx += ux * h; vy += uy * h; vz += uz * h;
+          const sp = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1, ws = mv === MV.DART ? (Math.sin(t * 1.9 + ph) > 0.55 + hush ? 2.2 : 0.10 * (1 - hush)) : 0.20 + 0.16 * Math.sin(t * 0.6 + ph), f = 1 + (ws / sp - 1) * Math.min(1, dt * (mv === MV.DART ? 9 : 1.5)); vx *= f; vy *= f; vz *= f;
         } else if (mv === MV.TUMBLE) { // a leaf slides sideways as it falls, first one way, then the other
           const a = Math.sin(age * 2.6 + ph), b = Math.cos(age * 2.1 + ph * 1.3), ax = d[o + P.ax], ay = d[o + P.ay], az = d[o + P.az], k = 1.5 * dt; vx += (uy * az - uz * ay) * a * k + ux * Math.abs(a) * k * 0.55; vy += (uz * ax - ux * az) * a * k + uy * Math.abs(a) * k * 0.55; vz += (ux * ay - uy * ax) * a * k + uz * Math.abs(a) * k * 0.55; vx += ax * b * k * 0.4; vy += ay * b * k * 0.4; vz += az * b * k * 0.4;
         }

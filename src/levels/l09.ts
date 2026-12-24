@@ -33,14 +33,7 @@ const B = site(go(town, 0, 5.6), 0), SILL = 0.23, TOE = 0.36, TOP = 0.32;
 const lampB = B.at(2.9, 0.3);
 // The Rock: x runs out along the broken steps. PIER: the quays, here and at the harbour. No tide comes up there; now and then a wave does, when the moon is in a hurry, and then she steps back onto the BANK along the outside.
 const K = site(rock, 230), LIP = 0.5, EDGE = 9.4;
-const lampD = K.at(2.2, 3.2), school = K.at(-3.2, -0.8), door = K.at(0.9, 0.3), flora = K.at(0.5, -2.1), lampS = K.at(-0.6, -4.7);
-/** Flora, who is ten, waiting outside with her coat on. Her satchel is in the snow beside her, and by the look of her hat she has been there for a while. */
-const FLORA = ((s: number): PropDef[] => {
-  const rot = K.brg + 26, P = (kind: string, up: number, k = 1, side = 0): PropDef => ({ kind, at: side ? go(flora, rot + 90, (side * s) / 0.1745) : flora, rot, s: s * k, up: up * s + 0.02 });
-  const pair = (kind: string, up: number, side: number, k = 1) => [P(kind, up, k, side), P(kind, up, k, -side)], eye = (k: number): PropDef => ({ kind: 'c_eye', at: go(flora, rot + k * 23, (0.074 * s) / 0.1745), rot, s: 0.0098 * s, up: 0.52 * s + 0.02 });
-  // (a limb is modelled from the joint upward; a scale below nothing lets it hang)
-  return [...pair('flora_boot', 0.002, 0.036), ...pair('flora_shin', 0.038, 0.036), P('flora_torso', 0.12, 1.45), { ...P('flora_torso', 0.276), solid: 0.6 }, ...pair('flora_armU', 0.424, 0.08, -1), ...pair('flora_armF', 0.332, 0.086, -1), ...pair('c_handF', 0.236, 0.088, -1), P('flora_head', 0.46), P('flora_hair', 0.46), eye(-1), eye(1)];
-})(0.78);
+const lampD = K.at(2.2, 3.2), school = K.at(-3.2, -0.8), door = K.at(0.5, -0.5), lampS = K.at(-0.6, -4.7);
 // The dock below them: r degrees from its middle, a degrees round it from the outer side, toward Ebba's island.
 const Q = site(K.at(11.6), K.brg), dock = (r: number, a: number) => Q.at(r * Math.cos(a * DEG), r * Math.sin(a * DEG)), WALL = 0.25, PIER = 1.3, BANK = 1.52, GATE = -86, LAND = 0.6;
 // The Slip: x runs down it, southward.
@@ -102,7 +95,11 @@ export const L09: LevelDef = {
   ],
   sluices: [{ id: 'gate', name: 'Gate wheel', at: dock(7.6, -40), from: dock(6.5, GATE - 14), to: dock(6.5, GATE + 14), closed: 1.02, openH: -0.5, w: 2.4, open: true }],
   camera: { at: vantage, zoom: 0 },
-  after: [{ to: door, face: flora }], closing: { yaw: -44, tilt: 58, zoom: 1.25 }, // up the steps: the two of them, the school behind, a light on either side
+  // Flora, who is ten, comes out with her coat on, and they walk home: down the steps, over the ice of the tide that let Ebba up, across to the island. (If it has gone from under them in the meantime they stay on the steps, with the school behind them.)
+  after: [
+    { to: H.door, face: rock, pace: 0.8 }, { join: { id: 'flora', at: door, age: 'child', speed: 0.92 }, to: go(H.door, 80, 2.6), face: rock },
+    { to: K.at(2.6, 0.6), face: door }, { who: 'flora', to: K.at(1.6, -1.4), face: K.at(2.6, 0.6) },
+  ],
   props: [
     ...H.props,
     { kind: 'snow_pine', at: H.at(84, 11), s: 1.1, solid: 0.8 }, { kind: 'snow_pine', at: H.at(94, 12.4), s: 0.85, solid: 0.7, v: 1 }, { kind: 'snow_pine', at: H.at(90, 9), s: 0.7, solid: 0.7, v: 1 }, { kind: 'fence', at: H.at(18, 6.4), rot: 20 }, { kind: 'fence', at: H.at(74, 6.6), rot: 70 },
@@ -117,7 +114,7 @@ export const L09: LevelDef = {
     { kind: 'stairs', at: B.at(-0.7), rot: B.at(20) }, ...[-1, 1].flatMap((k): PropDef[] => [{ kind: 'pillar', at: B.at(8.4, k * 3.8), s: 0.8, v: k + 1 }, ...[30, 65, 100].map((b): PropDef => ({ kind: 'mooring_post', at: B.at(7.3 * Math.cos((b + 6) * DEG), k * 7.3 * Math.sin((b + 6) * DEG)), s: 1.2, rot: b }))]),
     ...ring(6, -2.9, 2.9).map((y, i): PropDef => ({ kind: 'mooring_post', at: B.at(8.4, y), s: 1.7, solid: 0.9, rot: i * 70 })), // stakes in the mouth: the sea goes through, and she does not
     // the Rock, and the school on it: a bell, a fence at the edge, steps that stop
-    ...FLORA, { kind: 'longhouse', at: school, rot: K.at(20, 2), solid: 3.2, s: 0.86 }, { kind: 'bell', at: K.at(-1, 6), rot: K.brg - 20, solid: 0.9 },
+    { kind: 'longhouse', at: school, rot: K.at(20, 2), solid: 3.2, s: 0.86 }, { kind: 'bell', at: K.at(-1, 6), rot: K.brg - 20, solid: 0.9 },
     ...ring(10, 35, 325).map((b): PropDef => ({ kind: 'fence', at: K.at(7.4 * Math.cos(b * DEG), 7.4 * Math.sin(b * DEG)), rot: K.brg + b, s: 0.72, solid: 2.05 })),
     { kind: 'stairs', at: K.at(8.3), rot: rock, s: 1.42, up: 0.06 }, { kind: 'mooring_post', at: K.at(EDGE - 0.6, 2.5) }, { kind: 'mooring_post', at: K.at(EDGE - 0.6, -2.5) },
     { kind: 'lantern_string', at: dock(7.6, -15), rot: Q.brg - 15, s: 0.62 }, // along the quay, as far as the wheel (a hint says so)
@@ -136,14 +133,14 @@ export const L09: LevelDef = {
     { on: 'event:saving', after: 0.3, every: 40, say: "Not that one yet. She's fetching Flora on the way home." },
     { on: 'lamps:4', after: 5, say: 'Flora was at the school on the Rock.', look: { at: K.at(3), zoom: 0.6, secs: 5 } },
     // The Rock. First what is wrong, then why, and only then, for whoever still stands there, what to do about it.
-    { on: by(dock(6.8, 10), 4), after: 0.6, say: 'The steps only come down as far as high water.', look: { at: dock(0, 0), zoom: 0.8, secs: 6 } },
-    { on: by(dock(6.8, 10), 4), after: 7, unless: 'sluice:gate', say: 'Somebody had left the gate open. I expect it was me.', look: { at: 'gate', zoom: 0.95, secs: 7 } },
-    { on: by(dock(6.8, 10), 4), after: 17, every: 45, unless: 'sluice:gate|lamp:rock', hint: 'Tap the wheel where the lanterns end and she will shut the gate.', until: 'call:gate|sluice:gate', look: { at: 'gate', zoom: 0.95, secs: 8 } },
+    { on: by(dock(6.8, 10), 4), after: 0.6, say: 'The steps only come down as far as high water.', look: { at: dock(0, 0), zoom: 0.8, tilt: 24, secs: 6 } },
+    { on: by(dock(6.8, 10), 4), after: 7, unless: 'sluice:gate', say: 'Somebody had left the gate open. I expect it was me.', look: { at: 'gate', zoom: 0.95, tilt: 24, secs: 7 } /* (from so high that one sees into the dock, and that it is open) */ },
+    { on: by(dock(6.8, 10), 4), after: 17, every: 45, unless: 'sluice:gate|lamp:rock', hint: 'Tap the wheel where the lanterns end and she will shut the gate.', until: 'call:gate|sluice:gate', look: { at: 'gate', zoom: 0.95, tilt: 24, secs: 8 } },
     { on: 'sluice:gate', after: 1, unless: 'lamp:rock', say: 'Now it would keep whatever I brought it.' },
     { on: 'sluice:gate', after: 32, unless: 'lamp:rock', hint: 'The sea has to freeze high. Bring the moon over the Rock, then take it right behind the world.', until: 'lamp:rock|seconds:14' },
     // Now and then a wave carries her in over the quay, and leaves her on the steps with the gate still open and the wheel on the other side. The far side of the world gets her out: the sea stands high there too, and freezes so.
     { on: [by(K.at(6.4), 3.4), by(dock(0, 0), 3.6)].join('|'), after: 9, every: 40, unless: 'sluice:gate|lamp:rock', hint: 'She is cut off. Bring the moon over her, then take it right behind the world.', until: 'sluice:gate|lamp:rock|seconds:20' },
-    { on: 'complete', after: 0.4, say: ['Flora already had her coat on.', 'They would walk home over a tide that was hours old.'] },
+    { on: 'complete', after: 0.4, say: ['Flora already had her coat on.', 'They walked home over a tide that was hours old.'] },
   ],
   solution: [
     { wait: 6 }, { call: 'strait' }, { wait: 5 }, { moon: ll(0, -130) }, { until: 'lit:strait', max: 30 },

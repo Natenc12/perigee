@@ -5,14 +5,15 @@ import { FRAME, NOISE } from './glsl.ts';
 
 /** Shapes, cut in the fragment shader. Local space: x across, y along; both −1..1. */
 export const S = {
-  DOT: 0, GLOW: 1, STREAK: 2, PUFF: 3, RING: 4, PETAL: 5, LEAF: 6, FLAKE: 7, WING: 8, SHAFT: 9, DROP: 10, FOOT: 11, GLINT: 12, STAR: 13, WISP: 14, HEAT: 15, BODY: 16, CROWN: 17, FOAM: 18, TRAIL: 19, SMOKE: 20, SPOUT: 21, DRAGON: 22, ARC: 23, DASH: 24,
+  DOT: 0, GLOW: 1, STREAK: 2, PUFF: 3, RING: 4, PETAL: 5, LEAF: 6, FLAKE: 7, WING: 8, SHAFT: 9, DROP: 10, FOOT: 11, GLINT: 12, STAR: 13, WISP: 14, HEAT: 15, BODY: 16, CROWN: 17, FOAM: 18, TRAIL: 19, SMOKE: 20, SPOUT: 21, DRAGON: 22, ARC: 23, DASH: 24, FLOE: 25,
 } as const;
 /** How the quad is held. BILL faces the eye with y toward the local zenith; AXIS turns about its own y; FLAT lies on the globe, y = heading; FREE carries a quaternion. */
 export const H = { BILL: 0, AXIS: 32, FLAT: 64, FREE: 96 } as const;
 /** Band kinds. HAZE and CLOUD hang in the sky a long way behind the planet, like the stars, and always lie level in the picture. */
 export const B = { HAZE: 0, CLOUD: 1, AURORA: 2, SHEET: 3 } as const;
-/** Signs: marks with a size on the screen rather than in the world, so that they can be found from any distance. LAMP and STAR belong to unlit lamps and to nothing else; HERE is for people, CLASP for whatever is to be tapped. */
-export const M = { LAMP: 0, STAR: 1, RING: 2, WAVES: 3, SUN: 4, LANTERN: 5, BLOSSOM: 6, DOTS: 7, HERE: 8, CLASP: 9 } as const;
+/** Signs: marks with a size on the screen rather than in the world, so that they can be found from any distance. LAMP and STAR belong to unlit lamps and to nothing else; HERE is for people, CLASP for whatever is to be tapped.
+ *  From WAVES to DOTS and from RAFT on they are words on a paper token. Those that speak of a height carry an arrow, UP or DOWN: added to the kind here, and handed to the press as the whole part of the seed. */
+export const M = { LAMP: 0, STAR: 1, RING: 2, WAVES: 3, SUN: 4, LANTERN: 5, BLOSSOM: 6, DOTS: 7, HERE: 8, CLASP: 9, WHEEL: 10, RAFT: 11, BOAT: 12, ICE: 13, STEP: 14, NEARER: 15, UP: 32, DOWN: 64 } as const;
 
 /** floats per quad instance: pos.xyz size | axis.xyzw | rgb a | code aspect param k */
 export const QF = 16;
@@ -25,7 +26,7 @@ export const SF = 16;
 const LIT = `
 vec3 airLight(vec3 p,vec3 up){
   vec3 L=uSun.w>.5?uSun.xyz:uMoon.xyz; float day=smoothstep(-.35,.5,dot(up,L));
-  if(uEclipse.w>0.){ vec3 d=p-uEclipse.xyz*10.; d-=uSun.xyz*dot(d,uSun.xyz); day*=mix(.25,1.,smoothstep(uEclipse.w-.12,uEclipse.w+.18,length(d))); }
+  if(uEclipse.w>0.){ vec3 d=normalize(p)*10.-uEclipse.xyz*10.; d-=uSun.xyz*dot(d,uSun.xyz); day*=mix(.25,1.,smoothstep(uEclipse.w-.12,uEclipse.w+.18,length(d))); }
   vec3 c=uLightCol.rgb*uLightCol.w*(.10+.90*day)+uFill.rgb*uFill.w*.85, s=vec3(0);
   for(int i=0;i<uCount.x;i++){ float a=1.-length(uLampP[i].xyz-p)/uLampP[i].w; if(a>0.) s+=uLampI[i].rgb*(a*a*uLampI[i].w); }
   return c+s*uLampCol.rgb*uLampCol.w; }
@@ -103,6 +104,9 @@ void main(){
       vec2 e=q/max(r,1e-3); float n=vn2(e*1.7+sd*41.), g=smoothstep(-.25,.85,e.y), R1=.90+.05*(n-.5); a=cut(abs(r-R1)-mix(.085,.030,t)*g*(.6+.8*n)-(g>.01?0.:-1.))*smoothstep(1.,.35,t); break; }
     case 24: { // one dash of a broken line, laid down with a loaded brush
       float n=vn2(vec2(y*1.6+sd*17.,sd*5.)); a=cut(abs(x)-(.62+.30*n)*pow(max(0.,1.-y*y),.42)); break; }
+    case 25: { // a floe: broken straight along five or six edges, with the side it sinks by in shadow. It wears away from the corners in
+      float d=-9., m=-9.; int n=5+int(sd*1.99); for(int i=0;i<n;i++){ float h=h21(vec2(float(i)+.5,sd*83.)), g=(float(i)+.7*h)*6.2832/float(n)+sd*40.; vec2 e=vec2(cos(g),sin(g)); float R1=.60+.26*h21(vec2(float(i)+9.,sd*29.)); d=max(d,dot(q,e)-R1); m=max(m,dot(q-vec2(.05,.15),e)-R1); }
+      a=cut(max(d,r-mix(1.02,.70,t))); c*=mix(.58,1.,cut(m)); break; }
     case 19: { float h=(y+1.)*.5; a=cut(abs(x)-pow(h,1.5)*sqrt(max(0.,1.-sq(max(0.,(h-.96)/.04)))))*pow(h,1.8); c*=mix(.7,1.4,smoothstep(.8,1.,h)); break; }
   }
   a*=vC.a; if(a<.003) discard; o=vec4(c*a,a*(1.-vA.w));
@@ -147,28 +151,39 @@ const SIGN_FS = `${FRAME}${NOISE}
 in vec2 q; flat in vec4 vC; flat in vec3 vI; flat in vec4 vA; flat in int vS; layout(location=0) out vec4 o;
 uniform float uLive; float px; float cut(float d){ return clamp(.5-d/px,0.,1.); }
 float seg(vec2 p,vec2 a,vec2 b){ vec2 u=p-a,v=b-a; return length(u-v*clamp(dot(u,v)/dot(v,v),0.,1.)); }
+float drop(vec2 u,float r,float h){ u.x=abs(u.x); float b=(r-.03)/h,a=sqrt(1.-b*b),k=dot(u,vec2(-b,a)); return k<0.?length(u)-r:k>a*h?length(u-vec2(0,h))-.03:dot(u,vec2(a,b))-r; }
+float flame(vec2 u){ u.y+=.42; float t=max(u.y,0.); return min(drop(vec2(u.x+.02+.34*sin(t*1.9),u.y),.66,1.72),drop(vec2(u.x-.30-.42*t*t*(1.-.45*t),u.y+.02),.42,1.02)); } // two tongues, a tall one and a short one: with one it would be a drop of water
 float box(vec2 p,vec2 b){ vec2 d=abs(p)-b; return length(max(d,0.))+min(max(d.x,d.y),0.); }
+float arrow(vec2 u,float w){ if(w>1.5) u.y=-u.y; return min(box(u+vec2(0,.19),vec2(.105,.31)),max(-u.y-.02,dot(vec2(abs(u.x),u.y-.50),vec2(.777,.629)))); } // one unit tall. w: 1 up, 2 down
+float wave(vec2 u,float l,float now){ return max(abs(u.y-.13*sin(u.x*4.6+now*1.5))*.85-.10,abs(u.x)-l); }
 void main(){
   px=max(fwidth(q.x),1e-3); vec2 p=q; float S=vA.w, t=vA.x, sd=vA.y, now=T*uLive; vec4 r=vec4(0); // premultiplied: paper over ink
   if(vA.z>0.){ float y=p.y+now*1.2; p.x+=(sin(y*.62+sd*9.)+.6*sin(y*1.31-now*2.1))*vA.z*(.35+.65*smoothstep(0.,S,abs(p.y)+S*.2)); } // seen through moving water
   float l=length(p); vec2 e=p/max(l,1e-3);
-  if(vS==0){ // cold glass: a pane of moonlight, cornered so that it is no star and no bird, a rim of ink so that it holds on pale ground, and a ring round it. t: 0 waiting to be noticed .. 1 chosen; +2 on pale ground, where the ink has to do the work
-    float day=step(1.5,t); t-=2.*day; float n=vn2(e*1.5+sd*31.)-.5, R0=S*.235*(1.+.12*n), R1=S*.74*(1.+.05*(vn2(e*2.3+sd*7.)-.5)), pane=mix(l,(abs(p.x)*1.08+abs(p.y)*.86)*.80,.8);
+  if(vS==0){ // cold glass: a small flame of moonlight, the shape of what is wanted there (any mark with corners or rays in it reads as a ship's wheel inside that ring), a rim of ink so that it holds on pale ground, and a ring round it. t: 0 waiting to be noticed .. 1 chosen; +2 on pale ground, where the ink has to do the work
+    float day=step(1.5,t); t-=2.*day; float n=vn2(e*1.5+sd*31.)-.5, R0=S*.235*(1.+.12*n), R1=S*.74*(1.+.05*(vn2(e*2.3+sd*7.)-.5)), pane=flame(p/S*2.75)*S/2.75+R0;
     float core=cut(pane-R0), ink=smoothstep(R0*mix(2.2,1.9,day),R0*mix(1.1,1.45,day),pane)*mix(.88,.96,day), brk=mix(smoothstep(.10,.34,vn2(e*2.6+sd*19.)),1.,t), ring=cut(abs(l-R1)-mix(S*.042,S*.078,t))*mix(.80,1.,max(t,day))*brk, gap=mix(smoothstep(S*.20,S*.03,abs(l-R1))*.55,smoothstep(S*.17,S*.09,abs(l-R1))*.88*brk,day);
     float k=max(ink,gap); r=vec4(vI*k,k); float w=max(core,ring); r=vec4(vC.rgb*mix(1.,1.12,core)*w,w)+r*(1.-w);
-  } else if(vS==1){ // glint
-    float a=0.; for(int i=0;i<3;i++){ float g=float(i)*1.0472+sd; vec2 u=vec2(cos(g)*p.x+sin(g)*p.y,cos(g)*p.y-sin(g)*p.x)/S; a=max(a,clamp(.5-(abs(u.x)-.115*pow(max(0.,1.-abs(u.y)/(i==0?1.:.62)),2.))*S/px,0.,1.)); } r=vec4(vC.rgb*1.15,1.)*a;
+  } else if(vS==1){ // glint: four points, the upright one long. With six it was a wheel wherever it stood in a ring. t: 1 on pale ground, where it has to be cut round with ink
+    float a=0., k=0.; for(int i=0;i<2;i++){ float g=float(i)*1.5708+sd, L=i==0?1.:.60; vec2 u=vec2(cos(g)*p.x+sin(g)*p.y,cos(g)*p.y-sin(g)*p.x)/S; float w=.15*pow(max(0.,1.-abs(u.y)/L),2.2); a=max(a,clamp(.5-(abs(u.x)-w)*S/px,0.,1.)); if(t>.5) k=max(k,smoothstep(3.4,1.5,max((abs(u.x)-w)*S,(abs(u.y)-L*.86)*S))); } r=vec4(vI,1.)*k*.92; r=vec4(vC.rgb*1.15,1.)*a+r*(1.-a);
   } else if(vS==2){ // ring: t 0..1 is how firmly it is drawn
     float R1=S*.88*(1.+.03*(vn2(e*2.+sd*7.)-.5)), w=mix(.55,1.25,t); float ring=cut(abs(l-R1)-w)*mix(smoothstep(.12,.5,vn2(e*2.2+sd*19.)+.2*t),1.,t*t), gap=smoothstep(4.,1.,abs(l-R1))*.72; r=vec4(vI*gap,gap); r=vec4(vC.rgb*ring,ring)+r*(1.-ring);
   } else if(vS==8){ // somebody: a band of lamplight round her, clear in the middle. t: how far it has opened
     float R1=S*mix(.50,.90,t)*(1.+.03*(vn2(e*2.+sd*7.)-.5)), x=l-R1, w=mix(3.6,1.6,t); float band=cut(abs(x)-w), glow=smoothstep(S*.30,0.,-x)*step(x,0.)*.30+smoothstep(S*.10,0.,x)*step(0.,x)*.42; float k=max(band,glow); r=vec4(mix(vC.rgb,vI,.55*(1.-band)*smoothstep(4.5,1.5,abs(x))),1.)*k;
   } else if(vS==9){ // four strokes of a loaded brush closing on a thing: never a whole ring, which would be a moon
     float R1=S*.86, k=abs(fract(atan(p.y,p.x)/1.5708)-.5)/.31, w=2.3*sqrt(max(0.,1.-k*k*k))*(.86+.4*vn2(e*2.4+sd*13.)); float d=max(abs(l-R1)-w,(k-1.)*.31*1.5708*l), m=cut(d), gap=smoothstep(3.2,.6,d)*.78; r=vec4(vI*gap,gap); r=vec4(vC.rgb*m,m)+r*(1.-m);
+  } else if(vS==10){ // a hand wheel: a thin rim, four spokes, a hub. sd: how far it has been turned. t: 0 wanted .. 1 somebody is on her way to it
+    float R1=S*.76, w=mix(.80,1.25,t); vec2 u=vec2(cos(sd)*p.x+sin(sd)*p.y,cos(sd)*p.y-sin(sd)*p.x); float d=min(min(abs(l-R1)-w,max(min(abs(u.x),abs(u.y))-w*.85,l-R1)),l-S*.21), m=cut(d), gap=smoothstep(2.8,.5,d)*.80; r=vec4(vI*gap,gap); r=vec4(vC.rgb*m,m)+r*(1.-m);
   } else { // a paper token with a word cut in it, for people who do not read. It turns over like a card: t is how much of its width we see
-    p.x/=max(t,.04); px/=max(t,.25); l=length(p); e=p/max(l,1e-3); float R1=S*.90, disc=cut(l-R1*(1.+.035*(vn2(e*1.9+sd*11.)-.5))), rim=cut(l-R1+1.1), s=S*.68; vec2 u=p/s; float d=9.;
-    if(vS==3){ for(int i=0;i<2;i++){ float y=u.y+(i==0?-.30:.34)-.17*sin(u.x*4.6+float(i)*.7+now*1.5); d=min(d,max(abs(y)*.80-.105,abs(u.x)-.86)); } }
+    p.x/=max(t,.04); px/=max(t,.25); l=length(p); e=p/max(l,1e-3); float R1=S*.90, disc=cut(l-R1*(1.+.035*(vn2(e*1.9+sd*11.)-.5))), rim=cut(l-R1+1.1), s=S*.68; vec2 u=p/s; float d=9., w=floor(sd);
+    if(vS==3){ d=min(wave(u+vec2(0,.46),.84,now),wave(u+vec2(.2,.86),.50,now)); d=min(d,arrow((u-vec2(0,.44))/1.05,w)*1.05); } // the sea, and which way it has to go
+    else if(vS==11){ d=min(box(u+vec2(0,.24),vec2(.80,.10)),min(length(vec2(abs(u.x)-.46,u.y+.44))-.12,wave(u+vec2(0,.82),.66,now))); d=min(d,arrow((u-vec2(0,.46))/.98,w)*.98); } // a pontoon: a plank on its barrels
+    else if(vS==12){ d=min(max(max(u.y+.16,-u.y-.60),abs(u.x)-.86-(u.y+.16)*.75),wave(u+vec2(0,.88),.56,now)); d=min(d,w>.5?arrow((u-vec2(0,.50))/.92,w)*.92:max(max(.05-u.x,-u.y-.02),dot(u-vec2(.05,1.02),vec2(.86,.51)))); if(w<.5) d=min(d,box(u-vec2(-.07,.40),vec2(.055,.62))); } // a boat; with a sail when she only wants fetching
+    else if(vS==13){ float a=atan(u.x,u.y), k=floor(a/1.0472+.5)*1.0472; vec2 v=vec2(cos(k)*u.x-sin(k)*u.y,cos(k)*u.y+sin(k)*u.x); v.x=abs(v.x); d=min(seg(v,vec2(0),vec2(0,.98))-.085,seg(v,vec2(0,.48),vec2(.24,.76))-.07); } // frost
+    else if(vS==14){ d=min(box(u-vec2(-.42,-.72),vec2(.50,.14)),box(u-vec2(.46,-.14),vec2(.38,.72))); d=min(d,arrow((u-vec2(-.42,-.02))/.86,1.)*.86); } // too high a step
+    else if(vS==15){ d=max(length(u-vec2(-.05,.70))-.42,.36-length(u-vec2(.16,.82))); d=min(d,arrow((u-vec2(0,-.13))/.80,2.)*.80); d=min(d,length(u-vec2(0,-1.72))-1.06); } // the moon, nearer to the world
     else if(vS==4){ d=length(u)-.38; float a=atan(u.y,u.x), k=floor(a/.7854+.5)*.7854; vec2 v=vec2(cos(k)*u.x+sin(k)*u.y,cos(k)*u.y-sin(k)*u.x); d=min(d,box(v-vec2(.80,0.),vec2(.16,.075))); }
-    else if(vS==5){ d=abs(box(u-vec2(0,-.10),vec2(.33,.40)))-.075; d=min(d,box(u-vec2(0,.44),vec2(.50,.085))); d=min(d,box(u-vec2(0,-.62),vec2(.46,.08))); d=min(d,max(abs(length(u-vec2(0,.56))-.25)-.06,.52-u.y)); } // hers, with nothing in it
+    else if(vS==5){ d=abs(box(u-vec2(0,-.10),vec2(.33,.40)))-.075; d=min(d,box(u-vec2(0,.44),vec2(.50,.085))); d=min(d,box(u-vec2(0,-.62),vec2(.46,.08))); d=min(d,max(abs(length(u-vec2(0,.56))-.25)-.06,.52-u.y)); float f=fract(now*.42+.6), k=.21*smoothstep(0.,.10,f)*(1.-smoothstep(.30,.52,f)); if(k>.03) d=min(d,flame((u+vec2(0,.13))/k)*k); } // hers: a flame in it that flares up, sinks, and leaves it empty
     else if(vS==6){ d=length(u)-.15; for(int i=0;i<5;i++){ float g=float(i)*1.2566+1.5708; vec2 v=u-vec2(cos(g),sin(g))*.50; vec2 w=vec2(cos(g)*v.x+sin(g)*v.y,cos(g)*v.y-sin(g)*v.x); d=min(d,length(w/vec2(1.25,.86))-.26); } }
     else for(int i=0;i<3;i++) d=min(d,length(u-vec2((float(i)-1.)*.56,0.))-.17);
     float g=clamp(.5-d*s/px,0.,1.); vec3 c=mix(vI,vC.rgb,rim); c=mix(c,vI,g*rim); r=vec4(c,1.)*disc;

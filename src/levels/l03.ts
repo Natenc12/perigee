@@ -61,8 +61,8 @@ export const L03: LevelDef = {
   hearth: H.hearth,
   walkers: [{ id: 'ebba', at: H.door, age: 'child' }],
   lamps: [
-    { id: 'slip', name: 'Slip lamp', at: slip, kind: 'stone', h: 0.24 }, { id: 'chapel', name: 'Chapel lamp', at: chapelLamp, h: 0.6 }, { id: 'steps', name: 'Harbour lamp', at: stepsLamp, kind: 'stone', h: 0.24 },
-    { id: 'bell', name: 'Bell lamp', at: bellLamp, h: 0.6 }, { id: 'pier', name: 'Pier lamp', at: pierLamp, kind: 'stone', h: 0.24 },
+    { id: 'slip', name: 'Slip lamp', at: slip, kind: 'stone', h: 0.24, low: true }, { id: 'chapel', name: 'Chapel lamp', at: chapelLamp, h: 0.6 }, { id: 'steps', name: 'Harbour lamp', at: stepsLamp, kind: 'stone', h: 0.24, low: true },
+    { id: 'bell', name: 'Bell lamp', at: bellLamp, h: 0.6 }, { id: 'pier', name: 'Pier lamp', at: pierLamp, kind: 'stone', h: 0.24, low: true },
   ],
   camera: { at: ll(26, 8), zoom: 0, yaw: 9 }, // the shell looks from 36° south of this. Turned a little, so that every lamp and the whole moon stand clear of the first words in any window
   props: [
@@ -91,14 +91,13 @@ export const L03: LevelDef = {
     { on: 'start', after: 0.8, say: ['Her mother set some of the lamps low, down where the boats come in.', 'Signe. She used to row out to them.'] },
     { on: 'start', after: 4.6, look: { at: 'slip', zoom: 0.5, secs: 4 } },
     { on: 'event:douse', after: 0.7, unless: 'complete', say: 'The sea came up and the light went out. That was me.' }, // (one lamp or three)
-    // Until one of the other two low ones has been lit, it can only have been the slip.
-    { on: 'event:douse', after: 2, unless: 'lamp:steps|lamp:pier', look: { at: 'slip', zoom: 0.3, secs: 3.5 } },
+    ...['pier', 'steps', 'slip'].map((id) => ({ on: 'douse:' + id, after: 2, every: 20, unless: 'complete', look: { at: id, zoom: 0.3, secs: 3.5 } })), // the one that went, every time; the slip, if they went together
     { on: 'event:douse', after: 3.5, unless: 'complete', hint: 'A lamp that has gone out can be lit again.', until: 'seconds:6|called' },
     // Without a flame she can light nothing. It is said when the sea takes hers, and again to anybody who sends her to a dark lamp all the same.
     { on: 'event:lantern-out', after: 0.6, unless: 'complete', say: "Now I've got her wet." },
     { on: 'event:lantern-out|event:fetch', after: 0.9, every: 8, unless: 'complete', hint: 'When her lantern is out, she has to go back to a fire first.', until: 'seconds:7' }, // (as a rule, because by the time it is read she may have it burning again)
     { on: 'event:fetch', after: 1.1, every: 8, unless: 'complete', look: { at: 'ebba', zoom: 0.2, secs: 4 } }, // (whoever had turned to the lamp to send her there sees nothing of her)
-    { on: 'lamp:steps|lamp:pier', after: 1.5, unless: 'complete', say: "Every low lamp she lights is somewhere I can't go now." },
+    { on: 'event:relit|lamp:steps|lamp:pier', after: 1.5, unless: 'complete', say: "Every low lamp she lights is somewhere I can't go now." },
     // The road to the bell is hardly to be had without drowning the slip: whatever was done before, by now it is dark.
     { on: 'lamp:bell', after: 2, unless: 'complete', say: 'Signe always lit the slip last, on her way in. I never wondered why.' },
     { on: 'lamp:bell', after: 2.4, unless: 'complete', look: { at: 'slip', zoom: 0.6, secs: 5 } }, // (close enough that the moon, who has to be over the house for this, stands above the picture and not in front of it)

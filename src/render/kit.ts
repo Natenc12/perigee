@@ -226,8 +226,8 @@ export class Batches {
   programs() { return [this.p, this.dp]; }
 }
 const WHITE = [1, 1, 1];
-/** What snow does not settle on: the living, what moves in the wind, a bed somebody keeps clear, and what is made of it already. */
-const WARM = /^(cat|sheep|seal|gull|crab|snow|ice|starfish|shell|garden_bed|pine|birch|willow|maple|olive|bush|fern|reeds|grass|flower|heather|sunflower|moonflower|kelp|laundry)/;
+/** What snow does not settle on: people and the living, what moves in the wind, a bed somebody keeps clear, and what is made of it already. */
+const WARM = /^((child|small|youth|woman|elder|old|flora|c)_|cat|sheep|seal|gull|crab|snow|ice|starfish|shell|garden_bed|pine|birch|willow|maple|olive|bush|fern|reeds|grass|flower|heather|sunflower|moonflower|kelp|laundry)/;
 /** Lay snow on a finished mesh: thick where a face looks at the sky, none where it stands, a little of what is underneath left in it so that shingles stay shingles. */
 function snowed(m: Mesh) { for (let i = 0; i < m.count; i++) { const k = smooth(0.20, 0.42, m.n[i * 4 + 1] / 127) * (m.c[i * 4 + 3] > 90 ? 0 : 0.86); if (k > 0) { for (let a = 0; a < 3; a++) m.c[i * 4 + a] += ([232, 240, 247][a] - m.c[i * 4 + a]) * k; m.c[i * 4 + 3] = Math.max(m.c[i * 4 + 3], 34 * k); } } }
 function pack(d: Float32Array | number[], o: number, m: M4, t: ArrayLike<number>, g: number) {

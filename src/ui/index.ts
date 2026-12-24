@@ -15,7 +15,7 @@ import { Plates } from './plate.ts';
 import { paperTile, trim } from './print.ts';
 import { SettingsPanel } from './settings.ts';
 import { css } from './style.ts';
-import { pale, tones } from './tones.ts';
+import { PAPER, pale, tones } from './tones.ts';
 import type { Device } from './verbs.ts';
 import { Voice } from './voice.ts';
 import { Wordmark } from './wordmark.ts';
@@ -39,7 +39,9 @@ export function createUi(): Ui {
   /** The chapter somebody was in most recently. When the story has been told to its end the shell starts counting again from nought, and that end is where they were. */
   const lastPlayed = () => { const p = host.progress, n = host.levels.length - 1; return p.finished && !p.last ? n : Math.min(Math.max(0, p.last | 0), n); };
   /** Take the colours of this chapter for everything that is printed over it. */
-  const enter = (d: LevelDef | null) => { def = d; const t = d ? tones(d.palette) : {}; for (const k of ['--key', '--say', '--say-w', '--deep']) t[k] ? root.style.setProperty(k, t[k]) : root.style.removeProperty(k); if (d) root.dataset.tone = pale(d.palette) ? 'day' : 'night'; else delete root.dataset.tone; };
+  const enter = (d: LevelDef | null) => { def = d; dark = false; const t = d ? tones(d.palette) : {}; for (const k of ['--key', '--say', '--say-w', '--deep']) t[k] ? root.style.setProperty(k, t[k]) : root.style.removeProperty(k); if (d) root.dataset.tone = pale(d.palette) ? 'day' : 'night'; else delete root.dataset.tone; };
+  /** At noon the light can go: while she stands before the sun, words are printed in paper-white on the violet of her shadow. (The renderer draws the dusk over the same few degrees.) */
+  let dark = false; const dusk = () => { const w = host.world, s = w?.sun, on = !!s?.scorch && !!def && w!.moon.dir[0] * s.dir[0] + w!.moon.dir[1] * s.dir[1] + w!.moon.dir[2] * s.dir[2] > Math.cos(((dark ? 4.8 : 4.1) * Math.PI) / 180); if (on === dark) return; dark = on; if (!on) { if (def) enter(def); return; } const t = tones(def!.palette); root.dataset.tone = 'night'; root.style.setProperty('--say', PAPER); root.style.setProperty('--say-w', t['--deep']); };
   const openChapters = (at: number, wander = false) => { almanac.fill(Math.min(at, host.progress.unlocked), wander); almanac.settle(); open(almanac); };
   const leavePanels = () => { nav.clear(); clock.held = false; root.classList.remove('held', 'menu-open', 'done-open'); if (wordOn) { wordOn = false; window.setTimeout(() => { if (!wordOn) word.stop(); }, 700); } };
 
@@ -71,6 +73,7 @@ export function createUi(): Ui {
         if (plates.active) { if (!/^(Shift|Tab|F\d+)$/.test(e.key)) { plates.skip(); used = true; } } else if (nav.top) used = nav.key(e); else used = hud.key(e.key === ' ' ? 'Enter' : e.key);
         if (used) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true });
       addEventListener('keyup', (e) => { if (e.key === ' ' && (nav.top || plates.active) && root.contains(document.activeElement)) e.preventDefault(); }, { capture: true }); // Firefox clicks on keyup
+      for (const k of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(k, () => { const s = pauseMenu.querySelector('.full span'); if (s) s.textContent = host.full?.on ? 'Leave full screen' : 'Full screen'; });
       addEventListener('resize', () => { layWord(); const p = nav.top; if (p?.cur) p.mark?.(p.cur); }); still.addEventListener('change', look); for (const f of ['1em Fell', 'italic 1em Fell', '1em "Fell Canon"']) void document.fonts?.load(f).then(look, () => {}); look();
     },
     loading(k) { if (k !== null && !plates.active && nav.stack.length) leavePanels(); plates.load(k); },
@@ -81,22 +84,22 @@ export function createUi(): Ui {
     async card(d) { def = d; free = false; voice.clear(); hud.show(false); hud.reset(); const p = plates.card(d, host.levels.length || 13); window.setTimeout(() => { if (def === d) leavePanels(); }, c.calm() ? 200 : 420); host.sound('page'); await p; if (def === d) enter(d); },
     play() { leavePanels(); const d = host.levels[host.index ?? -1]; if (d && d !== def) enter(d); hud.show(true); // a wander has no card to say where it is
       void plates.drop(); },
-    hud(s: HudState) { if (s.free !== free) free = s.free; hud.update(s); voice.retune(); },
+    hud(s: HudState) { dusk(); if (s.free !== free) free = s.free; hud.update(s); voice.retune(); },
     say(lines, opt) { return voice.say(lines, opt); },
     hint(t) { voice.hint(t); },
     pause(on) {
       if (!on) { const at = nav.stack.indexOf(pauseP); if (at >= 0) { for (const p of nav.stack.slice(at).reverse()) if (p !== doneP) nav.close(p); held(); } return; } // the end plate may have arrived meanwhile, above or below: it stays
       if (nav.stack.includes(pauseP)) return;
       const d = def, i = d ? d.n - 1 : 0; pauseP.el.querySelector('.ti')!.textContent = d ? typo(d.title) : 'Paused'; pauseP.el.querySelector('.yr')!.innerHTML = free ? 'Wandering' : d ? yearLine(d.year) : ''; pauseMark.innerHTML = figure(ageAt(i));
-      pauseMenu.replaceChildren(pauseMark, button('Resume', () => host.resume(), '', 'back'), ...(host.alone ? [button('Just the picture', () => host.alone!(), 'minor')] : []), button('Controls', openControls, 'minor', null), button('Settings', openSettings, 'minor', null), button(free ? 'Start over' : 'Restart chapter', () => host.restart(), 'minor'), button('Leave to title', () => host.toTitle(), 'minor')); pauseP.cur = null; nav.open(pauseP); held();
+      pauseMenu.replaceChildren(pauseMark, button('Resume', () => host.resume(), '', 'back'), ...(host.alone ? [button('Just the picture', () => host.alone!(), 'minor')] : []), ...(host.full ? [button(host.full.on ? 'Leave full screen' : 'Full screen', () => host.full?.toggle(), 'minor full')] : []), button(free ? 'Wander elsewhere' : 'Chapters', () => openChapters(d ? d.n - 1 : 0, free), 'minor', null), button('Controls', openControls, 'minor', null), button('Settings', openSettings, 'minor', null), button(free ? 'Start over' : 'Restart chapter', () => host.restart(), 'minor'), button('Leave to title', () => host.toTitle(), 'minor')); pauseP.cur = null; nav.open(pauseP); held();
     },
-    complete(d, isLast) {
-      const i = d.n - 1, r = host.progress.done[d.id], leaf = doneP.el.querySelector<HTMLElement>('.leaf')!, nx = host.levels[i + 1], menu = h('nav', 'menu', '', { 'aria-label': 'What next' }); voice.hint(null); if (innerWidth > innerHeight) voice.linger(doneP.el.querySelector('.slip')!.getBoundingClientRect().left);
-      leaf.innerHTML = `${SEAL}${moon(phaseOf(i, host.levels.length || 13))}<h2 class="ti cn">${esc(typo(d.title))}</h2><p class="yr">${yearLine(d.year)}</p>${r ? `<p class="nt">${took(r.secs, r.swims, r.douses)}</p>` : ''}`;
+    complete(d, isLast, run) {
+      const i = d.n - 1, r = run ?? host.progress.done[d.id], leaf = doneP.el.querySelector<HTMLElement>('.leaf')!, nx = host.levels[i + 1], menu = h('nav', 'menu', '', { 'aria-label': 'What next' }); voice.hint(null); if (innerWidth > innerHeight) voice.linger(doneP.el.querySelector('.slip')!.getBoundingClientRect().left);
+      leaf.innerHTML = `${SEAL}${moon(phaseOf(i, host.levels.length || 13))}<h2 class="ti cn">${esc(typo(d.title))}</h2><p class="yr">${yearLine(d.year)}</p>${r ? `<p class="nt">${took(r.secs, r.swims, r.douses, d.walkers.length > 1 ? 'They' : 'She')}</p>` : ''}`;
       menu.append(button(isLast || !nx ? 'Go on' : `Next: <i>${esc(typo(nx.title))}</i>`, () => host.next(), 'big'), button('Once more', () => host.restart()), button('Leave to title', () => host.toTitle())); leaf.append(menu); doneP.cur = null; hud.show(false); nav.open(doneP); held(); window.setTimeout(() => { if (nav.top === doneP) host.sound('press'); }, 1080);
     },
     async ending() { voice.clear(); hud.show(false); leavePanels(); const p = ending.play(); held(); await p; held(); },
-    clear() { voice.clear(); if (!nav.stack.includes(title)) leavePanels(); },
+    clear() { voice.clear(); hud.show(false); if (!nav.stack.includes(title)) leavePanels(); },
     cover() { // the end plate, where it has come to rest
       const o = { left: 0, right: 0, top: 0, bottom: 0 }; if (nav.top !== doneP) return o; const s = doneP.el.querySelector<HTMLElement>('.slip')!, r = s.getBoundingClientRect();
       if (innerWidth > innerHeight) o.right = Math.min(1, Math.max(0, (innerWidth - r.left) / innerWidth)); else o.bottom = Math.min(1, Math.max(0, (innerHeight - r.top) / innerHeight)); return o;

@@ -73,7 +73,7 @@ export function footstep(L: Land, a: number, b: number, dist: number, strict: bo
 }
 
 /** What she can reach from where she stands may be this much higher or lower. (She bends down to a thing within half a unit: whoever plans is a little stricter.) */
-const LEVEL = 0.4;
+export const LEVEL = 0.4;
 
 /**
  * A search on foot that can be put down and taken up again, so that a long one never costs a frame. First for a way that is open now;
@@ -106,7 +106,7 @@ export class Way {
     const { cost, from, stamp, heap, gen, goal, r, L, strict } = this, { nb8, nbDist, dir: D } = grid(), gx = D[goal * 3], gy = D[goal * 3 + 1], gz = D[goal * 3 + 2], shut = gen + 1, level = this.near > 0 ? NaN : this.floor(goal);
     while (heap.n > 0) {
       if (n <= 0) return -2; const c = heap.pop(); if (stamp[c] === shut) continue; stamp[c] = shut; n--;
-      const x = D[c * 3] - gx, y = D[c * 3 + 1] - gy, z = D[c * 3 + 2] - gz, hc = Math.sqrt(x * x + y * y + z * z) * R, g0 = cost[c]; if (hc < this.bh) { this.bh = hc; this.best = c; } if (c === goal || (hc <= r && !(Math.abs(this.floor(c) - level) > LEVEL))) return c;
+      const x = D[c * 3] - gx, y = D[c * 3 + 1] - gy, z = D[c * 3 + 2] - gz, hc = Math.sqrt(x * x + y * y + z * z) * R, g0 = cost[c]; if (hc < this.bh) { this.bh = hc; this.best = c; } /* (no way through: as near as she can get, however far round. Charging for the detour was tried and left out: no better over forty runs of chapter 9, and in one of them it turned her back below the Rock) */ if (c === goal || (hc <= r && !(Math.abs(this.floor(c) - level) > LEVEL))) return c;
       for (let e = c * 8, end = e + 8; e < end; e++) {
         const q = nb8[e]; if (q < 0 || stamp[q] === shut) continue; const dist = nbDist[e], m = footstep(L, c, q, dist, strict); if (m <= 0) continue;
         const nc = g0 + dist * m; if (stamp[q] === gen && nc >= cost[q]) continue;

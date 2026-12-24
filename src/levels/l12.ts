@@ -102,14 +102,14 @@ export const L12: LevelDef = {
   walkers: [{ id: 'ebba', at: H.at(-12.8, 11.5), age: 'elder', speed: 1.35 }, { id: 'flora', at: go(flora, 200, 3), age: 'woman', flame: true, speed: 2.25 }],
   boats: [{ id: 'boat', name: "Flora's boat", at: S.at(4), heading: S.at(20) }],
   rafts: [{ id: 'lift', name: 'Lower raft', at: H.at(LIFT[0], LIFT[1]), to: H.at(LIFT[0], LIFT[2]), r: 1.7 }, { id: 'well', name: 'Upper raft', at: H.at(WELL[0], WELL[1]), to: H.at(WELL[0], WELL[2]), r: 1.7 }],
-  sluices: [{ id: 'gate', name: 'Wheel for the gate', at: Yd(GATE - 34, 7.1), from: go(Yd(GATE, 7.45), GATE, 1.2), to: go(Yd(GATE, 7.45), GATE + 180, 1.2), closed: WALL, openH: YARD, w: 2.2 }],
+  sluices: [{ id: 'gate', name: 'Wheel for the gate', at: Yd(GATE - 34, 7.1), from: go(Yd(GATE, 7.45), GATE, 1.2), to: go(Yd(GATE, 7.45), GATE + 180, 1.2), closed: WALL, openH: YARD, w: 2.2, stay: true /* (whoever opened it has to shut it again: she is not to wander off onto a raft) */ }],
   lamps: [
     { id: 'home', name: 'Flora\'s lamp', at: go(flora, 160, 4.4), lit: true }, { id: 'door', name: 'Yard lamp', at: H.at(-13.2, 14), kind: 'shrine', h: 0.4 }, { id: 'bell', name: 'Bell lamp', at: go(bell, 240, 1.8), h: 0.6 },
     { id: 'quay', name: 'Quay lamp', at: H.at(21.6, PIER), h: 0.75 }, { id: 'step', name: 'Step lamp', at: H.at(-4.4, -1.3), h: 0.6 }, { id: 'bend', name: 'Path lamp', at: H.at(-7.7, -4.6), h: 0.6 }, { id: 'top', name: 'Hilltop lamp', at: H.at(0.4, -6.2), h: 0.6 },
   ],
   // Everybody up the hill: anywhere above the last step will do.
   finish: { at: H.at(-1.6, -5), r: 1.2 },
-  camera: { at: go(HILL, 62, 22), zoom: 0, lead: 0.5 },   // both islands in the first picture; and when Flora is first called on, her boat, which half the usual pull toward the lamps leaves in it
+  camera: { at: go(HILL, 180, 3), zoom: 0.3, yaw: -15, lead: 0.5 },   // the town upright and in the middle, the moon over its shoulder, and Flora's rock at the edge; and when she is first called on, her boat, which half the usual pull toward the lamps leaves in the picture
   props: [
     // the top of the hill, and everybody who got there first
     P('lighthouse', H.at(3.4, -9.8), 200, { solid: 1.8 }), P('bench', SEAT, 210, { solid: 0.6 }), P('cat', H.at(2.7, -4.4), 230, { s: 1.4 }),
@@ -141,7 +141,7 @@ export const L12: LevelDef = {
     { on: 'call:gate', after: 0.4, unless: 'sluice:gate', hint: 'The wheel opens the gate. That lets Ebba out, and the sea in.', until: 'sluice:gate|seconds:9' },
     { on: 'sluice:gate', after: 0.6, look: { at: H.at(-3, 19), zoom: 0.42, secs: 3.2 } },
     { on: 'sluice:gate', after: 5, unless: 'event:douse', hint: 'Shut the gate again before high water.', until: 'seconds:8' },
-    { on: 'event:douse', after: 1, say: 'Over the doorstep again.' },
+    { on: 'event:douse', after: 1, say: 'Over the doorstep again.' }, ...['quay', 'door'].map((id) => ({ on: 'douse:' + id, after: 0.8, unless: 'complete', look: { at: id, zoom: 0.45, secs: 3 } })),
     { on: 'event:douse', after: 3, every: 45, hint: 'Let the sea go down. The gate has to be shut before it comes up again.', until: 'moved|seconds:10' },
     { on: DECK, after: 1.2, hint: 'Drag the moon back over the town. The raft rises with the sea.', until: 'moved|seconds:12' },
     // The last step. The prompt goes when anybody is sent anywhere else, and comes round again only while somebody still stands there.
@@ -164,6 +164,6 @@ export const L12: LevelDef = {
     { wait: 7 }, { call: 'door', who: 'ebba' }, { call: 'boat', who: 'flora' }, { until: 'aboard:flora', max: 25 },
     { moon: slip }, { until: 'afloat:boat', max: 12 }, { wait: 2 }, { call: 'quay', who: 'flora' }, { wait: 5 }, { moon: OVER }, { until: 'lit:quay', max: 25 },
     { call: 'bell', who: 'ebba' }, { moon: AWAY }, { wait: 2 }, { call: 'gate', who: 'flora' }, { until: 'lit:bell', max: 30 }, { call: 'gate', who: 'flora' }, { call: H.at(LIFT[0], 12.4), who: 'ebba', wait: 20 },
-    { moon: OVER }, { call: 'step', who: 'ebba' }, { until: 'near:ebba well', max: 25 }, { call: 'bend', who: 'flora' }, { wait: 4 }, { near: 1 }, { until: 'lit:step', max: 30 }, { until: 'lit:bend', max: 15 }, { call: 'top', who: 'ebba' }, { until: 'lit:top', max: 15 }, { until: 'complete', max: 30 },
+    { moon: OVER }, { call: 'step', who: 'ebba' }, { until: 'on:ebba well', max: 25 }, { call: 'bend', who: 'flora' }, { wait: 4 }, { near: 1 }, { until: 'lit:step', max: 30 }, { until: 'lit:bend', max: 15 }, { call: 'top', who: 'ebba' }, { until: 'lit:top', max: 15 }, { until: 'complete', max: 30 },
   ],
 };

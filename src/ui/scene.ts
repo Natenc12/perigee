@@ -20,8 +20,9 @@ export function spots(host: Host): Spot[] {
   const on = (at: V3, h: number, size: number, k: number) => put(scale(at, R + w.terrain.height(at) + h), size, k, at), me = w.walkers[w.active], goal = me?.goal?.then?.target ?? me?.goal?.target;
   for (const e of w.walkers) put(scale(e.pos, R + e.alt + 0.3), 0.7, e === me ? 10 : 6, e.pos);
   for (const l of w.lamps) if (!l.lit || l.id === goal) { const n = out.length; on(l.at, 0.4, 0.5, l.id === goal ? 9 : 7); if (out.length > n) out[n].air = 20; } // each wears a small mark, and it is what everybody is looking for
+  for (const s of w.sluices) on(s.at, 0.3, 0.6, 5);
   if (me?.goal) on(me.goal.at, 0.1, 0.5, 5); for (const b of w.boats) on(b.at, 0.2, 0.7, 4); for (const b of w.whales) on(b.at, 0.2, 1.3, 6);
-  const m = disc(host); if (m) out.push({ ...m, k: 4 }); if (w.sun?.scorch) { const s = disc(host, w.sun.dir); if (s && !behind(c.eye, scale(w.sun.dir, w.moonR))) out.push({ x: s.x, y: s.y, r: s.r * 0.75, k: 6 }); } // (a small seal with long rays)
+  const m = disc(host); if (m) out.push({ ...m, k: 8 }); if (w.sun?.scorch) { const s = disc(host, w.sun.dir); if (s && !behind(c.eye, scale(w.sun.dir, w.moonR))) out.push({ x: s.x, y: s.y, r: s.r * 0.75, k: 6 }); } // (a small seal with long rays)
   return out;
 }
 /** Is the world between the eye and this? */

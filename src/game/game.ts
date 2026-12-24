@@ -1,6 +1,6 @@
 // The shell: owns the loop, the flow between screens, and the wiring between world, eyes, ears and hands.
 import { R, cellAt } from '../core/grid.ts';
-import { V3, angle, clamp, cross, damp, dot, norm, smooth, tangent } from '../core/math.ts';
+import { V3, angle, clamp, cross, damp, dot, norm, slerp, smooth, tangent } from '../core/math.ts';
 import { LEVELS } from '../levels/index.ts';
 import { Camera } from '../render/camera.ts';
 import { Renderer } from '../render/renderer.ts';
@@ -23,18 +23,18 @@ export class Game implements Host {
   readonly levels: LevelDef[] = LEVELS; readonly cam = new Camera(); readonly dir = new Director(this.cam); readonly input: Input;
   world!: World; mode: Mode = 'loading'; index = 0; paused = false; time = 0;
   private acc = 0; private aside = 1; private lastT = 0; private fade = 1; private fadeTo = 1; private fadeRate = 1.6; private busyLoading = false; private token = 0; private flow = 0;
-  private pulse = 0; /** the title has been reached once */ private booted = false; /** what has been printed last, and with what */ private printed: [Renderer, World] | null = null; private hudT = 0; private hung = false; private stats = { secs: 0, douses: 0, swims: 0 }; private speech: Promise<void> = Promise.resolve(); private broken = new Set<string>(); private sleepers: { t: number; f: () => void }[] = [];
+  private pulse = 0; /** the title has been reached once */ private booted = false; /** what has been printed last, and with what */ private printed: [Renderer, World] | null = null; private hudT = 0; private hung = false; private stats = { secs: 0, douses: 0, swims: 0 }; /** when each of them was last in the water, s of the world's time */ private wet: Record<string, number> = {}; private speech: Promise<void> = Promise.resolve(); private broken = new Set<string>(); private sleepers: { t: number; f: () => void }[] = [];
   readonly hands: Hands; readonly guide: Guide; readonly plate: Plate; private still = matchMedia('(prefers-reduced-motion: reduce)');
   finale: Finale | null = null; /** the graphics context is gone */ lost = false; /** tell the player something the game itself cannot show (null: it is over) */ trouble: (what: 'lost' | 'broken' | null, e?: unknown) => void = () => {};
 
   constructor(readonly canvas: HTMLCanvasElement, public r: Renderer, readonly ui: Ui, readonly audio: Audio, private save: Save) {
     const H = (this.hands = new Hands(this)); this.guide = new Guide(this); this.plate = new Plate(this);
     this.input = new Input(canvas, {
-      dragStart: (x, y) => H.dragStart(x, y), drag: (dx, dy, x, y) => H.drag(dx, dy, x, y), dragEnd: () => H.dragEnd(), tap: (x, y) => { if (this.bared) this.bare(false); else H.tap(x, y); }, hover: (at) => H.hover(at), orbit: (dx, dy, x, y) => H.orbit(dx, dy, x, y), zoom: (f) => H.zoom(f),
-      cycle: (d) => { this.bare(false); H.cycle(d); }, callTarget: () => { if (this.bared) this.bare(false); else H.callChosen(); }, walker: (i) => H.walker(i), hint: () => { this.bare(false); this.hint(); }, pause: () => (this.bared ? this.bare(false) : this.paused ? this.resume() : this.pause()), bare: () => this.bare(),
+      dragStart: (x, y) => H.dragStart(x, y), drag: (dx, dy, x, y) => H.drag(dx, dy, x, y), dragEnd: () => H.dragEnd(), tap: (x, y) => { if (this.bared) this.bare(false); else H.tap(x, y); }, hover: (at) => H.hover(at), orbit: (dx, dy, x, y) => H.orbit(dx, dy, x, y), zoom: (f, x, y) => H.zoom(f, x, y),
+      cycle: (d) => { this.bare(false); H.cycle(d); }, callTarget: () => { if (this.bared) this.bare(false); else H.callChosen(); }, walker: (i) => H.walker(i), hint: () => { this.bare(false); this.hint(); }, pause: () => (this.bared ? this.bare(false) : this.paused ? this.resume() : this.pause()), bare: () => this.bare(), full: () => this.full?.toggle(),
     });
     this.input.enabled = () => this.inPlay && !this.paused && !this.ui.busy();
-    addEventListener('visibilitychange', () => { if (document.hidden) { this.input.release(); this.audio.pause(true); if (this.mode === 'play') this.pause(); } else if (!this.paused) this.audio.pause(false); this.lastT = 0; });
+    H.idly(canvas); addEventListener('visibilitychange', () => { if (document.hidden) { this.input.release(); this.audio.pause(true); if (this.mode === 'play') this.pause(); } else if (!this.paused) this.audio.pause(false); this.lastT = 0; });
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.pause(); this.trouble('lost'); }); canvas.addEventListener('webglcontextrestored', () => this.reprint());
     // Browsers let sound begin only inside a press. Caught on its way down, or the menus, which keep their keys to themselves, would leave a keyboard player in silence.
     const wake = () => void this.audio.unlock().catch(() => {}); for (const k of ['pointerdown', 'pointerup', 'keydown', 'touchend']) addEventListener(k, wake, { passive: true, capture: true });
@@ -64,7 +64,7 @@ export class Game implements Host {
     } catch (e) { console.error(e); this.trouble('lost', e); }
   }
   async boot() {
-    this.applySettings(); await this.setUp(this.titleLevel(), this.progress.finished, (k) => this.ui.loading(0.2 + 0.7 * k), true);
+    this.applySettings(); await this.setUp(this.titleLevel(), this.progress.finished, (k) => this.ui.loading(0.2 + 0.7 * k), true); this.unseen();
     this.booted = true; this.mode = 'title'; this.ui.loading(null); this.audio.scene('title'); this.ui.title(); this.fadeTo = 0; this.fadeRate = 0.9;
   }
   /** Set a world, whatever becomes of the graphics meanwhile. What fails while they are gone is nobody's fault: wait for the new renderer, and begin again with that. */
@@ -76,6 +76,8 @@ export class Game implements Host {
   }
   /** Look at every program the driver was given, now, behind the loading bar, and not at its first use in the middle of a chapter. */
   private async proof() { const n = this.r.building; for (let i = 0; i < 500 && this.r.building; i++) { this.ui.loading(0.9 + 0.1 * (1 - this.r.building / Math.max(1, n))); await pause(20); } const bad = this.r.check(); if (bad) throw new Error('shader: ' + bad); }
+  /** One picture of a new world while the curtain is still down: the first one costs the driver more than those after it, and nobody has to see that. */
+  private unseen() { if (!this.lost) this.guard('first picture', () => { this.fade = 1; this.tick(0); }); }
   private titleLevel() { return this.progress.finished ? LEVELS[LEVELS.length - 1] : LEVELS[Math.min(this.progress.last, LEVELS.length - 1)] ?? LEVELS[0]; }
   /** Build a world and its meshes in slices small enough to keep the page alive. */
   private async stage(def: LevelDef, after = false, onK?: (k: number) => void) {
@@ -83,21 +85,23 @@ export class Game implements Host {
     await breathe(); const w = new World(def); this.cam.far = after ? 240 : 140; if (after) Finale.after(w); let t = performance.now();
     const old = this.world; this.world = w; old?.dispose(); this.r.quality = this.plate.quality();
     const r = this.r; for (const k of r.load(w)) { if (performance.now() - t > 12) { onK?.(k); await breathe(); t = performance.now(); } if (my !== this.token) return false; } this.printed = [r, w];
-    this.dir.reset(w); this.dir.sight = new Sight(w, r.batches['fixed']); this.acc = 0; this.stats = { secs: 0, douses: 0, swims: 0 }; this.guide.reset(); if (def.id === 'perigee' && !after) this.finale = new Finale(this);
+    this.dir.reset(w); this.dir.sight = new Sight(w, r.batches['fixed']); this.acc = 0; this.stats = { secs: 0, douses: 0, swims: 0 }; this.wet = {}; this.guide.reset(); if (def.id === 'perigee' && !after) this.finale = new Finale(this);
     this.busyLoading = false; this.lastT = 0; return true;
   }
   async begin(i: number, free = false) {
     if (this.mode === 'loading') return; i = clamp(Math.round(i) || 0, 0, LEVELS.length - 1); const def = LEVELS[i], my = ++this.flow; // one press, one chapter
     this.bare(false); this.mode = 'loading'; this.paused = false; this.index = i; this.ui.clear(); this.input.release(); this.hands.reset(); this.audio.scene('between'); this.audio.pause(false); this.fadeTo = 1; this.fadeRate = 2.6; await pause(480); if (my !== this.flow) return;
-    try { const card = free ? Promise.resolve() : this.ui.card(def); if (!(await this.setUp(def, free && def.id === 'perigee'))) return; await card; } catch (e) { console.error(e); this.trouble('broken', e); return; } if (my !== this.flow) return;
+    try { const card = free ? Promise.resolve() : this.ui.card(def); const k = free ? (k: number) => this.ui.loading(0.1 + 0.9 * k) : undefined; k?.(0); if (!(await this.setUp(def, free && def.id === 'perigee', k))) return; if (free) this.idyll(def); this.unseen(); if (free) this.ui.loading(null); await card; } catch (e) { console.error(e); this.trouble('broken', e); return; } if (my !== this.flow) return;
     if (!free) { this.progress.last = i; store(this.save); } this.mode = free ? 'free' : 'play'; // (a wander is no place to go on from)
-    if (free) { this.finale = null; this.world.beats.length = 0; this.world.moon.range = [0, 1]; }
-    this.audio.scene('chapter', def); this.ui.play(); this.fadeTo = 0; this.fadeRate = 1.1;
+    if (free) this.finale = null;
+    this.hudT = 0; this.audio.scene('chapter', def); this.ui.play(); this.fadeTo = 0; this.fadeRate = 1.1;
   }
+  /** A world to wander in: its story is told and its lamps are lit, all of them, and nothing in it wants anything. */
+  private idyll(def: LevelDef) { const w = this.world; w.beats.length = 0; w.moon.range = [0, 1]; if (def.id === 'perigee') return; /* (that one has had its own evening made for it) */ for (const l of w.lamps) l.lit = true; w.complete = true; w.completeT = 99; }
   freePlay(i: number) { void this.begin(i, true); }
   restart() { void this.begin(this.index, this.mode === 'free'); }
   next() { if (this.index + 1 < LEVELS.length) void this.begin(this.index + 1); else this.toTitle(); }
-  async toTitle() { if (this.mode === 'loading') return; const my = ++this.flow; this.bare(false); this.mode = 'loading'; this.paused = false; this.ui.clear(); this.audio.pause(false); this.fadeTo = 1; this.fadeRate = 2.4; this.input.release(); await pause(520); if (my !== this.flow) return; try { if (!(await this.setUp(this.titleLevel(), this.progress.finished))) return; } catch (e) { console.error(e); this.trouble('broken', e); return; } this.mode = 'title'; this.audio.scene('title'); this.ui.title(); this.fadeTo = 0; this.fadeRate = 1; }
+  async toTitle() { if (this.mode === 'loading') return; const my = ++this.flow; this.bare(false); this.mode = 'loading'; this.paused = false; this.ui.clear(); this.audio.pause(false); this.fadeTo = 1; this.fadeRate = 2.4; this.input.release(); await pause(520); if (my !== this.flow) return; try { const k = (k: number) => this.ui.loading(0.1 + 0.9 * k); k(0); if (!(await this.setUp(this.titleLevel(), this.progress.finished, k))) return; this.unseen(); } catch (e) { console.error(e); this.trouble('broken', e); return; } this.mode = 'title'; this.ui.loading(null); this.audio.scene('title'); this.ui.title(); this.fadeTo = 0; this.fadeRate = 1; }
   /** Nothing printed over the picture: for looking at it, or for taking it along. The sea goes on, the moon can be moved and the world turned; a tap, or somebody speaking, brings everything back. */
   bared = false;
   bare(on = !this.bared) { if (on === this.bared || (on && (!this.inPlay || this.paused))) return; this.bared = on; this.ui.bare?.(on); }
@@ -115,6 +119,13 @@ export class Game implements Host {
   findLamp(id: string) { const at = this.world.entityAt(id); if (!at || this.hands.aside) return; this.dir.find(this.world, at); this.r.fx.beckon = id; }
   /** Turn the view until the moon is in the picture. */
   findMoon() { if (!this.hands.aside) this.dir.findMoon(this.world); }
+  /** Turn the view back to the one the player is with. */
+  findHer() { if (!this.hands.aside) this.dir.findHer(this.world); }
+  /** Asked anew every time: an embedding page may allow it or not, and Escape leaves it without asking anybody. A refusal is no fault; the window simply stays as it is. */
+  get full(): Host['full'] {
+    const d = document as Document & { webkitFullscreenEnabled?: boolean; webkitFullscreenElement?: Element; webkitExitFullscreen?(): void }, e = d.documentElement as HTMLElement & { webkitRequestFullscreen?(): void }; if (!(d.fullscreenEnabled ?? d.webkitFullscreenEnabled) || !(e.requestFullscreen ?? e.webkitRequestFullscreen)) return null; const on = !!(d.fullscreenElement ?? d.webkitFullscreenElement);
+    return { on, toggle: () => { try { const p = on ? (d.exitFullscreen ?? d.webkitExitFullscreen)?.call(d) : e.requestFullscreen ? e.requestFullscreen({ navigationUI: 'hide' }) : e.webkitRequestFullscreen!(); (p as Promise<void> | undefined)?.catch?.(() => {}); } catch { /* not here */ } } };
+  }
   private applySettings() { const s = this.settings, calm = s.motion === 'calm' || this.still.matches; this.audio.volumes(s.music, s.sound); this.dir.calm = calm; (this.r.fx as { calm?: boolean }).calm = calm; this.plate.apply(); }
 
   private get vh() { return this.canvas.clientHeight || innerHeight; }
@@ -129,20 +140,20 @@ export class Game implements Host {
     const live = !this.paused && this.mode !== 'loading', H = this.hands, play = this.inPlay;
     if (live) {
       this.guard('hands', () => H.hold(dt)); if (this.mode === 'title') this.attract(dt); this.guard('finale', () => this.finale?.update(dt)); this.acc = Math.min(this.acc + dt, STEP * 4); let n = 0; while (this.acc >= STEP && n < 4) { this.acc -= STEP; n++; this.guard('world', () => w.step()); this.drain(); }
-      if (this.mode === 'play' && !w.complete) this.stats.secs += dt; this.dir.still = H.dragging ? H.idle : 0; this.guard('director', () => this.dir.update(w, dt, H.steering)); for (const s of this.sleepers.slice()) if ((s.t -= dt) <= 0) { this.sleepers.splice(this.sleepers.indexOf(s), 1); s.f(); }
+      if (this.mode === 'play' && !w.complete) this.stats.secs += dt; this.dir.still = H.dragging ? H.idle : 0; this.guard('director', () => this.dir.update(w, dt, H.steering && play)); for (const s of this.sleepers.slice()) if ((s.t -= dt) <= 0) { this.sleepers.splice(this.sleepers.indexOf(s), 1); s.f(); }
     }
     this.guard('guide', () => this.guide.update(live ? dt : 0));
     const moving = H.moving, rings = this.settings.rings; this.r.planet.pull = damp(this.r.planet.pull, this.mode === 'title' || rings === 'never' ? 0 : rings === 'always' ? 0.8 : moving && play ? 1 : 0, moving ? 5 : 1.4, dt); this.pulse = damp(this.pulse, moving && this.mode !== 'title' ? 1 : 0, 4, dt);
     this.fade = damp2(this.fade, this.fadeTo, this.fadeRate, dt);
     this.guard('plate', () => this.plate.size(this.vw, this.vh));
-    { const t = this.mode === 'title' ? 1 : 0; this.aside = this.busyLoading ? t : damp(this.aside, t, 1.1, dt); if (this.aside > 1e-3) this.hung_ = this.besideWord(); const [x, y, back] = this.hung_; this.cam.shift = [x * this.aside, y * this.aside + this.dir.drop - H.slide(dt)]; this.cam.back = 1 + (back - 1) * this.aside; } this.cam.update(this.vw / Math.max(1, this.vh), this.vh);
-    if (!this.lost) this.guard('picture', () => this.r.render(w, this.cam, { dt: live ? dt : 0, time: this.time, fade: this.fade, pulse: this.pulse }));
+    { const t = this.mode === 'title' ? 1 : 0; this.aside = this.busyLoading ? t : damp(this.aside, t, 1.1, dt); if (this.aside > 1e-3) this.hung_ = this.besideWord(); const [x, y, back] = this.hung_, s = H.slide(dt); this.cam.shift = [x * this.aside - s[0], y * this.aside + this.dir.drop - s[1]]; this.cam.back = 1 + (back - 1) * this.aside; } this.cam.update(this.vw / Math.max(1, this.vh), this.vh);
+    if (!this.lost) { this.guard('clock', () => this.plate.begin()); this.guard('picture', () => this.r.render(w, this.cam, { dt: live ? dt : 0, time: this.time, fade: this.fade, pulse: this.pulse })); this.guard('clock', () => this.plate.end()); }
     this.guard('sound', () => {
       const f = this.cam.focus, tide = P2(dot(w.moon.dir, f)); let surf = 0; { const v = w.water.vel, c = this.focusCells(f); for (const q of c) surf += Math.hypot(v[q * 3], v[q * 3 + 1], v[q * 3 + 2]); surf /= Math.max(1, c.length); }
       this.audio.frame({ right: this.cam.right, dt, time: this.time, world: w, focus: f, zoom: this.cam.zoom, dragging: moving, moonSpeed: Math.hypot(...w.moon.vel), tide, surf, ending: this.finale?.progress ?? 0, talking: this.guide.speaking });
     });
     // Ten times a second is enough for the marks along the edges. What hangs on the scene itself, a name or the way to the moon, moves with it.
-    this.guard('interface', () => { const name = H.point(dt), away = play ? H.away() : null, lead = play ? this.guide.lead() : null, hung = !!name || !!away || !!lead; if ((this.hudT -= dt) <= 0 || hung || this.hung) { this.hudT = 0.1; this.hung = hung; if (play) this.ui.hud({ ...this.hud(name, away), lead }); } });
+    this.guard('interface', () => { const name = H.point(dt), away = play ? H.away() : null, her = play ? H.strayed() : null, lead = play ? this.guide.lead() : null, hung = !!name || !!away || !!her || !!lead; if ((this.hudT -= dt) <= 0 || hung || this.hung) { this.hudT = 0.1; this.hung = hung; if (play) this.ui.hud({ ...this.hud(name, away), herAway: her, lead }); } });
   }
   private hung_: [number, number, number] = [0, 0, 1];
   /** On the title the world hangs beside the word, or above it: as large as the window allows, and clear of it with all that stands on its rim. How far the picture is moved for that, and how far the eye steps back. */
@@ -157,9 +168,10 @@ export class Game implements Host {
   /** A sprinkling of cells round the focus, to hear how rough the water is there. */
   private focusCells(f: V3) { if (angle(f, this.cellsAt) > 0.08 || !this.cells.length) { this.cellsAt = f; this.cells = []; const x = tangent([0.3, 1, 0.1], f), y = cross(f, x); for (let i = 0; i < 48; i++) { const a = i * 2.4, r = 0.32 * Math.sqrt((i + 0.5) / 48), d = norm([0, 1, 2].map((k) => f[k] + (x[k] * Math.cos(a) + y[k] * Math.sin(a)) * r) as V3); this.cells.push(cellAt(d)); } } return this.cells; }
   /** Behind the title: she hangs in the clear sky beside the planet, and comes and goes as the word says. Where the window leaves her no room beside it she hangs higher, so that all of her is in the picture. */
+  private astray = false;
   private attract(dt: number) {
     const w = this.world, t = this.time, c = this.cam, K = 1.44, o = c.see([0, 0, 0]), ball = (R * c.proj[5]) / Math.sqrt(Math.max(1, o[2] * o[2] - R * R)), d = this.r.disc(w, c).r + 0.05, room = (1 - o[0]) * c.aspect - d, up = Math.acos(clamp(room / (K * ball), 0, 1)), low = up > 0.66 ? up : 0.66, high = Math.max(low, Math.asin(clamp((1 - o[1] - d) / (K * ball), 0, 1)) - 0.02); // (on the first frame the camera is not there yet, and `up` is no number)
-    w.moon.nearTarget = w.recede ? 0 : 0.42 - 0.4 * Math.cos(t * 0.21); w.steer(this.r.beside(w, c, Math.min(high, low + 0.11 + 0.11 * Math.sin(t * 0.13)) || 0.8, K)); this.dir.zoom = 0; this.dir.yaw += (this.dir.calm ? 0 : 0.012) * dt;
+    w.moon.nearTarget = w.recede ? 0 : 0.42 - 0.4 * Math.cos(t * 0.21); const home = this.r.beside(w, c, Math.min(high, low + 0.11 + 0.11 * Math.sin(t * 0.13)) || 0.8, K), far = angle(w.moon.dir, home); if (this.hands.dragging) this.astray = true; else if (this.astray && far > 0.08) w.steer(slerp(w.moon.dir, home, 0.05 / far)); /* (somebody has played with her: she takes her time going back) */ else { this.astray = false; w.steer(home); } this.dir.zoom = 0; this.dir.yaw += (this.dir.calm ? 0 : 0.012) * dt;
   }
   private drain() {
     const w = this.world, ev = w.events; for (let i = 0; i < ev.length; i++) { const e = ev[i]; this.guard('picture of ' + e.type, () => this.r.event(e, w)); this.guard('sound of ' + e.type, () => this.audio.event(e, w, this.cam.focus)); if (this.mode === 'play') this.guard('story of ' + e.type, () => this.story(e)); } ev.length = 0;
@@ -169,14 +181,14 @@ export class Game implements Host {
     switch (e.type) {
       case 'say': this.bare(false); this.speech = this.ui.say(e.lines); break;
       case 'hint': this.guide.tell(e); break;
-      case 'look': this.dir.lookAt(e.at, e.zoom ?? 0.45, e.secs ?? 3); break;
+      case 'look': (this.dir as { lookAt(at: V3, zoom?: number, secs?: number, tilt?: number): void }).lookAt(e.at, e.zoom ?? 0.45, e.secs ?? 3, e.tilt); if (e.id && !w.complete) { this.r.fx.beckon = null; this.r.fx.beckon = e.id; } break; // (what we are to look at shines, or a wheel among stones is one more stone)
       case 'light': this.guide.progress(); this.dir.nudge(); break;
-      case 'douse': this.stats.douses++; break; case 'swim': this.stats.swims++; break; case 'board': case 'freed': case 'sluice': this.guide.progress(); break;
+      case 'douse': this.stats.douses++; break; case 'swim': if (w.t - (this.wet[e.who] ?? -99) > 8) this.stats.swims++; this.wet[e.who] = w.t; break; /* (who bobs about in one wave has got wet once) */ case 'board': case 'freed': case 'sluice': this.guide.progress(); break;
       case 'complete': if (this.finale) { this.finale.start(); break; } void this.finish(w); break;
     }
   }
   private async finish(w: World) {
-    const def = w.def, p = this.progress, old = p.done[def.id]; p.done[def.id] = old && old.secs < this.stats.secs ? old : { ...this.stats }; p.unlocked = Math.max(p.unlocked, Math.min(LEVELS.length - 1, this.index + 1)); p.last = Math.min(LEVELS.length - 1, this.index + 1); store(this.save);
+    const def = w.def, p = this.progress; p.done[def.id] = { ...this.stats }; /* this time, not the best one: it is no race, and the almanac tells what happened */ p.unlocked = Math.max(p.unlocked, Math.min(LEVELS.length - 1, this.index + 1)); p.last = Math.min(LEVELS.length - 1, this.index + 1); store(this.save);
     // Last lamp; whoever has somewhere to go goes there; the camera comes down beside her (the director does that by himself); what is still to be said is said; the last line stands
     // alone for a while; a breath; the plate. All of it in time that stops with the game: paused anywhere in here, it goes on from there.
     const here = () => this.world === w && this.mode === 'play', T = () => this.time; this.ui.hint(null); const t0 = T(); await this.sleep(0.7);
@@ -186,15 +198,15 @@ export class Game implements Host {
       await this.sleep(Math.max(LAST_LINE, 4.6 - (T() - t0))); // (a line counts as spoken once it has been up for as long as it takes to read, two and a half seconds at least)
     }
     while (here() && this.paused) await this.sleep(0.2); if (!here()) return; // (never on top of the pause menu)
-    this.bare(false); this.mode = 'complete'; this.input.release(); this.hands.reset(); this.audio.scene('between', def); this.ui.complete(def, this.index === LEVELS.length - 1);
+    this.bare(false); this.mode = 'complete'; this.input.release(); this.hands.reset(); this.audio.scene('between', def); this.ui.complete(def, this.index === LEVELS.length - 1, p.done[def.id]);
   }
   /** The last chapter ends itself: called by the finale once the moon has gone. */
   async ended() { const p = this.progress; p.finished = true; p.done.perigee = { ...this.stats }; p.unlocked = LEVELS.length - 1; p.last = 0; store(this.save); this.mode = 'ending'; this.hands.reset(); this.audio.scene('ending'); await this.ui.ending(); await this.toTitle(); }
   say(lines: string[], opt?: { speaker?: 'moon' | 'ebba'; slow?: boolean }) { return (this.speech = this.ui.say(lines, opt)); }
   private hud(hover: HudState['hover'], moonAway: HudState['moonAway']): HudState {
     const w = this.world, m = w.moon, F = this.finale, H = this.hands;
-    return { lamps: F?.phase === 'gone' ? [] : w.lamps.slice(0, w.def.lamps.length).map((l) => ({ id: l.id, lit: l.lit, saved: !l.lit && w.saved(l) })), walkers: H.walkers(), near: m.range[1] - m.range[0] > 0.01 && !F?.lockHud ? { value: m.nearTarget, min: m.range[0], max: m.range[1], mark: this.guide.mark } : null,
-      moonAway, hover, canHint: this.guide.canAsk, /* the setting silences what comes unasked, not an answer */ asking: this.guide.showing, waiting: w.walkers.some((x) => x.state === 'wait'), free: this.mode === 'free', paused: this.paused };
+    return { lamps: F?.phase === 'gone' || this.mode === 'free' /* (nothing to count) */ ? [] : w.lamps.slice(0, w.def.lamps.length).map((l) => ({ id: l.id, lit: l.lit, saved: !l.lit && w.saved(l) })), walkers: H.walkers(), near: m.range[1] - m.range[0] > 0.01 && !F?.lockHud ? { value: m.nearTarget, min: m.range[0], max: m.range[1], mark: this.guide.mark } : null,
+      moonAway, hover, canHint: this.guide.canAsk, /* the setting silences what comes unasked, not an answer */ asking: this.guide.showing, waiting: w.walkers.some((x) => x.state === 'wait'), free: this.mode === 'free', paused: this.paused, done: this.mode === 'play' && w.complete, held: H.held };
   }
 }
 /** How much longer the last line has the picture to itself, once there has been time to read it, s. (After 1.8 s the interface takes it down, unless the plate has come to stand beside it.) */

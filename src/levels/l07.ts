@@ -97,8 +97,8 @@ export const L07: LevelDef = {
     { kind: 'hut', at: go(tip, 36, 3.4), rot: 215, solid: 1.8 }, { kind: 'net_rack', at: go(tip, 78, 4), rot: 350, solid: 0.7 }, { kind: 'barrel', at: go(tip, 2, 3.2), solid: 0.4 }, { kind: 'bench', at: go(tip, 236, 4), rot: 250 }, { kind: 'gull', at: go(tip, 206, 4.8), rot: 230, s: 1.3 },
     // the Strand: what became of the last one
     { kind: 'whale_bones', at: go(pan, 200, 10.6), rot: 120, s: 1.35 }, { kind: 'driftwood', at: go(pan, 330, 10), rot: 40 }, { kind: 'crab', at: go(pan, 150, 9.4), rot: 80, s: 1.3 }, { kind: 'shell', at: go(pan, 174, 10), s: 1.4 }, { kind: 'kelp', at: go(pan, 262, 11), v: 1 }, { kind: 'kelp', at: go(pan, 276, 11.6), rot: 50 },
-    // the Saw
-    { kind: 'gull', at: S(1.8, 6.4), rot: 70, s: 1.4 }, { kind: 'gull', at: S(3.2, 5.7), rot: 120, s: 1.3 }, { kind: 'gull', at: S(-4.4, 5.4), rot: 20, s: 1.3 }, { kind: 'mooring_post', at: S(0.6, 7.6), s: 1.2 },
+    // the Saw: gulls, and nobody else
+    { kind: 'gull', at: S(1.8, 6.4), rot: 70, s: 1.4 }, { kind: 'gull', at: S(3.2, 5.7), rot: 120, s: 1.3 }, { kind: 'gull', at: S(-4.4, 5.4), rot: 20, s: 1.3 }, // (no mooring post beside the lamp: from above it is a small person in a striped jersey, and everybody asks who that is)
     // the Holm: somebody's summer grazing, and the mound they built for when it isn't
     ...[[250, 3.4], [300, 3.2], [342, 3.6], [215, 3.6], [20, 3.8]].map(([b, d], i): PropDef => ({ kind: 'sheep', at: go(holm, b, d), rot: 60 + i * 97, v: i % 2 })), { kind: 'gatepost', at: go(holm, WAY - 5.5, 13.4), s: 1.1 }, { kind: 'gatepost', at: go(holm, WAY + 5.5, 13.4), s: 1.1 },
     { kind: 'fence', at: go(holm, 128, 8), rot: 128 }, { kind: 'fence', at: go(holm, 140, 8.4), rot: 146 }, { kind: 'driftwood', at: go(holm, 322, 9), rot: 80, v: 1 }, { kind: 'scarecrow', at: go(holm, 186, 7.6), rot: 200 },
@@ -122,6 +122,7 @@ export const L07: LevelDef = {
     { on: 'event:board', after: 8, unless: 'call:saw|call:holm|call:kettle', hint: 'Tap a lamp. She steps off when he passes close to it.', until: 'called|event:alight' },
     ...([['saw', ahead(BAYSIDE, saw, 28)], ['holm', ahead(saw, holm, 20)], ['kettle', ahead(holm, kettle, 26)]] as [string, V3][]).map(([id, at]): Beat => ({ on: 'call:' + id, after: 0.2, unless: 'lamp:' + id, look: { at, zoom: 0.2, secs: 8 } })),
     { on: 'event:board', after: 27, unless: 'event:alight', hint: 'Drag the moon on past the lamp, until he is beside it.', until: 'event:alight' },
+    { on: 'lamp:saw', after: 1.4, say: 'Nobody lives on that one but gulls. They moved up for her.' },
     { on: 'lamp:saw|lamp:holm', after: 9, hint: 'Tap the whale, and bring him in to her.', until: 'called|boarded' },
     { on: by(holm, 32), after: 0.2, unless: 'lamp:holm', say: "It's a meadow, until I stand over it." },
     { on: 'event:saving', after: 0.3, say: "Not that one yet. Nobody gets out of there in a hurry." },

@@ -113,7 +113,7 @@ export const L08: LevelDef = {
   pools: [{ at: pond, r: 2.1, level: SEA }],
   camera: { at: ll(36, 11), zoom: 0 },   // the shell looks from 36° south of this
   // Afterwards she sits down in the garden that isn't there most of the time, on the bench by the pond; seen from the west, with the rest of the garden up behind her.
-  after: [{ to: bench, sit: true }], closing: { yaw: -80, zoom: 1.3 },
+  after: [{ to: bench, sit: true }, { join: { id: 'flora', at: hill(76, 12.4), age: 'child', speed: 1.1 }, to: bench, sit: true }], closing: { yaw: -80, zoom: 1.3 },
   props: [
     ...H.props.filter((p) => !['rowboat_old', 'net_rack', 'crate'].includes(p.kind)),
     // home, seventeen years on: she has started planting
@@ -143,7 +143,7 @@ export const L08: LevelDef = {
     { on: 'idle:20|time:45', unless: 'called', hint: 'Tap a lamp and she will go to it.', until: 'called' },
     { on: 'event:wait', after: 1.5, hint: 'Bring the moon high over the closed flower.', until: 'event:bloom' },
     { on: by(W(55), 2.4), after: 0.3, say: "Too far and it's shut. Too close and it drowns. I know the problem." },
-    { on: by(W(49), 2.2), after: 7, unless: 'lamp:water', hint: 'A flower stays open while she is standing on it.', until: 'lamp:water|moved' },
+    { on: by(W(49), 2.2), after: 7, unless: 'lamp:water', hint: 'A flower stays open while she stands on it. You can take the sea away now.', until: 'lamp:water|moved' },
     { on: by(W(73.6), 2.4), after: 0.5, unless: 'lamp:tea', say: 'Three more flowers, and one of me.' },
     // Stopped at the second of them, or the third, she has got away from the picture the moon was last put into, and a flower that is seen edgeways is hard to be over: so look at it, from above, with her and the moon.
     ...([[W(110), 'nursery'], [W(S5, -4.2), 'long']] as [V3, string][]).map(([p, at]) => ({ on: by(p, 2.2), after: 0.9, unless: 'lamp:tea', look: { at, zoom: 0.15, secs: 30 } })),

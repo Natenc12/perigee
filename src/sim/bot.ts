@@ -1,5 +1,5 @@
 // Plays a chapter from its script. Used by the test-suite, by authors, and by the in-game hint moon.
-import { R } from '../core/grid.ts';
+import { R, cellAt } from '../core/grid.ts';
 import { V3, angle, DEG, toLL } from '../core/math.ts';
 import type { BotStep, LevelDef } from './types.ts';
 import { STEP, World } from './world.ts';
@@ -21,6 +21,7 @@ export function check(w: World, cond: string): boolean {
     case 'open': return !!w.blooms.find((b) => b.id === v)?.solid || !!w.sluices.find((s) => s.id === v && s.k === 1);
     case 'idle': return ['idle', 'wait'].includes(who.state) && !who.goal;         // idle:<walker>
     case 'near': { const p = w.entityAt(arg); return !!p && angle(who.pos, p) * R < 1.6; } // near:<walker> <entity>
+    case 'on': return !!w.rafts.find((r) => r.id === arg)?.cells.includes(cellAt(who.pos)); // on:<walker> <raft>: near it may still be the bank
     case 'whale': { const h = w.whales[0], p = w.entityAt(v); return !!p && angle(h.at, p) * R < 3; } // whale:<entity>
     case 'event': return w.has(cond);
     case 'flame': return who.flame;
@@ -43,7 +44,7 @@ export function play(def: LevelDef, steps: BotStep[] = def.solution, opt: { verb
   };
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i]; let ok = true;
-    if ('moon' in s) { say(`moon → ${f(s.moon)}`); w.steer(s.moon); ok = tick(20, () => angle(w.moon.dir, s.moon) < 0.5 * DEG); tick(s.settle ?? 1.5); }
+    if ('moon' in s) { say(`moon → ${f(s.moon)}`); w.steer(s.moon); ok = tick(20, () => w.complete || angle(w.moon.dir, s.moon) < 0.5 * DEG); tick(s.settle ?? 1.5); }
     else if ('near' in s && typeof s.near === 'number') { say(`near → ${s.near}`); w.setNear(s.near); tick(s.settle ?? 2); }
     else if ('call' in s) { say(`call ${s.who ?? w.walkers[0].id} → ${typeof s.call === 'string' ? s.call : f(s.call)}`); w.call(s.call, s.who); const who = w.walkers.find((x) => x.id === (s.who ?? w.walkers[w.active].id))!; if (s.wait) ok = tick(s.wait, () => !who.goal && who.state !== 'light'); }
     else if ('until' in s) ok = tick(s.max, () => check(w, s.until));

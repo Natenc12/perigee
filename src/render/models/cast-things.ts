@@ -14,26 +14,26 @@ const block = (m: Mesh, rows: V3[][], c: (j: number) => RGB, emit = 0) => { cons
 // ---------------------------------------------------------------- lamps. Each has a body and a separate glass so the glass can be tinted when dark.
 // They are looked for from high up, so all three are built the same way: panes that widen upward and close in a pale sloping shoulder, and an iron cap too
 // small to hide it. Seen from the moon each is a light ring round a dark dot; nothing else on the planets is.
-export const FLAME_Y: Record<string, number> = { post: 0.615, stone: 0.255, shrine: 0.4, light: 2.1 };
+export const FLAME_Y: Record<string, number> = { post: 0.615, stone: 0.32, shrine: 0.4, light: 2.1 };
 /** Top of each lamp as drawn, for whoever has to hit one. */
-export const LAMP_TOP: Record<string, number> = { post: 0.86, stone: 0.47, shrine: 0.64, light: 2.62 };
+export const LAMP_TOP: Record<string, number> = { post: 0.86, stone: 0.535, shrine: 0.64, light: 2.62 };
 const iron2 = hx('#33364b'), paper = hx('#ffe2a6');
 /** The shade: rings of [y, half width, half depth], n-sided, and the ribs along its corners. */
 const shadeRings = (S: [number, number, number?][], n: number) => S.map(([y, x, z = x]) => sq(y, 1, n).map((p) => [p[0] * x, y, p[2] * z] as V3));
 const ribs = (m: Mesh, S: [number, number, number?][], n: number, r: number, c: RGB) => { const R0 = shadeRings(S, n); for (let i = 0; i < n; i++) rope(m, R0.map((q) => [q[i][0] * 1.015, q[i][1], q[i][2] * 1.015] as V3), r, 4, flat(c)); };
-const POST: [number, number][] = [[0.539, 0.054], [0.662, 0.09], [0.738, 0.05]], STONE: [number, number][] = [[0.176, 0.082], [0.282, 0.116], [0.352, 0.056]], SHRINE: [number, number, number][] = [[0.323, 0.09, 0.078], [0.432, 0.124, 0.108], [0.5, 0.07, 0.056]];
+const POST: [number, number][] = [[0.539, 0.054], [0.662, 0.09], [0.738, 0.05]], STONE: [number, number][] = [[0.241, 0.08], [0.347, 0.116], [0.417, 0.056]], SHRINE: [number, number, number][] = [[0.323, 0.09, 0.078], [0.432, 0.124, 0.108], [0.5, 0.07, 0.056]];
 F.lp_post = () => { const m = new Mesh();
   block(m, [sq(-0.12, 0.105, 6), sq(0.035, 0.1, 6), sq(0.04, 0.078, 6), sq(0.075, 0.07, 6)], (j) => (j === 1 ? stoneLo : stone));
   turned(m, [[0.046, 0.07], [0.043, 0.095], [0.026, 0.115], [0.022, 0.16], [0.03, 0.165], [0.03, 0.178], [0.019, 0.19], [0.0165, 0.44], [0.027, 0.448], [0.027, 0.46], [0.018, 0.47], [0.018, 0.5], [0.034, 0.525], [0.056, 0.533], [0.056, 0.54]], 10, (_u, v) => (Math.floor(v * 14) % 5 === 4 ? ironHi : iron));
   rope(m, [[-0.085, 0.425, 0], [0.085, 0.425, 0]], 0.0075, 6, flat(iron)); for (const s of [-1, 1]) m.ball(0.0125, { at: [s * 0.085, 0.425, 0], color: ironHi, smooth: true, seg: 7 });
   ribs(m, POST, 4, 0.0066, iron2); block(m, [sq(0.734, 0.054), sq(0.742, 0.062), sq(0.751, 0.06), sq(0.782, 0.028), sq(0.79, 0.033), sq(0.8, 0.028), sq(0.812, 0.012)], (j) => (j === 1 || j === 4 ? ironHi : iron2)); m.ball([0.014, 0.017, 0.014], { at: [0, 0.824, 0], color: ironHi, smooth: true, seg: 8 }); m.cone(0.007, 0.03, 6, { at: [0, 0.835, 0], color: iron }); return m; };
 F.lp_post_g = () => block(new Mesh(), shadeRings(POST, 4), () => paper, 1);
-/** The low one, for paths and cliff tops: dressed stone below, a paper lantern set on it. */
-F.lp_stone = () => { const m = new Mesh(), P = (y: number, h: number) => sq(y, h, 6), mo = hx('#7f8f78');
-  block(m, [P(-0.12, 0.125), P(0.03, 0.12), P(0.055, 0.095)], (j) => (j ? stone : stoneLo)); block(m, [P(0.05, 0.055), P(0.1, 0.05), P(0.13, 0.06)], (j) => (j ? stoneLo : mo)); block(m, [P(0.13, 0.075), P(0.15, 0.102), P(0.175, 0.098)], (j) => (j ? stone : stoneLo));
+/** The low one, for paths and cliff tops: a paper lantern on a short stone post. The post is half as wide as what it carries and a good deal paler than sand, or from above there is only a lamp's head, lying about. */
+F.lp_stone = () => { const m = new Mesh(), P = (y: number, h: number) => sq(y, h, 6), mo = hx('#7f8f78'), postHi = hx('#cfccca');
+  block(m, [P(-0.12, 0.125), P(0.022, 0.12), P(0.045, 0.092)], (j) => (j ? stone : stoneLo)); block(m, [P(0.04, 0.05), P(0.11, 0.04), P(0.2, 0.042), P(0.212, 0.056)], (j) => (j ? postHi : mo)); block(m, [P(0.21, 0.07), P(0.224, 0.094), P(0.24, 0.09)], (j) => (j ? stone : stoneLo));
   for (const [a, y, r] of [[0.4, 0.05, 0.1], [2.6, 0.045, 0.104], [4.4, 0.052, 0.094]]) m.ball([0.034, 0.012, 0.024], { at: [Math.sin(a) * r, y, Math.cos(a) * r], rot: [0, a, 0], color: mo, seg: 6 });
   ribs(m, STONE, 6, 0.0062, iron2);
-  block(m, [P(0.348, 0.062), P(0.357, 0.074), P(0.366, 0.071), P(0.396, 0.03), P(0.404, 0.02)], (j) => (j === 1 ? ironHi : iron2)); turned(m, [[0.013, 0.402], [0.0215, 0.417], [0.0215, 0.428], [0.013, 0.44], [0.0001, 0.468]], 8, flat(ironHi)); return m; };
+  block(m, [P(0.413, 0.062), P(0.422, 0.074), P(0.431, 0.071), P(0.461, 0.03), P(0.469, 0.02)], (j) => (j === 1 ? ironHi : iron2)); turned(m, [[0.013, 0.467], [0.0215, 0.482], [0.0215, 0.493], [0.013, 0.505], [0.0001, 0.533]], 8, flat(ironHi)); return m; };
 F.lp_stone_g = () => block(new Mesh(), shadeRings(STONE, 6), () => paper, 1);
 /** The wayside one: a paper house on four legs under a scrap of roof, with a straw rope round it. */
 F.lp_shrine = () => { const m = new Mesh(), w = hx('#7a5b46'), wl = hx('#96735a'), rf = hx('#414a69'), rh = hx('#6d79a0');
@@ -59,6 +59,14 @@ F.hearth = () => { const m = new Mesh(), rust = hx('#5a4650'), log = hx('#7a5642
   rope(m, Array.from({ length: 19 }, (_, i) => { const a = (i / 18) * TAU; return [Math.sin(a) * 0.147, 0.232, Math.cos(a) * 0.147] as V3; }), 0.0085, 5, flat(ironHi));
   for (const [a, t] of [[0.3, 0.05], [1.5, 0.075], [2.5, 0.06]]) { const s = Math.sin(a), c = Math.cos(a); rope(m, [[-s * 0.105, 0.17, -c * 0.105], [s * 0.1, 0.18 + t, c * 0.1]], 0.02, 6, (_u, v) => (v > 0.85 ? hx('#d9b98c') : v < 0.4 ? rust : log)); } return m; };
 F.hearth_coals = () => { const m = new Mesh(); m.lathe([[0.112, 0.15], [0.08, 0.186], [0, 0.2]], 9, { color: '#ff7a34', emit: 0.95 }); for (let i = 0; i < 8; i++) { const a = i * 2.4, r = 0.03 + 0.008 * i; m.ball([0.024, 0.018, 0.022], { at: [Math.sin(a) * r, 0.186 - r * 0.22, Math.cos(a) * r], color: i & 1 ? '#ffb45a' : '#ff8f40', emit: 1, seg: 5 }); } return m; };
+/** Flora at four, asleep on a mat by the fire: her yellow coat over her, her knees drawn up, her head on her arm. Face toward +Z. Yellow enough to be found from as far off as the whole island is seen, for somebody is going to be told about her. */
+F.sleeper = () => { const m = new Mesh(), y = I.mustard, hi = I.mustardHi, hair = hx('#4a2a24'), s = { smooth: true };
+  m.ball([0.3, 0.016, 0.17], { at: [0.01, 0.012, 0], color: I.indigo, seg: 14, ...s }); m.ball([0.27, 0.017, 0.142], { at: [0.01, 0.015, 0], color: I.indigoHi, seg: 14, ...s }); m.ball([0.088, 0.03, 0.082], { at: [-0.18, 0.036, 0.005], color: I.cream, seg: 10, ...s });
+  m.ball([0.15, 0.085, 0.1], { at: [-0.01, 0.066, -0.012], color: y, emit: 0.3, seg: 14, ...s }); m.ball([0.12, 0.078, 0.1], { at: [0.115, 0.056, 0.0], color: y, emit: 0.3, seg: 14, ...s }); m.ball([0.085, 0.056, 0.066], { at: [0.095, 0.05, 0.088], color: hi, emit: 0.3, seg: 12, ...s });
+  rope(m, [[-0.12, 0.105, 0.052], [-0.03, 0.125, 0.058], [0.06, 0.112, 0.07], [0.15, 0.088, 0.066]], 0.0075, 5, flat(I.mustardLo)); rope(m, [[-0.1, 0.07, 0.07], [-0.06, 0.05, 0.12], [-0.13, 0.044, 0.13]], 0.026, 7, flat(hi)); m.ball(0.021, { at: [-0.145, 0.05, 0.13], color: I.skin, seg: 8, ...s });
+  for (const [x, z] of [[0.2, 0.075], [0.225, 0.035]]) m.ball([0.032, 0.026, 0.04], { at: [x, 0.036, z], color: '#6b4332', seg: 8, ...s });
+  m.ball([0.078, 0.074, 0.078], { at: [-0.185, 0.102, 0.012], color: '#e2b48c', emit: 0.12, seg: 14, ...s }); m.ball([0.087, 0.083, 0.08], { at: [-0.194, 0.11, -0.012], color: hair, seg: 14, ...s }); m.ball([0.034, 0.026, 0.034], { at: [-0.262, 0.1, -0.05], color: hair, seg: 9, ...s });
+  for (const x of [-0.206, -0.16]) rope(m, [[x - 0.013, 0.098, 0.084], [x, 0.093, 0.0885], [x + 0.013, 0.098, 0.084]], 0.0042, 4, flat(hair)); return m; };
 /** Where its flames stand. */
 export const HEARTH_Y = 0.255;
 
@@ -107,8 +115,8 @@ F.c_rope = () => rope(new Mesh(), [[0, -0.02, 0], [0, 0.5, 0], [0, 1.02, 0]], 0.
 const petal = (paint: Paint, wide: number, cup: number, tip: number) => { const nU = 12, nV = 10; return sheet(new Mesh(), Array.from({ length: nU + 1 }, (_, i) => { const u = i / nU, w = wide * Math.pow(Math.sin(Math.PI * Math.pow(lerp(0.035, 1, u), tip)), 0.75) + (u < 0.1 ? 0.05 : 0); return Array.from({ length: nV + 1 }, (_, j) => { const v = (j / nV) * 2 - 1; return [u + 0.05 * u * (1 - v * v), cup * v * v * Math.sin(Math.PI * u) + 0.05 * Math.sin(u * Math.PI) - 0.07 * u * u + 0.012 * Math.cos(v * 9) * u, -v * w] as V3; }); }), paint, { closed: false }); };
 F.bl_petal = drawnAt(0.35, () => petal((u, v) => { const q = Math.abs(u * 2 - 1), e = 0.05 + 0.2 * (1 - v) ** 2; if (q > 0.8) return [...hx('#cfa5bf'), 0.04]; if (q < 0.1 && v < 0.8) return [...hx('#c9b3a8'), e]; if (Math.abs(q - 0.45) < 0.1 && v < 0.6 && v > 0.16) return [...hx('#d8cdd6'), e]; return [...mixc(hx('#d0dab8'), hx('#e6e2ea'), smooth(0.05, 0.42, v)), e]; }, 0.46, 0.07, 0.72));
 F.bl_leaf = drawnAt(0.35, () => petal((u, v) => (Math.abs(u * 2 - 1) < 0.12 ? hx('#a9c79a') : Math.abs(u * 2 - 1) > 0.8 ? hx('#345e52') : v > 0.5 ? hx('#5f8f72') : hx('#4a7763')), 0.4, 0.05, 0.62));
-F.bl_vine = () => { const m = new Mesh(); for (let k = 0; k < 3; k++) rope(m, Array.from({ length: 9 }, (_, i) => { const t = i / 8, a = (t + k / 3) * TAU; return [Math.sin(a) * 0.014, -0.03 + t * 1.06, Math.cos(a) * 0.014] as V3; }), 0.0125, 6, flat([hx('#4b6b55'), hx('#3c5a4c'), hx('#5f8263')][k])); return m; };
-F.bl_bud = () => { const m = new Mesh(); rope(m, [[0, 0, 0], [0.004, -0.05, 0.002], [0, -0.09, 0]], 0.0042, 5, flat(hx('#4b6b55'))); turned(m, [[0.0001, -0.235], [0.0085, -0.21], [0.021, -0.165], [0.0225, -0.135], [0.013, -0.1], [0.0001, -0.088]], 10, (u, v) => (v < 0.45 ? (Math.sin(u * TAU * 5 + v * 9) > 0 ? hx('#cdb9c9') : hx('#a893b0')) : hx('#54785f'))); return m; };
+F.bl_vine = () => { const m = new Mesh(); for (let k = 0; k < 3; k++) rope(m, Array.from({ length: 9 }, (_, i) => { const t = i / 8, a = (t + k / 3) * TAU; return [Math.sin(a) * 0.014, -0.03 + t * 1.06, Math.cos(a) * 0.014] as V3; }), 0.0125, 6, flat([hx('#64896a'), hx('#50745c'), hx('#7da07a')][k])); return m; };
+F.bl_bud = () => { const m = new Mesh(); rope(m, [[0, 0, 0], [0.004, -0.05, 0.002], [0, -0.09, 0]], 0.0042, 5, flat(hx('#4b6b55'))); turned(m, [[0.0001, -0.2], [0.012, -0.178], [0.029, -0.138], [0.031, -0.108], [0.018, -0.076], [0.0001, -0.066]], 10, (u, v) => (v < 0.45 ? [...(Math.sin(u * TAU * 5 + v * 9) > 0 ? hx('#f0dfe8') : hx('#d3b4cf')), 0.5] : hx('#54785f'))); return m; };
 /** The small open flowers along the edge: six petals and a lit heart. */
 F.bl_star = () => { const m = new Mesh(); for (let k = 0; k < 6; k++) { const a = (k / 6) * TAU, c = Math.cos(a), s = Math.sin(a); const at = (r: number, w: number, y: number): V3 => [s * r + c * w, y, c * r - s * w]; sheet(m, [[at(0.008, 0.006, 0.004), at(0.008, 0, 0.002), at(0.008, -0.006, 0.004)], [at(0.036, 0.0165, 0.02), at(0.036, 0, 0.012), at(0.036, -0.0165, 0.02)], [at(0.062, 0.0125, 0.026), at(0.064, 0, 0.02), at(0.062, -0.0125, 0.026)], [at(0.084, 0.001, 0.018), at(0.086, 0, 0.017), at(0.084, -0.001, 0.018)]].reverse(), (_u, v) => (v > 0.66 ? [...hx('#f6e59a'), 0.7] : [...hx('#fbf4f4'), 0.35]), { closed: false }); } m.ball([0.011, 0.012, 0.011], { at: [0, 0.014, 0], color: '#ffe89a', emit: 1, smooth: true, seg: 7 }); return m; };
 /** The old stock the vine grows from, one on each bank: a knotted crown in a rosette of broad leaves. Path runs toward +Z. */

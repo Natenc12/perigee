@@ -50,7 +50,7 @@ export const L02: LevelDef = {
     { id: 'a', at: go(step, OUT + 90, 2), h: 3 }, { id: 'b', at: go(gate, OUT + 180, 2.2), kind: 'stone', h: 3 }, { id: 'c', at: rim(MILL, 87.6), kind: 'stone', h: 3 },
     { id: 'd', at: rim(PINES, 87.8), kind: 'stone', h: 3 }, { id: 'e', at: farLamp, h: 3 },
   ],
-  camera: { at: VIEW, zoom: 0, tilt: 38, yaw: 28.3 },
+  camera: { at: VIEW, zoom: 0, tilt: 38, yaw: 28.3 }, closing: { yaw: 262, zoom: 1.6, tilt: 52 },   // round to her front: she waves, and from behind nobody would know it
   props: [
     ...H.props, ...posts,
     { kind: 'scarecrow', at: H.at(292, 10.8), rot: 180 },

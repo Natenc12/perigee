@@ -131,7 +131,7 @@ export const L05: LevelDef = {
     { id: 'dock', at: LOW, kind: 'stone' }, { id: 'stack', at: K.at(-20.2, 0.4), h: 3, last: true },
   ],
   camera: { at: ll(33, 28), zoom: 0 },   // the shell looks from 36° south of this
-  closing: { at: K.at(-9.7, -1.2), yaw: -20, tilt: 36, zoom: 1.4 },   // she and the last lamp in front, and across the raft the other one, dry in its bowl with the sea standing all round
+  closing: { at: K.at(-9.7, -1.2), yaw: -20, tilt: 44, zoom: 1.1 },   // she and the last lamp in front, and across the raft the whole round of the bowl with the other one dry in it, the sea standing about it as far as the edge of the world
   props: [
     ...H.props,
     // the rock behind the Cup

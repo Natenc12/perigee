@@ -30,19 +30,19 @@ export class Voice {
       l.done?.();
     }
     if (gen !== this.gen) return; this.running = false; const last = this.cur; // the last line stays a little longer than it must, unless somebody has something practical to say
-    if (last) { await (this.wait = this.c.clock.wait(this.want !== null ? 0.2 : 1.8)).p; if (gen !== this.gen || this.running) return; if (this.cur === last && this.kept !== last) { this.retire(last); this.cur = null; if (this.want !== null) { await this.c.clock.wait(0.4).p; if (gen !== this.gen || this.running) return; } } }
+    if (last) { await (this.wait = this.c.clock.wait(this.want !== null ? 1.1 : 1.8)).p; if (gen !== this.gen || this.running) return; if (this.cur === last && this.kept !== last) { this.retire(last); this.cur = null; if (this.want !== null) { await this.c.clock.wait(0.4).p; if (gen !== this.gen || this.running) return; } } }
     this.settle();
   }
-  /** Choose a lower corner for a line, and its measure: whichever hides least of what matters. Inside one speech the corner only changes for a good reason. */
+  /** Choose a corner for a line, a lower one if it can be, and its measure: whichever hides least of what matters. Inside one speech the corner only changes for a good reason. */
   private place(e: HTMLElement, fresh: boolean) {
     const S = spots(this.c.host), marks = this.c.marks(), ws = [...e.querySelectorAll('.w')], room = this.edge - 16; e.classList.remove('on-sea'); let best = Infinity, pick = ['l', ''], over = 0;
     for (const slim of [false, true]) {
       e.dataset.at = 'l' + (slim ? ' slim' : ''); e.style.width = ''; const x0 = e.getBoundingClientRect().left; e.style.maxWidth = this.edge < innerWidth ? Math.max(150, room - x0) + 'px' : ''; const cut = () => (e.style.width = Math.ceil(Math.max(...ws.map((x) => x.getBoundingClientRect().right)) - x0 + 1) + 'px'); let w = cut();
       { const q = e.getBoundingClientRect(), m = marks.filter((k) => k.left < q.right + 6 && k.right > q.left && k.top < q.bottom && k.bottom > q.top && k.left > x0 + 130); if (m.length) { e.style.width = ''; e.style.maxWidth = Math.min(...m.map((k) => k.left)) - x0 - 8 + 'px'; w = cut(); } } // the distance scale comes down this far on a small telephone: stop short of it
       // a balanced paragraph is narrower than its measure: shrink the box to the words
-      for (const side of ['l', 'r']) {
-        e.dataset.at = side + (slim ? ' slim' : ''); const q = e.getBoundingClientRect(), b = { left: q.left, top: q.top, right: q.right, bottom: q.bottom }, on = onWorld(this.c.host, b);
-        const v = cost(b, S, marks) + (slim ? 2.5 : 0) + (side === 'r' ? 1.2 : 0) + (side !== this.side ? (fresh ? 0.6 : 3) : 0) + on * 1.5 + (q.right > room ? 99 : 0); if (v < best) { best = v; pick = [e.dataset.at!, w]; over = on; }
+      for (const high of innerHeight > innerWidth ? [false, true] : [false]) for (const side of ['l', 'r']) { // (a tall window has room at the top too, for when the moon is down where the words go)
+        e.dataset.at = side + (high ? ' top' : '') + (slim ? ' slim' : ''); const q = e.getBoundingClientRect(), b = { left: q.left, top: q.top, right: q.right, bottom: q.bottom }, on = onWorld(this.c.host, b);
+        const v = cost(b, S, marks) + (slim ? 2.5 : 0) + (high ? 4.5 : 0) + (side === 'r' ? 1.2 : 0) + (side !== this.side ? (fresh ? 0.6 : 3) : 0) + on * 1.5 + (q.right > room ? 99 : 0); if (v < best) { best = v; pick = [e.dataset.at!, w]; over = on; }
       }
     }
     e.dataset.at = pick[0]; e.style.width = pick[1]; this.side = pick[0][0]; e.classList.toggle('on-sea', over > 0.15);
@@ -63,7 +63,7 @@ export class Voice {
     if (this.shown !== null) { // the slip keeps its words until it cannot be seen any more, however slowly the pictures come
       this.shown = null; this.life?.end(); this.life = null; this.watch?.(); this.watch = null; this.hintEl.classList.remove('on'); this.about(null); this.going = true; void Promise.allSettled(this.hintEl.getAnimations().map((a) => a.finished)).then(() => { this.going = false; this.hintEl.replaceChildren(); this.settle(); }); return;
     }
-    if (t === null) { if (this.want !== null && this.cur && !this.running) this.wait?.end(); return; }
+    if (t === null) return; // (a click may bring a prompt, but what she has just said keeps its time)
     if (this.going) return; // (the one before has not quite gone: this one comes after it)
     this.shown = t; this.print(); this.hintEl.classList.add('on'); this.about(gestureOf(t)); this.renew(); let since = 0; this.watch = this.c.clock.add((dt) => { if (!this.c.clock.held && (since += dt) > 0.5) { since = 0; this.shift(); } });
   }

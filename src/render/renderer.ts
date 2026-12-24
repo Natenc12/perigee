@@ -1,6 +1,6 @@
 // Conducts a frame: shadow → planet → props → sea → moon & glows → print.
-import { R } from '../core/grid.ts';
-import { M4, V3, angle, cross, dot, len, lerp, lookAt, mad, mul4, norm, ortho, sat, scale, sub, anyPerp, clamp, damp, smooth } from '../core/math.ts';
+import { R, sample } from '../core/grid.ts';
+import { DEG, M4, V3, angle, cross, dot, len, lerp, lookAt, mad, mul4, norm, ortho, sat, scale, sub, anyPerp, clamp, damp, smooth } from '../core/math.ts';
 import type { World } from '../sim/world.ts';
 import type { Camera } from './camera.ts';
 import { GL, bindTex, buildingPrograms, checkPrograms, noiseTexture, texture } from './gl.ts';
@@ -11,7 +11,7 @@ import { FLAME_Y } from './models/cast-things.ts';
 import { dress } from './dress.ts';
 import { Fx } from './fx.ts';
 import type { GameEvent } from '../sim/types.ts';
-import { PALETTES, Palette, rgb } from './palette.ts';
+import { ECLIPSE, PALETTES, Palette, rgb } from './palette.ts';
 import { Planet } from './planet.ts';
 import { Post } from './post.ts';
 import { Disc, Sky } from './sky.ts';
@@ -25,6 +25,8 @@ export interface GhostMoon { dir: V3; a: number; from?: V3 | null; near?: number
 export interface MoonDisc extends Disc { front: boolean; over: number }
 /** Drawn size far out, at the ordinary distance, and at perigee. Perspective alone would do the opposite in front of the world. */
 const GROW: [number, number, number] = [0.76, 1, 1.34];
+/** How far the line of her night has come over her when she stands before the world: a third of her is left. */
+const NIGHT = 0.33;
 
 export class Renderer {
   readonly gl: GL; readonly planet: Planet; readonly batches: Batches; readonly post: Post; readonly sky: Sky; readonly actors: Actors; readonly fx: Fx;
@@ -51,31 +53,38 @@ export class Renderer {
   /** Prepare GPU state for a world: mesh, static props. Generator yields progress 0..1. */
   *load(w: World) {
     this.setPalette(w.def.palette); this.batches.clear(); const g = this.planet.build(w, this.quality); for (let s = g.next(); !s.done; s = g.next()) yield s.value * 0.95;
-    dress(w, this.batches); this.actors.load(w); this.fx.load(w); for (const k of this.batches.cutAhead()) yield 0.95 + 0.05 * k; this.glass = -1; this.wiped.clear(); yield 1;
+    dress(w, this.batches); this.actors.load(w); this.fx.load(w); for (const k of this.batches.cutAhead()) yield 0.95 + 0.05 * k; this.glass = -1; this.wiped.clear(); this.planet.pull = 0; /* (whoever let go of her in the last chapter is not holding her in this one) */ yield 1;
   }
   /** World events, forwarded by the shell each step. */
   event(e: GameEvent, w: World) { this.actors.event(e, w); this.fx.event(e, w); }
   resize(cssW: number, cssH: number, dpr: number) {
     const w = Math.max(2, Math.round(cssW * dpr)), h = Math.max(2, Math.round(cssH * dpr)), k = this.scale * this.plate, W = Math.max(2, Math.round(w * k)), H = Math.max(2, Math.round(h * k)); if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
-    // Four samples a pixel cost the most memory of anything here. A plate already finer than the screen needs only two: 1.45² × 2 is more than 4.
-    this.post.resize(W, H, this.quality > 1 ? (k > 1.2 || W * H > 5e6 ? 2 : 4) : this.quality ? 2 : 0); this.px = H / Math.max(1, cssH);
+    // Four samples a pixel cost the most memory of anything here. A plate already finer than the screen needs only two (1.45² × 2 is more than 4), and so does one of three million pixels and more, whose steps are too small to see.
+    this.post.resize(W, H, this.quality > 1 ? (k > 1.2 || W * H > 3e6 ? 2 : 4) : this.quality ? 2 : 0); this.px = H / Math.max(1, cssH);
+  }
+
+  /** 0..1: how far the day has gone out behind her (noon's palette only). It comes and goes in a second or two, as it does. */ private cover = 0;
+  /** The colours of this frame: the palette's own, or on their way to an eclipse. */
+  private colours(w: World, time: number) {
+    const s = w.sun, to = s?.scorch ? 1 - smooth(3.2 * DEG, 5.2 * DEG, angle(w.moon.dir, s.dir)) : 0, late = time - this.lastT; this.cover = !s?.scorch ? 0 : Math.abs(late) > 0.3 ? to /* nobody was looking meanwhile */ : damp(this.cover, to, 2.2, late); if (this.cover < 0.004) return this.col;
+    const c = { ...this.col }, k = this.cover * ECLIPSE.all; for (const n of ['skyTop', 'sky', 'skyLow', 'light', 'fill', 'halo'] as const) { const q = rgb(ECLIPSE[n]); c[n] = this.col[n].map((x, i) => lerp(x, q[i], k)); } return c;
   }
 
   render(w: World, cam: Camera, o: FrameOpts) {
-    const gl = this.gl; if (gl.isContextLost()) return; const P = this.pal, C = this.col, { batches } = this;
+    const gl = this.gl; if (gl.isContextLost()) return; const P = this.pal, C = this.colours(w, o.time), { batches } = this;
     this.lights.length = 0; batches.begin(); this.actors.collect(w, cam, o); this.fx.collect(w, cam, o); batches.upload(); this.planet.upload(w, o.dt);
     const shine = this.shine(w, cam), key = w.sun?.scorch ? w.sun.dir : shine;
     // shadow camera: parallel rays over the whole globe
     const eye = scale(key, 30), up = Math.abs(key[1]) > 0.95 ? anyPerp(key) : ([0, 1, 0] as V3), S = R + 1.9; mul4(ortho(-S, S, -S, S, 16, 33), lookAt(eye, [0, 0, 0], up), this.shM);
     const u = this.ub; u.set(cam.vp, 0); u.set(this.shM, 16); let k = 32; const v4 = (a: ArrayLike<number>, b: number) => { u[k++] = a[0]; u[k++] = a[1]; u[k++] = a[2]; u[k++] = b; };
     v4(cam.eye, 0); v4(shine, w.moonR); v4(w.sun?.dir ?? [0, 1, 0], w.sun?.scorch ? 1 : 0); v4([o.time, o.dt, w.moon.near], 1); const ec = w.sun?.scorch ? w.eclipse() : null; v4(ec?.at ?? [0, 1, 0], ec ? ec.r : 0); v4([this.post.w, this.post.h, 1 / this.post.w], 1 / this.post.h);
-    v4(C.light, P.key); v4(C.fill, P.amb); v4(C.shade, P.top); v4(C.ink, 0); v4(C.lamp, P.lampK); v4(C.halo, P.bloom);
+    v4(C.light, P.key * lerp(1, ECLIPSE.key, this.cover)); v4(C.fill, P.amb); v4(C.shade, P.top); v4(C.ink, 0); v4(C.lamp, P.lampK); v4(C.halo, P.bloom);
     const L = this.lights.map((l) => ({ l, s: l.k * l.r - Math.max(0, len(sub(l.p, cam.eye)) - cam.dist + R * 0.3) * 0.12 })).sort((a, b) => b.s - a.s).slice(0, 16).map((x) => x.l);
     for (let i = 0; i < 16; i++) L[i] ? v4(L[i].p, L[i].r) : v4([0, 0, 0], 0); for (let i = 0; i < 16; i++) L[i] ? v4(L[i].c, L[i].k) : v4([0, 0, 0], 0); new Int32Array(u.buffer, k * 4, 1)[0] = L.length;
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, u); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.ubo);
     bindTex(gl, 0, null); gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb); gl.viewport(0, 0, this.shRes, this.shRes); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3); this.planet.drawShadow(key); batches.draw(true); gl.disable(gl.POLYGON_OFFSET_FILL);
     this.post.begin(); bindTex(gl, 0, this.shTex);
-    this.planet.lamps(w, L, cam.eye); bindTex(gl, 0, this.shTex); this.planet.drawWater(C, cam.eye, cam.vp, this.actors.hulls); this.planet.drawTerrain(C, P === PALETTES.ice ? 1 : 0, cam.eye, cam.vp); batches.draw(); this.actors.drawOpaque(w, cam, o); gl.depthFunc(gl.LEQUAL); this.sky.draw(cam.inv, C, P.stars); gl.depthFunc(gl.LESS);
+    this.planet.lamps(w, L, cam.eye); bindTex(gl, 0, this.shTex); this.planet.drawWater(C, cam.eye, cam.vp, this.actors.hulls); this.planet.drawTerrain(C, P === PALETTES.ice ? 1 : 0, cam.eye, cam.vp); batches.draw(); this.actors.drawOpaque(w, cam, o); gl.depthFunc(gl.LEQUAL); this.sky.draw(cam.inv, C, Math.max(P.stars, ECLIPSE.stars * smooth(0.35, 1, this.cover))); gl.depthFunc(gl.LESS);
     gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); bindTex(gl, 0, this.shTex); this.planet.drawWater(C, cam.eye, cam.vp);
     gl.depthMask(false); this.actors.drawBlend(w, cam, o); this.fx.drawBlend(w, cam, o);
     this.heavens(w, cam, o);
@@ -111,17 +120,28 @@ export class Renderer {
   }
   /** How far from the middle of the planet a thing at `at` really stands: a vessel on its water, everything else on whatever is underfoot there, be it ground, a deck or ice. */
   private stand(w: World, at: V3) { for (const v of w.boats) if (dot(v.at, at) > 0.99999) return R + v.alt; for (const v of w.whales) if (dot(v.at, at) > 0.99999) return R + v.alt; return R + w.footing(at); }
-  /** Where her paper is wiped thin so that what lies behind it can be seen: somebody, their boat, a lamp still to be lit. Only there; the rest of her stays whole. Four numbers each: x, y from her middle and reach, in plate pixels, and how clear. */
+  /** Where her paper is cut away so that what she would hide can be seen: somebody, their boat, the mark of a lamp still to be lit. Only a few pixels round each; the rest of her stays whole. Four numbers each: x, y from her middle and reach (below zero: with a clean edge), in plate pixels, and how clear.
+   *  (Behind the world she has only her broken ring, and that must not run round anybody's neck.) `beset`: 0..1, how squarely she hangs before one of them. */
   private wipe(w: World, cam: Camera, m: MoonDisc, dt: number) {
-    const H = this.holes, M = this.badges, half = this.post.h * 0.5, asp = cam.proj[5] / cam.proj[0]; let n = 0; this.marks = 0; if (!m.front || m.w <= 0) return 0;
-    const at = (key: object, d: V3, r: number, on: boolean, size: number, room: number, mark = false) => {
+    const H = this.holes, half = this.post.h * 0.5, asp = cam.proj[5] / cam.proj[0]; let n = 0; this.beset = 0; if (m.w <= 0) return 0;
+    const at = (key: object, d: V3, r: number, on: boolean, size: number, room: number, clean = false) => {
       const k0 = this.wiped.get(key) ?? 0, k = damp(k0, on ? 1 : 0, 6, dt); this.wiped.set(key, k); const s = k * smooth(R * 0.88, R * 0.99, dot(d, cam.eye)); if (s < 0.01 || n === 8) return;
-      const p = this.project(cam, scale(d, r)), x = (p.x - m.x) * asp * half, y = (p.y - m.y) * half, reach = ((size * cam.proj[5]) / p.w) * half + room * this.px; if (p.w <= 0 || Math.hypot(x, y) > m.r * half + reach) return; H.set([x, y, reach, s], n++ * 4); if (mark && this.marks < 4) M.set([x, y, -19 * this.px, s], this.marks++ * 4);
+      const p = this.project(cam, scale(d, r)), x = (p.x - m.x) * asp * half, y = (p.y - m.y) * half, reach = ((size * cam.proj[5]) / p.w) * half + room * this.px; if (p.w <= 0 || Math.hypot(x, y) > m.r * half + reach) return; this.beset = Math.max(this.beset, s * smooth(1.05, 0.8, Math.hypot(x, y) / (m.r * half))); H.set([x, y, clean ? -reach : reach, s], n++ * 4);
     };
-    for (const e of w.walkers) at(e, e.pos, R + e.alt + 0.3, true, 0.62, 30); for (const b of w.boats) at(b, b.at, R + b.alt + 0.1, true, 0.7, 24); for (const b of w.whales) at(b, b.at, R + b.alt + 0.1, true, 1.3, 20);
-    for (const l of w.lamps) at(l, l.at, R + l.ground + (FLAME_Y[l.kind] ?? FLAME_Y.post), !l.lit, 0.3, 32, true); return n;
+    for (const e of w.walkers) at(e, e.pos, R + e.alt + 0.3, true, 0.42, 5); for (const b of w.boats) at(b, b.at, R + b.alt + 0.1, true, 0.5, 5); for (const b of w.whales) at(b, b.at, R + b.alt + 0.1, true, 1.1, 4);
+    if (m.front) for (const l of w.lamps) { const h = R + l.ground + (FLAME_Y[l.kind] ?? FLAME_Y.post), u = (cam.proj[5] * half) / (Math.max(0.05, this.project(cam, scale(l.at, h)).w) * this.px); at(l, l.at, h, !l.lit, 0, 12 * (this.fx['touch'] ? 1.35 : 1) * lerp(1, 0.64, smooth(48, 135, u)) /* just its mark (see Fx.signs), and nothing of the light on the ground round it */, true); } return n;
   }
-  /** …and round the mark an unlit lamp wears, a clean hole of its own size in the paper over the sky. */ private badges = new Float32Array(32); private marks = 0; private holes = new Float32Array(32); private wiped = new Map<object, number>();
+  private beset = 0;
+  /** What stands behind nine places of her disc, or behind eight on its rim: how much of it is land. `up`: also land that only rises over the edge of the world, a hill or a headland. */
+  private land(w: World, cam: Camera, m: MoonDisc, up: boolean) {
+    const q = cam.inv, e = cam.eye, asp = cam.proj[5] / cam.proj[0]; let n = 0; for (let i = up ? 0 : 1; i < 9; i++) {
+      const r = i ? m.r * (up ? 0.72 : 1) : 0, x = m.x + (Math.cos(i * 0.7853982) * r) / asp, y = m.y + Math.sin(i * 0.7853982) * r, k = 1 / (q[3] * x + q[7] * y + q[11] + q[15]), d = norm([(q[0] * x + q[4] * y + q[8] + q[12]) * k - e[0], (q[1] * x + q[5] * y + q[9] + q[13]) * k - e[1], (q[2] * x + q[6] * y + q[10] + q[14]) * k - e[2]]);
+      const b = -dot(e, d), h2 = dot(e, e) - b * b, on = (t: number) => { const p = mad(e, d, t), l = len(p); return l - R < Math.max(up ? 0 : -9, sample(w.ground, scale(p, 1 / l))); };
+      if (up ? on(b) || on(b - 2) || on(b + 2) : h2 < R * R && sample(w.ground, norm(mad(e, d, b - Math.sqrt(R * R - h2)))) > w.sea) n++;
+    } return n / (up ? 9 : 8);
+  }
+  private shore = 0;
+  private holes = new Float32Array(32); private wiped = new Map<object, number>();
   /** Which way her face is turned: a little toward the world, whatever side of it she is on, and rolled as if she went round it on a track. */
   private face(cam: Camera, m: Disc) {
     const q = cam.vp, k = q[15] || 1, asp = cam.proj[5] / cam.proj[0]; let x = (q[12] / k - m.x) * asp, y = q[13] / k - m.y; const l = Math.hypot(x, y), t = 0.36 * smooth(0, 1.1, l); if (l > 1e-5) { x /= l; y /= l; }
@@ -131,38 +151,61 @@ export class Renderer {
     for (let i = 0; i < 3; i++) { F[i * 3] = cr * X[i] + sr * Y[i]; F[i * 3 + 1] = -sr * X[i] + cr * Y[i]; F[i * 3 + 2] = Z[i]; } return F;
   }
   private faceM = new Float32Array(9);
-  /** She wanes as she comes in over the edge of the world: from the inside out, a crescent at last, then a ring. The planet in her own measure (radii from her middle): x, y, radius; and how deep inside its edge she is still paper. */
-  private wane(cam: Camera, m: MoonDisc, g: number): number[] {
-    if (g <= 0.001) return [0, 0, 0, 0]; const q = cam.vp, k = q[15] || 1, asp = cam.proj[5] / cam.proj[0], x = (q[12] / k - m.x) * asp, y = q[13] / k - m.y, l = Math.hypot(x, y) || 1, D = len(cam.eye), be = Math.tan(Math.asin(Math.min(1, R / D))) * cam.proj[5] / m.r, al = be + 1 - 2 * m.over;
-    return m.over >= 1 ? [0, 0, 9, -9] : [(x / l) * al, (y / l) * al, be, lerp(1.1, -0.6, g)];
+  /** What is left of her over the world: a crescent. She wanes as she comes in over its edge, from the inside out, and shines on the side turned away from its middle, so that she is a moon in front of a world wherever she stands.
+   *  Right before the middle no side is the outer one: there she keeps the one she had, and turns the slower the nearer she is to it. */
+  private wane(cam: Camera, m: MoonDisc, g: number, dt: number, jump: boolean): number[] {
+    const [l, to] = this.outward(cam, m);
+    if (jump || g <= 0.001) this.turn = l < 0.2 ? 2.4 : to; else this.turn += Math.atan2(Math.sin(to - this.turn), Math.cos(to - this.turn)) * (1 - Math.exp(-dt * 7 * smooth(0.1, 2.2, l)));
+    return [Math.cos(this.turn), Math.sin(this.turn), lerp(-1.4, NIGHT, g), 0.09];
   }
+  private turn = 2.4;
+  /** From the middle of the world to a disc: how many of its own radii, and which way. */
+  private outward(cam: Camera, m: Disc) { const q = cam.vp, k = q[15] || 1, x = ((m.x - q[12] / k) * cam.proj[5]) / cam.proj[0], y = m.y - q[13] / k; return [Math.hypot(x, y) / m.r, Math.atan2(y, x)]; }
+  /** The plumb line: from her disc (or the hint's) straight down to the place of the world right under her, with a drop's ripples where it comes down. Before the world it is bright; behind it, faint and in strokes. */
+  private plumb(w: World, cam: Camera, dir: V3, near: number, m: MoonDisc, foot: number, col: number[], a: number, time: number) {
+    const gl = this.gl, S = this.sky, half = this.post.h * 0.5, asp = cam.proj[5] / cam.proj[0], px = this.px, calm = this.fx.calm, low = scale(dir, foot), P = this.project(cam, low), M = this.shell(w, near); if (P.w < 0.5) return;
+    // Its upper end is her rim, or, when she hangs beside or behind the eye, wherever the line leaves the picture.
+    const t = m.w > 1 ? 1 : (P.w - 1) / Math.max(1e-3, P.w - m.w), T = m.w > 1 ? m : this.project(cam, scale(dir, lerp(foot, M, t))), dx = (P.x - T.x) * asp * half, dy = (P.y - T.y) * half, l = Math.hypot(dx, dy), r = m.w > 1 ? m.r * half + 2 * px : 0, seen = dot(dir, cam.eye) > foot, k = Math.min(1, r / Math.max(l, 1e-3)), L = l - r, day = 1 - sat(this.pal.stars * 2.5);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+    if (L > 3 * px) { const A = [lerp(T.x, P.x, k), lerp(T.y, P.y, k), lerp(T.z, P.z, k)], B = [P.x, P.y, P.z], d = [1.15 * px, 6.5 * px, calm ? 0 : (time * 0.9) % 420] as const; for (const back of [true, false]) { gl.depthFunc(back ? gl.GREATER : gl.LEQUAL); S.thread(A, B, L, d[0], d[1], d[2], back ? 7 : 0, day, col, a * (back ? 0.42 : 1)); } }
+    const X = norm(mad(cam.right, dir, -dot(cam.right, dir))), Y = cross(dir, X), in1 = m.w > 0 && m.front && seen ? smooth(1.15, 0.7, Math.hypot(dx, dy) / Math.max(1e-3, m.r * half)) : 0 /* under her own disc it is a small thing: there is no line to end in it */, reach = Math.max((14 * px * P.w) / (half * cam.proj[5]), 0.2) * lerp(1, 0.62, in1), ph = calm ? 0.3 : (time * 0.36) % 420;
+    for (const back of [true, false]) { gl.depthFunc(back ? gl.GREATER : gl.LEQUAL); S.ripples(low, reach, X, seen ? Y : scale(Y, -1), 0.14, ph, 0.8 * px, col, a * (back ? 0.4 : 1) * lerp(1, 0.6, in1)); } gl.depthFunc(gl.LESS);
+  }
+  /** How high the sea or the ground stands right under her. */
+  private under(w: World, dir: V3) { return Math.max(R + w.footing(dir), R + w.water.surfaceAt(dir)) + 0.02; }
+  private foot = R;
   private heavens(w: World, cam: Camera, o: FrameOpts) {
     const gl = this.gl, S = this.sky, C = this.col, P = this.pal, line = 1.25 * this.px, half = this.post.h * 0.5, m = this.disc(w, cam), day = 1 - sat(P.stars * 2.5), over = () => gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA), add = () => gl.blendFunc(gl.ONE, gl.ONE);
-    const close = smooth(0.4, 3, m.w), want = m.front ? smooth(0.62, 1, m.over) : 0 /* over the world she is glass */, jump = this.glass < 0 || Math.abs(o.time - this.lastT) > 0.3; this.glass = jump ? want : damp(this.glass, want, 9, o.time - this.lastT); this.lastT = o.time;
-    const holes = this.wipe(w, cam, m, jump ? 9 : o.dt); let dark = 0;
+    const holes = this.wipe(w, cam, m, this.glass < 0 || Math.abs(o.time - this.lastT) > 0.3 ? 9 : o.dt), close = smooth(0.4, 3, m.w), want = !m.front || m.w <= 0 ? 0 : m.over >= 1 ? 1 : Math.max(m.over, this.beset, smooth(0.05, 0.6, this.land(w, cam, m, true))) /* over the world she is a crescent; and over a hill that rises beyond its edge, and over anybody */, late = o.time - this.lastT, jump = this.glass < 0 || Math.abs(late) > 0.3; this.glass = jump ? want : damp(this.glass, want, 12, late); this.lastT = o.time;
+    let dark = 0;
     if (w.sun?.scorch) { // The sun hangs in the same sky as she does, so to stand before it is to cover it.
-      const s = this.disc(w, cam, w.sun.dir), asp = cam.proj[5] / cam.proj[0], g = this.sunGlass = damp(this.sunGlass, s.front ? smooth(0.1, 0.5, s.over) : 0, jump ? 1e9 : 9, Math.max(1e-3, o.dt)); s.r *= 0.4;
-      if (s.w > 0) { add(); S.halo(s, 5, C.light, 0.42 * (1 - g), 0.1, 0); over(); S.sun(s, s.r * half, g, C.sun, C.moon, line); }
-      // Covered, it puts out its paper-white crown from behind her, and her near side goes dark.
-      dark = s.w > 0 && m.w > 0 && !o.hideMoon ? (1 - smooth(m.r - s.r * 1.05, m.r - s.r * 0.35, Math.hypot((s.x - m.x) * asp, s.y - m.y))) * (1 - g) * (1 - this.glass) : 0;
-      if (dark > 0) { const c = { ...m, r: m.r * lerp(0.48, 0.77, dark) }; add(); S.halo(m, 2.8, C.light, 1.5 * dark, 0.3, 0); over(); S.sun(c, c.r * half, 0, C.foam, C.foam, line); }
+      const s = this.disc(w, cam, w.sun.dir), asp = cam.proj[5] / cam.proj[0], g = this.sunGlass = damp(this.sunGlass, s.front ? smooth(0, 0.4, s.over) : 0, jump ? 1e9 : 9, Math.max(1e-3, o.dt)); s.r *= lerp(0.4, 0.22, g);
+      // Before the world it is no more than a glint, and none at all where it would lie on somebody or on the mark of a lamp: what matters there is the ground, and the shade on it.
+      let clear = 1; if (g > 0) { const near = (p: V3, h: number) => { const q = this.project(cam, scale(p, h)); if (q.w > 0) clear = Math.min(clear, smooth(20 * this.px, 52 * this.px, Math.hypot((q.x - s.x) * asp, q.y - s.y) * half - s.r * half)); }; for (const e of w.walkers) near(e.pos, R + e.alt + 0.4); for (const l of w.lamps) if (!l.lit) near(l.at, R + l.ground + 0.5); clear = lerp(1, clear, g); }
+      // Covered, it is gone but for its paper-white crown, which stands out all round her, before the sky and before the world; and her near side goes dark, as far as it is not cut open anyway.
+      const on = s.w > 0 && m.w > 0 && !o.hideMoon ? 1 - smooth(m.r - s.r * 1.05, m.r - s.r * 0.35, Math.hypot((s.x - m.x) * asp, s.y - m.y)) : 0; dark = on * (1 - this.glass);
+      if (s.w > 0) { add(); S.halo(s, 5, C.light, 0.42 * (1 - g) * (1 - on), 0.1, 0); over(); S.sun(s, s.r * half, 0, C.sun, C.moon, line * lerp(1, 0.8, g), (1 - on * this.glass) * lerp(1, 0.8, g) * clear); }
+      if (on > 0) { const c = { ...m, r: m.r * lerp(0.48, 0.79, on) }; add(); S.halo(m, 2.8, C.light, 1.5 * on * (1 - 0.8 * this.glass), 0.3, 0); over(); S.sun(c, c.r * half, 2, C.foam, C.foam, line); }
     }
     if (!o.hideMoon && m.w > 0) {
-      const px = m.r * half, face = this.face(cam, m), g = this.glass;
-      if (!m.front && m.over > 0 && !w.complete) { over(); gl.depthFunc(gl.GREATER); S.moon(m, px, { glass: 1, col: C.moon, sea: C.mare, rim: C.moon, face, line, dash: 26, a: lerp(0.48, 0.72, day) * smooth(0, 0.25, m.over) }); gl.depthFunc(gl.LESS); } // behind the world: the place where she is, in a broken line
-      add(); S.halo(m, 3.4, C.moon, lerp(0.34, 0.13, day) * (1 - g * 0.75) * (1 + (o.pulse ?? 0) * 0.5) * close, 0.2, 0.05 * (1 - day)); over();
-      const own = { pulse: o.pulse ?? 0, col: dark ? C.moon.map((c, i) => lerp(c, C.shade[i] * 1.6, 0.72 * dark)) : C.moon, sea: dark ? C.mare.map((c, i) => lerp(c, C.shade[i], 0.8 * dark)) : C.mare, rim: C.moon, face, line, a: close };
-      // Paper wherever only the sky is behind her. Where the world is, she may be glass, or wiped thin round somebody: that part first, then the rest over it (at a depth only the sky lies beyond).
-      if (holes || g > 0.001) S.moon(m, px, { ...own, glass: g, tint: lerp(0.07, 0.12, day), holes, hole: this.holes, wane: this.wane(cam, m, g) }); if (m.over < 1 || !m.front) S.moon(holes || g > 0.001 ? { ...m, z: 0.99999 } : m, px, { ...own, glass: 0, holes: this.marks, hole: this.badges, tint: 0 });
+      // On the far half of her way she is further off, and printed so: a tone darker and bluer, and less light about her.
+      const px = m.r * half, face = this.face(cam, m), g = this.glass, wane = this.wane(cam, m, g, late, jump), far = smooth(0.12, -0.5, dot(w.moon.dir, cam.eye) / len(cam.eye)) * (1 - sat(w.recede * 4)), tone = (c: number[], k: number[]) => c.map((v, i) => v * lerp(1, k[i], far));
+      if (!m.front && m.over > 0 && !w.complete) { // behind the world: the place where she is, in a broken line. Out at sea it reads as what it is; drawn round an islet, or close to, as if something there had been picked out, so there it stands back
+        this.shore = damp(this.shore, Math.max(this.land(w, cam, m, false), smooth(0.5, 0.8, cam.zoom)), jump ? 1e9 : 6, Math.max(1e-3, late)); over(); gl.depthFunc(gl.GREATER); S.moon(m, px, { glass: 1, col: C.moon, sea: C.mare, rim: C.moon, face, line, dash: 26, holes, hole: this.holes, a: lerp(0.48, 0.72, day) * smooth(0, 0.25, m.over) * (1 - 0.62 * this.shore) }); gl.depthFunc(gl.LESS); }
+      add(); S.halo(m, lerp(3.4, 2.3, far), C.moon, lerp(0.34, 0.13, day) * (1 - g * 0.6) * (1 - 0.45 * far) * (1 + (o.pulse ?? 0) * 0.5) * close, -1 / lerp(3.4, 2.3, far) /* (from her limb outward: what is clear of her must be clear) */, 0.05 * (1 - day) * (1 - far)); over();
+      const col = dark ? C.moon.map((c, i) => lerp(c, C.shade[i] * 1.6, 0.72 * dark)) : C.moon, sea = dark ? C.mare.map((c, i) => lerp(c, C.shade[i], 0.8 * dark)) : C.mare;
+      S.moon(m, px, { glass: 0, pulse: o.pulse ?? 0, col: tone(col, [0.5, 0.62, 0.84]), sea: tone(sea, [0.52, 0.62, 0.8]), rim: C.moon, face, line, a: close, tint: 0.09, holes: m.front ? holes : 0, hole: this.holes, wane: g > 0.001 ? wane : undefined, bold: Math.max(0.7 * day, smooth(0, 0.4, g)), etch: 0.06 });
     }
+    const T = this.planet.pull * (o.hideMoon || (w.complete && w.def.id === 'perigee') ? 0 : 1); { const h = this.under(w, w.moon.dir); this.foot = jump || T < 0.01 ? h : damp(this.foot, h, 9, late); } if (T > 0.01) this.plumb(w, cam, w.moon.dir, w.moon.near, m, this.foot, C.foam, T, o.time);
     const G = this.ghost; if (G && G.a > 0.004) {
-      const near = clamp(G.near ?? w.moon.near, 0, 1), d = this.disc(w, cam, G.dir, near), a = G.a * (0.86 + 0.14 * Math.sin(o.time * 2.6)), from = G.from === undefined ? w.moon.dir : G.from, big = { glass: 1, col: C.hint, sea: C.hint, rim: C.hint, face: this.face(cam, d), line: line * 1.5, tint: 0.24, twin: 1 }; over();
-      if (from) { const t = angle(from, G.dir), n = clamp(Math.round(t / 0.062), 0, 56), f = this.disc(w, cam, from); if (n > 1) for (const back of [true, false]) { gl.depthFunc(back ? gl.GREATER : gl.LEQUAL); S.beads(from, w.moonR, f, G.dir, this.shell(w, near), d, n, (o.time * 0.45) % 1, 2.5 * this.px, C.hint, G.a * (back ? 0.38 : 1)); } }
-      if (d.w > 0) { gl.depthFunc(gl.GREATER); S.moon(d, d.r * half, { ...big, dash: 20, a: a * 0.55 }); gl.depthFunc(gl.LEQUAL); add(); S.halo(d, 1.7, C.lamp, 0.34 * a * (1 - day * 0.6), 0.55, 0); over(); S.moon(d, d.r * half, { ...big, a }); }
+      const near = clamp(G.near ?? w.moon.near, 0, 1), d = this.disc(w, cam, G.dir, near), a = G.a * (0.86 + 0.14 * Math.sin(o.time * 2.6)), from = G.from === undefined ? w.moon.dir : G.from, [l, to] = this.outward(cam, d), g = d.front ? smooth(0, 0.7, d.over) : 0, turn = l < 0.2 ? 2.4 : to, big = { glass: 1, col: C.hint, sea: C.hint, rim: C.hint, face: this.face(cam, d), line: line * 1.5, tint: 0.24, twin: 1 }; over();
+      if (from) { const t = angle(from, G.dir), n = clamp(Math.round(t / 0.085), 0, 42), f = this.disc(w, cam, from); if (n > 1) for (const back of [true, false]) { gl.depthFunc(back ? gl.GREATER : gl.LEQUAL); S.beads(from, w.moonR, f, G.dir, this.shell(w, near), d, n, this.fx.calm ? 0.5 : (o.time * 0.33) % 1, 3.3 * this.px, C.hint, G.a * (back ? 0.38 : 1)); } }
+      if (d.w > 0) { gl.depthFunc(gl.GREATER); S.moon(d, d.r * half, { ...big, dash: 20, a: a * 0.55 }); gl.depthFunc(gl.LEQUAL); add(); S.halo(d, 1.7, C.lamp, 0.34 * a * (1 - day * 0.6), 0.55, 0); over(); S.moon(d, d.r * half, { ...big, a, ...(g > 0 ? { glass: lerp(1, 0.4, g), sea: C.hint.map((c) => c * lerp(1, 0.55, g)), tint: lerp(0.24, 0.1, g), etch: 0.2 * g, wane: [Math.cos(turn), Math.sin(turn), NIGHT, 0.09] } : {}) }); } // (over the world she is shown as she would be there: a crescent)
       gl.depthFunc(gl.LESS);
     }
+    if (G && G.a > 0.004) { const near = clamp(G.near ?? w.moon.near, 0, 1); this.plumb(w, cam, G.dir, near, this.disc(w, cam, G.dir, near), this.under(w, G.dir), C.hint, G.a * 0.6 /* quieter than the way she is to go, which runs beside it in the same colour */, o.time); }
     if (this.ghostTarget) { // a ring round the thing the help is about, seen even through a hill; broken when it is on the far side
-      const t = this.ghostTarget, c = this.project(cam, scale(t, Math.max(this.stand(w, t) + 0.3, R + w.water.surfaceAt(t))));
+      const t = this.ghostTarget, lamp = w.lamps.find((l) => dot(l.at, t) > 0.99999), c = this.project(cam, scale(t, Math.max(lamp ? R + lamp.ground + Math.max(0.3, FLAME_Y[lamp.kind] ?? 0.3) : this.stand(w, t) + 0.3, R + w.water.surfaceAt(t)))); // (a lamp is ringed at its flame, where its own mark is: the lighthouse at the top)
       if (c.w > 0) { const r = Math.max((21 * this.px) / half, (0.72 * cam.proj[5]) / c.w) * (1 + 0.07 * Math.sin(o.time * 4)), d = { ...c, r }, ring = { glass: 1, col: C.hint, sea: C.hint, rim: C.hint, face: this.faceM, line: line * 1.35, tint: 0.1, twin: 1 }; over(); gl.depthFunc(gl.ALWAYS); S.moon(d, r * half, dot(t, cam.eye) > R * 0.96 ? ring : { ...ring, dash: 12, a: 0.6 }); gl.depthFunc(gl.LESS); }
     }
   }

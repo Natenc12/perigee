@@ -114,7 +114,7 @@ export class Director {
   /** From here the picture is the player's, until somebody is sent somewhere. It goes on from where it is: about her, or about the thing it was showing. */
   private claim() {
     const c = this.cam, L = this.look; if (!this.mine || L || this.asked) {
-      const h = Camera.on(c.lay(c), this.herAt), near = h[2] > 0.5 && Math.abs(h[0]) < 0.95 && Math.abs(h[1]) < 0.95 && dot(this.her_, c.lay(c).dir) > 0.2, at = L?.keep ? L.focus : (L || this.asked) && !near /* (she is in it: then it is about her) */ ? c.focus : null, s = at && Camera.on(c.lay(c), scale(at, R + 0.4)); this.pin = at && s ? { at, seat: [clamp(s[0], -0.6, 0.6), clamp(s[1], -0.5, 0.5)] } : null;
+      const h = Camera.on(c.lay(c), this.herAt), near = h[2] > 0.5 && Math.abs(h[0]) < 0.95 && Math.abs(h[1]) < 0.95 && dot(this.her_, c.lay(c).dir) > 0.2, at = L?.keep ? L.focus : ((L || this.asked) && !near) || angle(c.focus, this.her_) > 3 * DEG ? c.focus : null, s = at && Camera.on(c.lay(c), scale(at, R + 0.4)); this.pin = at && s ? { at, seat: [clamp(s[0], -0.6, 0.6), clamp(s[1], -0.5, 0.5)] } : null;
       this.mine = true; this.tilted = false; this.keepZoom = c.zoom; this.keepTilt = c.tilt; this.yaw = this.facing(this.pin?.at ?? this.her_);
     }
     this.touched(); this.asked = this.grip = this.kept = this.job = null; this.gripT = this.lentT = 9;

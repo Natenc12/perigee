@@ -59,6 +59,7 @@ export class Figure {
   }
   /** The chapter is done: she looks up; the children wave. `hush`: nobody waves. She stays with what she has just lit, and then looks up, and goes on looking (see `quiet`). */
   /** It is done. `hush`: and she has no heart for it. `laugh`: some seconds later she laughs, out loud, with her head back. */ private laughT = -1;
+  /** Nothing happens while the game is held: what she was going to do is put off by as much. */ wait(dt: number) { if (this.laughT > 0) this.laughT += dt; }
   finish(t: number, hush = false, laugh = false) { this.cheer = t; this.hush = hush; this.laughT = laugh ? t + 8 : -1; if (!hush && (this.who === 'child' || this.who === 'youth')) this.waveT = t + 1.4; }
   private hush = false;
   /** At her mother's boat. How long since the lamp burned: below BOWED her head is down over it; then, in the time a breath takes to come back, it goes up, and stays up. −1 at any other time. */

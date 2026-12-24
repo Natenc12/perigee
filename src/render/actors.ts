@@ -63,7 +63,7 @@ export class Actors {
 
   collect(w: World, cam: Camera, o: FrameOpts) {
     this.r.batches.look({ vp: cam.vp, eye: cam.eye, key: w.sun?.scorch ? w.sun.dir : w.moon.dir, core: this.core, px: (cam.proj[5] * this.r.post.h) / 2, tol: this.r.quality > 1 ? 0.45 : 0.6 });
-    const { batches: b, lights, col } = this.r, dt = clamp(o.dt, 0, 0.05), t = (this.now = o.time); this.glows.length = this.flames.length = this.beams.length = this.lids.length = this.hulls.length = this.quads.length = this.decks.length = this.auras.length = this.pools.length = 0; this.seats.clear(); this.knobs.clear(); this.fires.clear();
+    const { batches: b, lights, col } = this.r, dt = clamp(o.dt, 0, 0.05), was = this.now, t = (this.now = o.time); if (!o.dt) for (const x of w.walkers) this.figs.get(x)?.wait(t - was); this.glows.length = this.flames.length = this.beams.length = this.lids.length = this.hulls.length = this.quads.length = this.decks.length = this.auras.length = this.pools.length = 0; this.seats.clear(); this.knobs.clear(); this.fires.clear();
     const unit = (cam.proj[5] * this.r.post.h) / 2 / this.r.px, Y = this.r.col.sky; this.day = sat((0.21 * Y[0] + 0.72 * Y[1] + 0.07 * Y[2]) / 0.4); const lk = lerp(1, 0.45, this.day);
     const moon = scale(w.moon.dir, w.moonR), S: Stage = {
       w, dt: o.dt, time: t, moon, push: (k, m, tint, glow) => b.push(k, m, tint, glow), body: (k, m) => b.push(k, m, undefined, -1),

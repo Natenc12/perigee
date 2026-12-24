@@ -42,7 +42,7 @@ export class Hands {
    *  belongs to her: she goes as the hand goes, on a string that is drawn, and it is wound in a little with every movement, so that in the end she is under it. */
   dragStart(x: number, y: number) {
     const g = this.g, w = g.world; if (g.finale?.locked) return; const mark = !!document.elementFromPoint(x, y)?.closest('.away:not(.her)'); [x, y] = this.canvasXY(x, y); this.over = null; const L = this.lens, s = this.moonSight(L), disc = this.onMoon(s, x, y);
-    if ((this.turning = !disc && !mark && onWorld(L, R, x, y))) return; this.dragging = true; this.sent = null; this.finger = [x, y]; const seen = s.z > 0.5 && !s.covered && s.outside < 0; this.afar = !disc && !mark && seen;
+    if ((this.turning = !disc && !mark && (onWorld(L, R, x, y) || !!this.thingAt(x, y)))) return; /* (who stands against the sky stands on the world) */ this.dragging = true; this.sent = null; this.finger = [x, y]; const seen = s.z > 0.5 && !s.covered && s.outside < 0; this.afar = !disc && !mark && seen;
     this.grip = disc || this.afar ? [s.x - x, s.y - y] : [0, 0]; if (disc || this.afar) w.steer(w.moon.dir); this.trip = { back: beyond(L, w.moonR, w.moon.target), in: 0, over: 0 };
     // The picture may still be slid by a turn of the view. From here on the director makes room for her, and he must know where the picture is: what he can use of the slide becomes his, the rest gives way.
     if (this.slid[0] || this.slid[1]) { const c = g.cam, x = c.seat[0] + this.slid[0], y = c.seat[1] + this.slid[1]; c.seat = [clamp(x, -0.8, 0.8), clamp(y, -0.3, 0.72)]; this.slid = [x - c.seat[0], y - c.seat[1]]; } this.under_ = null;
@@ -82,12 +82,15 @@ export class Hands {
   }
   /** Turning the view. She is the pin the world turns on, and about a pin the land in front of us hardly moves, or moves against the hand: so the whole picture is slid by the difference, and what was under the finger stays under it.
    *  Close by, a little turn already goes a long way across the window: the hand is given less of it. */
+  /** The last lamp burns, and the pictures of the end have begun: those are not the player's. */
+  private get ended() { const g = this.g, w = g.world; return g.mode === 'play' && w.complete && !w.def.flora && w.completeT > 0.9; }
   orbit(dx: number, dy: number, x: number, y: number) {
+    if (this.ended) return;
     const g = this.g, c = g.cam; [x, y] = this.canvasXY(x, y); const p = this.ground(x, y), at = () => Camera.on(c.lay(c, c.aspect, c.back), p), a = at(), h = c.field(c.zoom), k = clamp(h / (0.55 * c.field(0)), 0.35, 1), f = c.focus;
     // She is the axle: land beyond her and land on this side of her go opposite ways across the window. So it is asked how the place that is held would go, and the world is turned the way that brings it along; level with her no turn does, and there is little of it.
     const r = (Camera.on(c.lay(c, c.aspect, c.back), rotate(p, f, -0.02))[0] - a[0]) / 0.02, r0 = 0.3 / c.aspect, most = 0.009 * k * Math.abs(dx); g.dir.orbit(clamp(((2 * dx) / this.vw) * (r / (r * r + r0 * r0 * 0.25)), -most, most), dy * 0.004 * k);
     // From afar it is a globe that is turned, and sideways that is all. Close by it is a piece of ground, and that goes with the hand both ways, even if she, the pin, goes out of the picture by it.
-    const q = at(), near = 1 - smooth(6.5, 11, Math.min(h, h * c.aspect)), S = (this.stood ??= [c.seat[0] + this.slid[0], c.seat[1] + this.slid[1]]), was = S[1], by = clamp((-2 * dy) / this.vh - (q[1] - a[1]), -0.3, 0.3), bx = clamp((2 * dx) / this.vw - (q[0] - a[0]), -0.3, 0.3) * near;
+    if (this.turnT >= 0.3) this.stood = null; /* a new turn goes on from the picture as it lies there */ const q = at(), near = 1 - smooth(6.5, 11, Math.min(h, h * c.aspect)), S = (this.stood ??= [c.seat[0] + this.slid[0], c.seat[1] + this.slid[1]]), was = S[1], by = clamp((-2 * dy) / this.vh - (q[1] - a[1]), -0.3, 0.3), bx = clamp((2 * dx) / this.vw - (q[0] - a[0]), -0.3, 0.3) * near;
     S[0] = bx > 0 ? Math.max(S[0], Math.min(1.7, S[0] + bx)) : Math.min(S[0], Math.max(-1.7, S[0] + bx)); S[1] = by > 0 ? Math.max(was, Math.min(lerp(0.8, 1.7, near), was + by)) : Math.min(was, Math.max(lerp(-0.55, -1.7, near), was + by)); this.turnT = 0; this.under_ = null;
   }
   /** What lies on the sphere under a point of the canvas; beside the world, its nearest edge. */
@@ -104,10 +107,10 @@ export class Hands {
   private fresh = 0; /** how far the picture is slid just now, half-windows, right and up */ private slid: [number, number] = [0, 0]; private stood: [number, number] | null = null; private turnT = 9; private under_: { p: V3; x: number; y: number; t: number } | null = null;
   /** How far the picture is slid just now, right and up: she stays where the hand has put her until she is sent somewhere, or something else asks for the view. Far out it is the globe that is looked at, and it goes back to the middle. */
   slide(dt: number): [number, number] {
-    const g = this.g, D = g.dir, c = g.cam, h = c.field(c.zoom), mine = this.stood !== null && g.inPlay && D.own && !this.aside, S = this.slid; this.turnT += dt; if (!mine) this.stood = this.under_ = null;
+    const g = this.g, D = g.dir, c = g.cam, h = c.field(c.zoom), mine = this.stood !== null && g.inPlay && D.own && !this.aside && !this.ended, S = this.slid; this.turnT += dt; if (!mine) this.stood = this.under_ = null;
     if (this.dragging || D['grip']) { this.slid = [damp(S[0], 0, 5, dt), damp(S[1], 0, 5, dt)]; if (mine) this.stood = [clamp(c.seat[0] + this.slid[0], -0.75, 0.75), clamp(c.seat[1] + this.slid[1], -0.75, 0.8)]; return this.slid; } // the director is making room for the moon, and counts on the picture being where he put it
     if (this.under_ && (this.under_.t += dt) < 0.7) this.keep(); else this.under_ = null; // (a wheel comes in lumps, and the camera takes them slowly)
-    const k = this.turnT < 0.3 ? 1 : 1 - smooth(6.5, 11, Math.min(h, h * c.aspect)), to = (i: 0 | 1) => { const t = mine ? (this.stood![i] - c.seat[i]) * k : 0; return this.turnT < 0.1 ? t : damp(S[i], t, mine ? 8 : 2.2, dt); }; return (this.slid = [to(0), to(1)]);
+    const k = this.turnT < 0.3 ? 1 : 1 - smooth(6.5, 11, Math.min(h, h * c.aspect)), to = (i: 0 | 1) => { const t = mine ? (this.stood![i] - c.seat[i]) * k : 0; return this.turnT < 0.1 && mine ? t : damp(S[i], t, mine ? 8 : 2.2, dt); }; return (this.slid = [to(0), to(1)]);
   }
 
   // ------------------------------------------------------------ pointing
@@ -116,7 +119,7 @@ export class Hands {
     for (const l of w.lamps.slice(0, w.def.lamps.length)) at(l.id, l.at, l.ground, l.ground + (LAMP_TOP[l.kind] ?? LAMP_TOP.post), HALF[l.kind] ?? HALF.post, !l.lit ? 0 : e.flame ? 0.35 : 0.1);
     for (const b of w.boats) if (!b.rider) at(b.id, b.at, b.alt, b.alt + 0.3, 0.42, 0.15); for (const h of w.whales) if (!h.rider) at(h.id, h.at, h.alt, h.alt + 0.35, 0.85, 0.15);
     for (const s of w.sluices) { const h = w.terrain.height(s.at); at(s.id, s.at, h, h + 0.6, 0.25, 0.1); } if (w.hearth) { const h = w.terrain.height(w.hearth); at('hearth', w.hearth, h, h + 0.4, 0.2, e.flame ? 0.4 : 0); } if (w.def.finish) { const h = w.terrain.height(w.def.finish.at); at('finish', w.def.finish.at, h, h + 0.3, 0.25, 0.3); }
-    if (w.walkers.length > 1) for (const q of w.walkers) if (q !== e) at('@' + q.id, q.pos, q.alt, q.alt + 0.6, 0.16, 0.2); return T;
+    for (const q of w.walkers) at('@' + q.id, q.pos, q.alt, q.alt + 0.6, 0.16, 0.2); return T;
   }
   /** Foot and head on the window, px, and whether the head can be seen at all: past the curve of the world a lamp is there as long as its light is. */
   private stand(L: Lens, t: Thing) {

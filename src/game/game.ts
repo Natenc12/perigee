@@ -114,7 +114,7 @@ export class Game implements Host {
   sound(k: UiSound) { this.audio.ui(k); }
   distance(u: number) { this.finale?.distance(u); }
   near(k: number) { this.world.setNear(k); this.guide.progress(5); }
-  selectWalker(id: string) { const i = this.world.walkers.findIndex((w) => w.id === id); if (i < 0) return; if (this.world.active === i) return this.findHer(); /* (she is already the one: then it is a wish to see her) */ this.hands.forget(); this.world.active = i; }
+  selectWalker(id: string) { const i = this.world.walkers.findIndex((w) => w.id === id); if (i < 0) return; if (this.world.active === i) return this.guide.showing ? undefined : this.findHer(); /* (she is already the one: then it is a wish to see her) */ this.hands.forget(); this.world.active = i; }
   hint() { this.guide.ask(); }
   /** Turn the world until this lamp is in view and make it glint. */
   findLamp(id: string) { const at = this.world.entityAt(id); if (!at || this.hands.aside) return; this.dir.find(this.world, at); this.r.fx.beckon = id; }

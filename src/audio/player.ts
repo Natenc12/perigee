@@ -1,6 +1,6 @@
 // Plays a song that is not finished yet. One bar is decided at a time, just before it is needed; what is in it depends on which lamps are alight.
-import type { Bank, Kind } from './bank.ts';
-import { dB, type Desk } from './desk.ts';
+import { SOFT, type Bank, type Kind } from './bank.ts';
+import { dB, filter, osc, type Desk } from './desk.ts';
 import type { Ev, Voicing } from './notation.ts';
 import type { InstName, LayerDef, Section, Song } from './score.ts';
 import { Bow, isBow, isPad, Pad, type Kit } from './voices.ts';
@@ -16,14 +16,14 @@ export class Hands {
   constructor(readonly desk: Desk, readonly bank: Bank, private cap = 44) {}
   get count() { const t = this.desk.ctx.currentTime; return this.live.filter((x) => x.end > t).length; }
   play(inst: InstName, t: number, m: number, d: number, v: number, out: AudioNode, ring = 0) {
-    const ctx = this.desk.ctx, g = ctx.createGain(), k: Kind = inst === 'piano' && v < 0.62 && this.bank.note('pianoSoft', m) ? 'pianoSoft' : (inst as Kind), n = inst === 'drum' ? null : this.bank.note(k, m), dr = inst === 'drum' ? this.bank.drum(m) : null, rel = REL[inst] ?? 0.3; let s: AudioScheduledSourceNode, len = d + ring;
+    const ctx = this.desk.ctx, g = ctx.createGain(), k: Kind = inst === 'piano' && (v < SOFT || !this.bank.note('piano', m)) && this.bank.note('pianoSoft', m) ? 'pianoSoft' : (inst as Kind), n = inst === 'drum' ? null : this.bank.note(k, m), dr = inst === 'drum' ? this.bank.drum(m) : null, rel = REL[inst] ?? 0.3; let s: AudioScheduledSourceNode, len = d + ring;
     if (this.live.length > 24) this.live = this.live.filter((x) => x.end > ctx.currentTime); if (this.live.length >= this.cap) { const old = this.live.shift()!; old.g.gain.setTargetAtTime(0, Math.max(ctx.currentTime, t - 0.03), 0.02); old.s.stop(Math.max(ctx.currentTime, t) + 0.15); }
     if (n || dr) {
       const b = ctx.createBufferSource(); b.buffer = n ? n.buf : dr; b.playbackRate.value = n ? n.rate : 1 + (Math.sin(t * 977) * 0.02); len = Math.min(len, b.buffer!.duration / b.playbackRate.value);
-      if (inst === 'piano' || inst === 'kantele' || inst === 'harp' || inst === 'spicc') { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.1; f.frequency.value = Math.min(15000, 700 + 9000 * v * v + 440 * Math.pow(2, (m - 69) / 12)); b.connect(f); f.connect(g); } else b.connect(g);
+      if (inst === 'piano' || inst === 'kantele' || inst === 'harp' || inst === 'spicc') { const f = filter(ctx, 'lowpass', Math.min(15000, 700 + 9000 * v * v + 440 * Math.pow(2, (m - 69) / 12)), 0.1); b.connect(f); f.connect(g); } else b.connect(g);
       s = b;
     } else if (inst === 'drum' || inst === 'spicc' || inst === 'foghorn') return;
-    else { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = 440 * Math.pow(2, (m - 69) / 12); o.connect(g); s = o; g.gain.setValueAtTime(0, t); }
+    else { const o = osc(ctx, 440 * Math.pow(2, (m - 69) / 12), 'triangle'); o.connect(g); s = o; g.gain.setValueAtTime(0, t); }
     const a = dB(CAL[inst]) * Math.pow(v, 1.35), end = t + len;
     if (n || dr) g.gain.setValueAtTime(a, t); else { g.gain.linearRampToValueAtTime(a * 0.3, t + 0.012); g.gain.setTargetAtTime(0.0001, t + 0.02, 0.5); }
     g.gain.setTargetAtTime(0, end, rel); g.connect(out); s.start(t); s.stop(end + rel * 6); s.onended = () => g.disconnect(); this.live.push({ end: end + rel * 3, g, s });
@@ -39,7 +39,7 @@ export class Player {
   constructor(private hands: Hands, private kit: Kit, readonly song: Song, lamps: number, start: number, fade = 0.02) {
     this.opened = start + fade + 0.01;
     const { desk } = hands, ctx = desk.ctx, g = (v: number) => { const x = ctx.createGain(); x.gain.value = v; return x; };
-    this.n = Math.max(0, lamps); this.slots = Array(this.n).fill(false); this.next = start; this.sec = ''; this.out = g(0); this.outWet = g(0); this.shadeLP = ([[this.out, desk.musicDry], [this.outWet, desk.musicWet]] as const).map(([a, b]) => { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 16000; f.Q.value = 0.3; a.connect(f); f.connect(b); return f; });
+    this.n = Math.max(0, lamps); this.slots = Array(this.n).fill(false); this.next = start; this.sec = ''; this.out = g(0); this.outWet = g(0); this.shadeLP = ([[this.out, desk.musicDry], [this.outWet, desk.musicWet]] as const).map(([a, b]) => { const f = filter(ctx, 'lowpass', 16000, 0.3); a.connect(f); f.connect(b); return f; });
     for (const x of [this.out, this.outWet]) { x.gain.setValueAtTime(0, start); x.gain.linearRampToValueAtTime(this.lean(), start + fade); }
     this.strips = song.layers.map((def) => { const fader = g(0), p = ctx.createStereoPanner(), send = g(dB(def.wet ?? -9)), dry = g(dB(def.g)); p.pan.value = def.pan ?? 0; fader.connect(dry); dry.connect(p); p.connect(this.out); p.connect(send); send.connect(this.outWet); return { def, fader, nodes: [fader, dry, p, send], on: false, quietAt: 0, bow: null, pad: null, tied: false }; });
   }

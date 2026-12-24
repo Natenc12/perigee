@@ -35,3 +35,7 @@ export function trimmed(w: number, h: number, seed = 5, by = 1.3): string {
 }
 /** Keep an element's hand-trimmed edge right as it resizes. */
 export function trim(el: HTMLElement, seed = 5, by = 1.3) { new ResizeObserver(() => { const w = el.offsetWidth, hh = el.offsetHeight; if (w && hh) el.style.clipPath = trimmed(w, hh, seed, by); }).observe(el); }
+/** A ring drawn round a word in one go, a little past where it began. */
+export const ring = (seed: number) => { const R = rng(seed), j = (n: number) => (R() - 0.5) * n; return `<svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" vector-effect="non-scaling-stroke" d="M${66 + j(8)} ${4 + j(2)}C${36 + j(8)} ${0.5 + j(1)} ${3 + j(2)} ${5 + j(3)} ${2 + j(1)} ${20 + j(4)}C${1 + j(1)} ${35 + j(3)} ${28 + j(8)} ${39 + j(1)} ${52 + j(6)} ${38.6 + j(1)}C${82 + j(6)} ${38 + j(1)} ${99 + j(1)} ${32 + j(3)} ${98.5 + j(1)} ${19 + j(3)}C${98 + j(1)} ${7 + j(2)} ${74 + j(6)} ${1.6 + j(1)} ${52 + j(6)} ${2.6 + j(1.4)}"/></svg>`; };
+/** Soften whichever edge of a scrolling form has more behind it. */
+export function fades(r: HTMLElement) { const f = () => { r.classList.toggle('more', r.scrollTop + r.clientHeight < r.scrollHeight - 3); r.classList.toggle('less', r.scrollTop > 3); }; r.addEventListener('scroll', f, { passive: true }); new ResizeObserver(f).observe(r); return f; }

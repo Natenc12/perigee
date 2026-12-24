@@ -5,16 +5,16 @@ import type { Terrain } from './terrain.ts';
 export type Age = 'child' | 'youth' | 'woman' | 'elder' | 'old';
 export type PaletteId = 'prussian' | 'farside' | 'kelp' | 'dusk' | 'locks' | 'wreck' | 'whale' | 'garden' | 'ice' | 'noon' | 'maple' | 'storm' | 'dawn';
 
-export interface LampDef { id: string; at: V3; kind?: 'post' | 'stone' | 'shrine' | 'light'; lit?: boolean; /** flame height above ground; water above it douses the lamp */ h?: number; /** kept for the end: nobody lights it until every other lamp is lit (fires `event:saving`) */ last?: boolean }
+export interface LampDef { id: string; at: V3; /** what to call it when it is pointed at; without one it is counted ("Third lamp") */ name?: string; kind?: 'post' | 'stone' | 'shrine' | 'light'; lit?: boolean; /** flame height above ground; water above it douses the lamp */ h?: number; /** kept for the end: nobody lights it until every other lamp is lit (fires `event:saving`) */ last?: boolean }
 export interface WalkerDef { id: 'ebba' | 'flora'; at: V3; age: Age; speed?: number; /** carries fire at the start (default true for ebba) */ flame?: boolean }
-export interface BoatDef { id: string; at: V3; heading?: V3 }
+export interface BoatDef { id: string; at: V3; /** as in LampDef */ name?: string; heading?: V3 }
 /** Moored pontoon: rides the water between its keel resting height and `max`; a dry step at whatever height the sea holds it. */
-export interface RaftDef { id: string; at: V3; /** degrees */ r: number; max?: number; /** elongated pontoon toward this point */ to?: V3 }
+export interface RaftDef { id: string; at: V3; /** as in LampDef */ name?: string; /** degrees */ r: number; max?: number; /** elongated pontoon toward this point */ to?: V3 }
 /** Moon-blossom bridge: a span that unfolds only while the moon stands within `angle`° of it (default 50). */
 export interface BloomDef { id: string; from: V3; to: V3; w?: number; angle?: number; h?: number }
 /** Gate she can crank. Cells along from→to are bed-raised to `closed` when shut, `openH` when open. */
-export interface SluiceDef { id: string; at: V3; from: V3; to: V3; closed: number; openH: number; w?: number; open?: boolean }
-export interface WhaleDef { id: string; at: V3; heading?: V3 }
+export interface SluiceDef { id: string; at: V3; /** as in LampDef */ name?: string; from: V3; to: V3; closed: number; openH: number; w?: number; open?: boolean }
+export interface WhaleDef { id: string; at: V3; /** as in LampDef */ name?: string; heading?: V3 }
 export interface PropDef { kind: string; at: V3; /** degrees clockwise from north, or a point to face */ rot?: number | V3; s?: number; /** blocked radius in degrees */ solid?: number; /** variant seed */ v?: number; /** extra lift above ground */ up?: number }
 
 export interface Beat {

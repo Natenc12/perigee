@@ -69,8 +69,9 @@ function boatshed() {
   // one lamp left burning at the back of the dark
   flat(m, f, [[-0.27, 0.02], [0.27, 0.02], [0.2, 0.3], [0.12, 0.42], [-0.02, 0.46], [-0.14, 0.4], [-0.22, 0.26]], 0.011, '#4a3338', { top: '#7a4a34' }); beam(m, [0.07, 0.5, w / 2 + 0.02], [0.07, 0.4, w / 2 + 0.02], 0.008, { color: C.iron }, 3); post(m, 0.045, 0.065, 0.045, { at: [0.07, 0.34, w / 2 + 0.02], color: C.lit, top: C.litTop, emit: 0.9 });
   for (const k of [-1, 1]) { const q = new Mesh(); post(q, 0.26, 0.44, 0.025, { color: C.oxide, top: '#a4645a' }); for (const e of [-0.09, 0, 0.08]) rect(q, { at: [e, 0, 0.0126] }, 0, 0.01, 0.007, 0.42, 0.003, '#6d3834'); rect(q, { at: [0, 0, 0.0126] }, 0, 0.1, 0.26, 0.03, 0.006, '#c9a48f'); rect(q, { at: [0, 0, 0.0126] }, 0, 0.32, 0.26, 0.03, 0.006, '#c9a48f'); m.merge(q, { at: [k * 0.38, 0.0, w / 2 + 0.07], rot: [0, k * 0.65, 0] }); }
-  const b = new Mesh(); hull(b, { L: 0.86, B: 0.32, D: 0.13, strakes: 3, st: 6, color: '#a78f73', top: C.bleachTop, band: C.teal }); m.merge(b, { at: [0, 0.05, 0.62], rot: [0.07, 0, 0.03] });
-  for (const x of [-0.13, 0.13]) beam(m, [x, 0.03, 0.45], [x * 1.1, -0.34, 1.75], 0.04, { color: C.woodDark, top: C.wood }); for (let i = 0; i < 6; i++) { const z = 0.66 + i * 0.19, y = 0.03 - (z - 0.45) * 0.285; m.box(0.42 - (i % 2) * 0.05, 0.022, 0.05, { at: [(i % 3) * 0.012, y, z], rot: [0.27, 0.03 * ((i % 3) - 1), 0], color: C.wood, top: C.woodTop }); }
+  // the slip: two greased ways with the ground between them, wide enough apart for a hull to lie there in plain sight, and flush with the shore. No boat of its own: whoever looks for one should find the one that sails.
+  for (const x of [-0.27, 0.27]) beam(m, [x, 0.0, 0.42], [x * 1.04, -0.2, 1.3], 0.036, { color: C.woodDark, top: C.wood }); for (let i = 0; i < 2; i++) m.box(0.6, 0.02, 0.05, { at: [0, -0.004 - i * 0.045, 0.47 + i * 0.2], rot: [0.22, 0.02 - i * 0.05, 0], color: C.wood, top: C.woodTop });
+  { const q = new Mesh(); for (const k of [0, 1]) { beam(q, [0.02 * k, 0, 0.05 * k], [0.05 + 0.05 * k, 0.62, 0.02 * k], 0.02, { color: C.wood, top: C.woodTop }, 4); q.box(0.05, 0.16, 0.012, { at: [0.05 + 0.05 * k, 0.58, 0.02 * k], rot: [0, 0.3, -0.06], color: C.woodTop }); } m.merge(q, { at: [-0.55, 0, w / 2 - 0.02], rot: [-0.1, 0, 0] }); for (let i = 0; i < 3; i++) m.lathe([[0.075, 0], [0.088, 0.014], [0.075, 0.028]], 9, { at: [0.54, 0.026 * i, w / 2 + 0.12], color: C.rope }); }
   pane(m, F.right, 0.1, 0.17, 0.13, 0.12, { frame: C.wood }); pane(m, f, 0, 0.66, 0.1, 0.1, { frame: C.wood, sill: null }); beam(m, [0, 0.93, 0.58], [0, 0.95, 0.82], 0.032, { color: C.woodDark }); return lean(m, -0.02, 0);
 }
 
@@ -95,8 +96,10 @@ function lighthouse() {
   // lantern room: eight panes, iron bars, a lens inside
   const L = 8, gr = 0.158, g0 = 1.98, g1 = 2.2; drum(m, [[0.175, 1.91], [0.165, 1.985]], L, { color: C.iron, top: C.ironTop }); drum(m, [[gr, g0], [gr, g1]], L, { color: '#b08a55', top: '#cfb98f', emit: 1 });
   for (let i = 0; i < L; i++) { const a = (i / L) * TAU, x = Math.sin(a) * (gr + 0.004), z = Math.cos(a) * (gr + 0.004); rect(m, { at: [x, 0, z], ry: a }, 0, g0, 0.022, g1 - g0, 0.002, C.iron); } drum(m, [[gr + 0.006, 2.085], [gr + 0.006, 2.098]], L, { color: C.iron });
-  // copper cap: the same flared eave as every roof in the hamlet
-  drum(m, [[0.0001, 2.185], [0.235, 2.19], [0.17, 2.255], [0.1, 2.345], [0.034, 2.435], [0.042, 2.465], [0, 2.5]], L, { color: '#3f5a5c', top: '#7ba39a', turn: TAU / 16 });
+  // the glass goes on over the shoulder of the room, as on every lamp here, so that from high up a lit one is a bright ring; the copper cap sits inside it
+  drum(m, [[0.0001, 2.185], [0.226, 2.188], [0.23, 2.2]], L, { color: C.iron, top: C.ironTop }); drum(m, [[0.226, 2.2], [0.128, 2.318]], L, { color: '#dcc89c', top: '#efe0b8', emit: 1 });
+  for (let i = 0; i < L; i++) { const a = ((i + 0.5) / L) * TAU, x = Math.sin(a), z = Math.cos(a); beam(m, [x * 0.228, 2.198, z * 0.228], [x * 0.13, 2.32, z * 0.13], 0.014, { color: C.iron }, 4); }
+  drum(m, [[0.0001, 2.31], [0.15, 2.312], [0.105, 2.36], [0.072, 2.41], [0.034, 2.46], [0.042, 2.478], [0, 2.51]], L, { color: '#3f5a5c', top: '#7ba39a' });
   m.cyl(0.007, 0.004, 0.2, 3, { at: [0, 2.48, 0], color: C.iron }); m.poly([[0.0, 2.6, 0], [0.1, 2.585, 0], [0.075, 2.61, 0], [0.1, 2.64, 0], [0, 2.625, 0], [-0.05, 2.612, 0]], [[0, 1, 2, 3, 4], [0, 4, 5]], { color: C.iron, rot: [0, 0.6, 0] });
   // keeper's lean-to on the lee side
   const s = new Mesh(); shell(s, { w: 0.5, d: 0.42, wall: 0.28, rise: 0.36, over: 0.1, gab: 0.07, seed: 52, courses: 4, seg: 2, n: 5, wallCol: '#d3c8b4' }); const E = faces(0.5, 0.42); pane(s, E.front, 0.06, 0.1, 0.13, 0.12, { cols: 3 }); pane(s, E.right, 0, 0.32, 0.08, 0.1, { sill: null }); door(s, E.front, -0.13, 0.02, 0.1, 0.21, { color: C.woodDark, step: false }); chimney(s, [0.13, 0.44, -0.03], 0.09, 0.28, 11); m.merge(s, { at: [0.46, 0, -0.06], rot: [0, 0.12, 0] });

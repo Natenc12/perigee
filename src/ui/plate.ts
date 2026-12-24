@@ -1,22 +1,11 @@
 // Full-screen ink: the loading moon and the chapter cards. A plate is brushed on from the left and brushed off to the right.
 import type { LevelDef } from '../sim/types.ts';
-import { PALETTES, type Palette } from '../render/palette.ts';
+import { PALETTES } from '../render/palette.ts';
 import { MARE, cutPath, figure, litPath, phaseOf } from './glyphs.ts';
 import { ageAt } from './almanac.ts';
 import { cap, esc, h, typo, words, yearLine, type Ctx, type Wait } from './core.ts';
 import { brush } from './print.ts';
-
-const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), mix = (a: string, b: string, k: number) => '#' + hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * k).toString(16).padStart(2, '0')).join('');
-const lum = (c: string) => hex(c).map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
-export const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-export interface Inks { ground: string; text: string; lit: string; dark: string; fig: string }
-/** The two or three blocks a chapter's card is printed from, taken from the chapter's own palette. */
-export function inks(p: Palette, id: string): Inks {
-  if (id === 'ice') return { ground: mix(p.skyLow, p.sky, 0.14), text: '#16264d', lit: '#ffffff', dark: mix(p.skyLow, p.sky, 0.38), fig: '#c8432f' };
-  if (id === 'dawn') return { ground: mix(p.skyLow, '#f3ecd9', 0.18), text: p.ink, lit: '#fffaf0', dark: mix(p.skyLow, p.sky, 0.45), fig: '#c8432f' };
-  if (id === 'noon') return { ground: mix(p.sky, p.skyLow, 0.3), text: p.ink, lit: '#fff8e6', dark: mix(p.sky, p.skyTop, 0.22), fig: '#b5341f' };
-  let ground = mix(p.skyTop, p.sky, 0.5); for (let i = 0; i < 12 && contrast(ground, '#f3ecd9') < 7.5; i++) ground = mix(ground, '#0b1533', 0.12); return { ground, text: '#f3ecd9', lit: '#f7f0dd', dark: mix(ground, p.skyLow, 0.24), fig: '#c8432f' };
-}
+import { inks, mix } from './tones.ts';
 
 class Sheet {
   el = h('div', 'plate'); cv = document.createElement('canvas'); inn = h('div', 'in'); private anim: Animation | null = null; up = false; colour = '#0b1533';
@@ -60,12 +49,18 @@ export class Plates {
   async card(def: LevelDef, count = 13): Promise<void> {
     const i = def.n - 1, p = inks(PALETTES[def.palette], def.palette), el = this.cardS.el, from = phaseOf(Math.max(0, i - 1), count), to = phaseOf(i, count), two = def.walkers.length > 1; this.active = true; this.openAt = performance.now(); clearTimeout(this.settleT);
     el.classList.remove('show', 'gone'); el.style.color = p.text; el.style.setProperty('--seal', p.fig); el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', `Chapter ${words(def.n)}. ${def.title}. ${def.year}`);
-    this.cardS.inn.innerHTML = `<div class="disc"><svg viewBox="-26 -26 52 52" aria-hidden="true"><g transform="rotate(-20)"><path fill="${p.dark}" d="${cutPath(23.4, Math.PI, 4)}"/><clipPath id="pg-lit"><path class="lp"/></clipPath><path class="lp" fill="${p.lit}"/><path clip-path="url(#pg-lit)" fill="${mix(p.lit, mix(p.dark, '#a08a5c', 0.6), 0.15)}" d="${MARE}"/></g></svg></div><div class="txt"><p class="n">${cap(words(def.n))}</p><h2 class="ti cn">${esc(typo(def.title))}</h2><p class="yr${two ? ' two' : ''}">${figure(ageAt(i))}${two ? figure('woman', 'flo') : ''}${esc(yearLine(def.year))}</p></div>
-      <div class="kento" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M23 4V23H4"/></svg><svg viewBox="0 0 24 24"><path d="M1 23H23"/></svg></div><div class="wait"><svg viewBox="-26 -26 52 52" aria-hidden="true"><path class="m-lit"/></svg></div>`;
-    const lit = [...el.querySelectorAll('.disc .lp')], cut = (a: number) => { const d = cutPath(23.4, a, 7); for (const l of lit) l.setAttribute('d', d); }; cut(from); this.cardS.paint(p.ground, 11 + i); await this.cardS.cover(); if (this.loadS.up) { void this.loadS.lift(0); }
+    this.cardS.inn.innerHTML = `<div class="disc"><svg viewBox="-26 -26 52 52" aria-hidden="true"><g transform="rotate(-20)"><path fill="${p.dark}" d="${cutPath(23.4, Math.PI, 4)}"/><clipPath id="pg-lit"><path class="lp"/></clipPath><path class="lp" fill="${p.lit}"/><path clip-path="url(#pg-lit)" fill="${mix(p.lit, mix(p.dark, '#a08a5c', 0.6), 0.15)}" d="${MARE}"/></g></svg></div><div class="txt"><p class="n">${cap(words(def.n))}</p><h2 class="ti cn">${esc(typo(def.title))}</h2><p class="yr${two ? ' two' : ''}">${figure(ageAt(i))}${two ? figure('flora', 'flo') : ''}${yearLine(def.year)}</p></div>
+      <div class="kento" aria-hidden="true">${['tl', 'tr', 'br', 'bl'].map((k) => `<svg class="${k}" viewBox="0 0 24 24"><path d="M1.2 22.6 1 1 22.4 1.1"/></svg>`).join('')}</div><div class="wait"><svg viewBox="-26 -26 52 52" aria-hidden="true"><path class="m-lit"/></svg></div>`;
+    const lit = [...el.querySelectorAll('.disc .lp')], cut = (a: number) => { const d = cutPath(23.4, a, 7); for (const l of lit) l.setAttribute('d', d); }; cut(from); this.fit(); this.cardS.paint(p.ground, 11 + i); await this.cardS.cover(); if (this.loadS.up) { void this.loadS.lift(0); }
     void el.offsetWidth; el.classList.add('show'); let t = 0; const off = this.c.clock.add((dt) => { t += dt; const u = this.c.calm() ? 1 : Math.min(1, t / 1.5), e = u * u * (3 - 2 * u); cut(i === 0 ? to * (0.2 + 0.8 * e) : from + (to - from) * e); if (u >= 1) off(); });
     this.hold = this.c.clock.wait(3.2, true); await this.hold.p; this.hold = null; if (this.loading) await new Promise<void>((r) => this.waiters.push(r));
     off(); el.classList.add('gone'); this.active = false; if (!this.c.calm()) await this.c.clock.wait(0.16, true).p; void this.cardS.lift(); // the reveal runs on while the scene begins
+  }
+  /** The moon on a card gives way to the words: long titles and large type leave it less sky. */
+  private fit() {
+    const d = this.cardS.el.querySelector<HTMLElement>('.disc'), t = this.cardS.el.querySelector<HTMLElement>('.txt'); if (!d || !t) return; d.style.cssText = ''; if (innerWidth > innerHeight) return;
+    const em = parseFloat(getComputedStyle(d).fontSize), a = d.getBoundingClientRect(), hi = 2.4 * em, lo = t.getBoundingClientRect().top - 0.6 * em; if (a.bottom <= lo) return;
+    const s = Math.min(a.height, lo - hi); d.style.width = d.style.height = s + 'px'; d.style.top = Math.max(hi + s / 2, Math.min((hi + lo) / 2, lo - s / 2)) + 'px';
   }
   /** Finish the card now, whatever it was waiting for. */
   abort() { this.hold?.end(); for (const w of this.waiters.splice(0)) w(); }

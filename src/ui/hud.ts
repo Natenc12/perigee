@@ -1,83 +1,119 @@
-// What stays on screen while playing: lamps, two marks, sometimes a scale, sometimes two names. It keeps out of the way until something changes.
+// What stays on screen while playing: a mark for every lamp, the way to ask for help, the way out, sometimes a scale, sometimes two names, and a small moon at
+// the edge when the real one is out of the picture. All of them are buttons, none of them lets a press through to the world, and a drag that begins on one still moves the moon.
 import type { HudState } from '../game/api.ts';
 import { ASK, LAMP, LANTERN, PAUSE, litPath } from './glyphs.ts';
-import { esc, h, words, type Ctx } from './core.ts';
+import { esc, h, handOver, letWheelThrough, words, type Box, type Ctx } from './core.ts';
+import { clearOf, disc, edgeAt } from './scene.ts';
+import type { Gesture } from './verbs.ts';
 
-const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v)), NTH = 'first second third fourth fifth sixth seventh eighth ninth tenth'.split(' ');
+const boxOf = (...es: Element[]): Box => { const q = es.map((e) => e.getBoundingClientRect()); return { left: Math.min(...q.map((r) => r.left)), top: Math.min(...q.map((r) => r.top)), right: Math.max(...q.map((r) => r.right)), bottom: Math.max(...q.map((r) => r.bottom)) }; };
+const MOON = 'M.2-7.6C4.4-7.6 7.6-4.4 7.6-.1 7.6 4.2 4.3 7.6 0 7.6-4.3 7.6-7.6 4.2-7.6 0-7.6-4.3-4.2-7.6 .2-7.6Z', POINT = 'M13.4-5.9C15.2-3.6 15.8-1.4 15.7 .3 15.6 2.2 14.8 4.2 13.2 6.1L21.4 .2Z';
 export class Hud {
   el = h('div', 'hud', '', { role: 'group', 'aria-label': 'In play' });
-  private lamps = h('ul', 'grp lamps', '', { role: 'img' }); private tools = h('div', 'grp tools'); private ask = h('button', 'ask off', ASK, { 'aria-label': 'Show me where to stand', title: '' }); private stop = h('button', 'stop', PAUSE, { 'aria-label': 'Pause' });
-  private who = h('div', 'grp who', '', { role: 'radiogroup', 'aria-label': 'Who to call' }); private near = h('div', 'grp near', '', { role: 'slider', tabindex: '0', 'aria-label': 'Distance of the Moon', 'aria-orientation': 'vertical', 'aria-valuemin': '0', 'aria-valuemax': '100' });
-  private away = h('div', 'away', `<svg viewBox="-20 -20 40 40"><circle class="halo" r="10.8"/><circle r="7.6"/><path class="pt" d="M13.6-5.9C15.4-3.6 16-1.4 15.9 .3 15.8 2.2 15 4.2 13.4 6.1L21.6 .2Z"/></svg>`, { 'aria-hidden': 'true' }); private hover = h('div', 'hover', '', { 'aria-hidden': 'true' });
-  private hd!: HTMLElement; private hdLit!: SVGPathElement; private ghost!: SVGElement; private sea!: SVGPathElement;
-  private sig = ''; private nearSig = ''; private last: HudState | null = null; private idle = 0; private off: (() => void) | null = null;
-  private mine: number | null = null; private drag = false; private seen = 0; private still = 0; private lim: [number, number] = [0, 1]; private shown = -1; private ticked = 0;
+  private lamps = h('ul', 'grp lamps', '', { 'aria-label': 'Lamps' }); private tools = h('div', 'grp tools'); private ask = h('button', 'ask off', `<span class="tab">Show me</span>${ASK}`, { 'aria-label': 'Show me where to stand' }); private stop = h('button', 'stop', PAUSE, { 'aria-label': 'Pause' });
+  private who = h('div', 'grp who', '', { role: 'radiogroup', 'aria-label': 'Who to call' }); private near = h('div', 'grp near'); private grab = h('div', 'grab', '', { role: 'slider', tabindex: '0', 'aria-label': 'Distance of the Moon', 'aria-orientation': 'vertical', 'aria-valuemin': '0', 'aria-valuemax': '100' });
+  private away = h('button', 'away', `<svg viewBox="-22 -22 44 44" aria-hidden="true"><path class="hollow" d="${MOON}"/><path class="full" d="${MOON}"/><path class="pt" d="${POINT}"/></svg>`, { 'aria-label': 'Find the Moon' }); private hover = h('div', 'hover tab', '', { 'aria-hidden': 'true' }); private news = h('p', 'vh', '', { role: 'status' });
+  private hd!: HTMLElement; private ghost!: SVGElement; private notch!: HTMLElement;
+  private sig = ''; private nearSig = ''; private last: HudState | null = null; private idle = 0; private off: (() => void) | null = null; private about: Gesture | null = null; private taught = 0; private teach = 0;
+  private mine: number | null = null; private drag = false; private seen = 0; private still = 0; private lim: [number, number] = [0, 1]; private shown = -1; private ticked = 0; private pressed = false;
   constructor(private c: Ctx) {
-    this.tools.append(this.ask, this.stop); this.el.append(this.lamps, this.tools, this.near, this.who, this.away, this.hover); this.near.hidden = this.who.hidden = true; c.root.append(this.el);
-    this.near.innerHTML = `<div class="rail"><svg aria-hidden="true"><path class="ru"/><path class="rd"/><path class="rl"/><path class="gh rl"/><path class="sea rl"/></svg><span class="lb f">far</span><span class="lb n">near</span><span class="hd"><svg viewBox="-26 -26 52 52"><path class="m-lit" d="${litPath(23, Math.PI)}"/></svg></span></div>`;
-    this.hd = this.near.querySelector('.hd')!; this.hdLit = this.near.querySelector('.hd path')!; this.ghost = this.near.querySelector('.gh')!; this.sea = this.near.querySelector('.sea')!;
-    this.stop.onclick = () => { this.c.host.sound('open'); this.c.host.pause(); }; this.ask.onclick = () => { this.c.host.sound('press'); this.c.host.hint(); this.wake(); };
-    const at = (e: PointerEvent) => { const r = this.near.getBoundingClientRect(); this.set((e.clientY - r.top) / r.height); };
-    this.near.addEventListener('pointerdown', (e) => { if (e.button) return; this.drag = true; this.near.setPointerCapture(e.pointerId); at(e); e.preventDefault(); this.wake(); });
-    this.near.addEventListener('pointermove', (e) => { if (this.drag) at(e); });
-    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) this.near.addEventListener(t, () => { this.drag = false; this.still = 0; });
-    addEventListener('pointermove', (e) => { if (!this.el.classList.contains('on') || e.pointerType !== 'mouse') return; if (e.clientY < innerHeight * 0.16 && (e.clientX < innerWidth * 0.34 || e.clientX > innerWidth * 0.78)) this.wake(); else if (!this.near.hidden && e.clientX > innerWidth - 120) this.wake(); }, { passive: true });
-    addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && (e.clientY < innerHeight * 0.2 || e.clientX > innerWidth * 0.8)) this.wake(); }, { passive: true, capture: true });
-    addEventListener('resize', () => (this.box = null)); new ResizeObserver(() => { this.shown = -1; this.nearSig = ''; if (this.last?.near) this.scale(this.last.near); }).observe(this.near); this.el.addEventListener('focusin', () => this.wake());
+    this.tools.append(this.ask, this.stop); this.el.append(this.lamps, this.tools, this.near, this.who, this.away, this.hover, this.news); this.near.hidden = this.who.hidden = true; c.root.append(this.el); letWheelThrough(this.el);
+    this.near.innerHTML = `<div class="rail"><svg aria-hidden="true"><path class="ru"/><path class="rd"/><path class="rl"/><path class="gh ru"/><path class="gh rl"/><path class="sea ru"/><path class="sea rl"/></svg><span class="lb f">far</span><span class="lb n">near</span><span class="notch"><svg viewBox="-26 -26 52 52" aria-hidden="true"><circle class="ring" r="20"/><path class="arrow" d="M30 0 45-8.6 44.6 8.8Z"/></svg></span><span class="hd"><svg viewBox="-26 -26 52 52" aria-hidden="true"><path class="m-lit" d="${litPath(23, Math.PI)}"/></svg></span></div>`; this.near.append(this.grab);
+    this.hd = this.near.querySelector('.hd')!; this.ghost = this.near.querySelector('svg')!; this.notch = this.near.querySelector('.notch')!;
+    this.stop.onclick = () => { this.c.host.sound('open'); this.c.host.pause(); }; this.ask.onclick = () => { this.c.host.sound('press'); this.taught = 9; this.label(false); this.c.host.hint(); this.wake(); };
+    this.away.onclick = () => { this.c.host.sound('press'); this.c.host.findMoon(); }; for (const b of [this.stop, this.ask, this.away]) handOver(b);
+    this.scaleHands();
+    // A mark that was pressed with a pointer does not keep the keyboard: the arrows go on moving the moon.
+    this.el.addEventListener('click', (e) => { if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur?.(); });
+    addEventListener('pointermove', (e) => { if (!this.el.classList.contains('on') || e.pointerType !== 'mouse') return; if (!e.buttons) this.pressed = false; if (e.clientY < innerHeight * 0.16 && (e.clientX < innerWidth * 0.34 || e.clientX > innerWidth * 0.78)) this.wake(); else if (!this.near.hidden && e.clientX > innerWidth - 120) this.wake(); }, { passive: true });
+    addEventListener('pointerdown', (e) => { this.pressed = true; this.hover.classList.remove('on'); if (e.pointerType !== 'mouse' && (e.clientY < innerHeight * 0.2 || e.clientX > innerWidth * 0.8)) this.wake(); }, { passive: true, capture: true });
+    addEventListener('resize', () => (this.box = null)); new ResizeObserver(() => { this.shown = -1; this.nearSig = ''; this.box = null; if (this.last?.near) this.scale(this.last.near); }).observe(this.near); this.el.addEventListener('focusin', () => this.wake());
   }
   wake() { this.idle = 0; this.el.classList.remove('rest'); }
-  show(on: boolean) { this.el.classList.toggle('on', on); this.el.inert = !on; if (on) { this.wake(); this.off ??= this.c.clock.add((dt) => { if (!this.c.clock.held && !this.drag && (this.idle += dt) > 7) this.el.classList.add('rest'); }); } else { this.off?.(); this.off = null; this.mine = null; this.drag = false; } }
+  show(on: boolean) {
+    this.el.classList.toggle('on', on); this.el.inert = !on; if (!on) { this.off?.(); this.off = null; this.mine = null; this.drag = false; this.label(false); return; }
+    this.wake(); this.off ??= this.c.clock.add((dt) => { if (this.c.clock.held) return; if (this.teach > 0 && (this.teach -= dt) <= 0) this.label(false); if (!this.drag && (this.idle += dt) > 7) this.el.classList.add('rest'); });
+  }
+  /** The prompt on screen is about this: what it names comes forward, and stays. */
+  prompted(g: Gesture | null) { this.about = g; this.el.dataset.about = g ?? ''; if (g) this.wake(); }
+  /** The words beside the help mark: the first few times it appears, and whenever the pointer is on it. */
+  private label(on: boolean) { this.box = null; this.ask.classList.toggle('say', on); this.teach = on ? 7 : 0; }
 
+  // ------------------------------------------------------------ the scale
+  /** Only the rail itself can be touched. Up and down belong to it; a drag that sets off sideways is meant for the moon. A finger resting on it changes nothing; a click with a mouse is exact enough to be obeyed. */
+  private scaleHands() {
+    let y0 = 0, k0 = 0, id = -1; const g = this.grab, H = () => this.near.offsetHeight || 1, done = () => { if (this.drag) (document.activeElement as HTMLElement | null)?.blur?.(); this.drag = false; this.still = 0; id = -1; };
+    handOver(g, (dx, dy, e) => { if (Math.abs(dx) > Math.abs(dy) * 1.1) return false; this.drag = true; id = e.pointerId; k0 = this.mine ?? this.last?.near?.value ?? 0.5; y0 = e.clientY - dy; const t = this.near.getBoundingClientRect().top; if (e.pointerType === 'mouse' && Math.abs(y0 - t - k0 * H()) > 22) k0 = (y0 - t) / H(); this.set(k0 + dy / H()); return true; });
+    g.addEventListener('pointermove', (e) => { if (this.drag && e.pointerId === id) this.set(k0 + (e.clientY - y0) / H()); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) g.addEventListener(t, done);
+    g.addEventListener('click', (e) => { const k = (e.clientY - this.near.getBoundingClientRect().top) / H(); if ((e as PointerEvent).pointerType === 'mouse' && e.detail > 0 && Math.abs(k - (this.mine ?? this.last?.near?.value ?? 0.5)) * H() > 16) this.set(k); this.wake(); });
+  }
   /** 0 = top of the rail (far), 1 = bottom (near), from anywhere: finger, keys. */
   private set(k: number) { k = clamp(k, this.lim[0], this.lim[1]); this.mine = k; this.still = 0; this.c.host.near(k); this.place(k); const n = Math.round(k * 20); if (n !== this.ticked) { this.ticked = n; this.c.host.sound('tick'); } this.wake(); }
   key(k: string): boolean {
     const at = document.activeElement as HTMLElement | null; if (!at || !this.el.contains(at)) return false;
-    if (at === this.near) { const v = this.mine ?? this.last?.near?.value ?? 0.5, d = k === 'ArrowDown' || k === 'ArrowRight' ? 0.05 : k === 'ArrowUp' || k === 'ArrowLeft' ? -0.05 : k === 'PageDown' ? 0.2 : k === 'PageUp' ? -0.2 : 0; if (d) { this.set(v + d); return true; } if (k === 'Home') { this.set(0); return true; } if (k === 'End') { this.set(1); return true; } }
+    if (at === this.grab) { const v = this.mine ?? this.last?.near?.value ?? 0.5, d = k === 'ArrowDown' || k === 'ArrowRight' ? 0.05 : k === 'ArrowUp' || k === 'ArrowLeft' ? -0.05 : k === 'PageDown' ? 0.2 : k === 'PageUp' ? -0.2 : 0; if (d) { this.set(v + d); return true; } if (k === 'Home') { this.set(0); return true; } if (k === 'End') { this.set(1); return true; } }
     if (k === 'Enter' && at.matches('button')) { at.click(); return true; }
     if (k === 'Escape') { at.blur(); return true; }
-    if (this.who.contains(at) && (k === 'ArrowDown' || k === 'ArrowUp')) { const o = [...this.who.querySelectorAll('button')].find((b) => b !== at); o?.focus(); o?.click(); return true; }
-    return false;
+    const step = k === 'ArrowDown' || k === 'ArrowRight' ? 1 : k === 'ArrowUp' || k === 'ArrowLeft' ? -1 : 0; if (!step) return false;
+    const row = [...(at.closest('.grp')?.querySelectorAll<HTMLElement>('button') ?? [])], to = row[row.indexOf(at) + step]; if (to) { to.focus(); if (this.who.contains(at)) to.click(); } return row.length > 0;
   }
+
+  // ------------------------------------------------------------ ten times a second
   update(s: HudState) {
-    const was = this.last; this.last = s;
-    const sig = s.lamps.map((l) => l.id + +l.lit).join() + '|' + s.walkers.map((w) => w.name + +w.flame + +w.active).join() + '|' + +s.canHint + +s.free;
-    if (sig !== this.sig) { this.sig = sig; this.marks(s); if (was) this.wake(); }
-    if (!!s.near === this.near.hidden) { this.near.hidden = !s.near; this.mine = null; this.wake(); } if (s.near) this.scale(s.near);
-    const a = s.moonAway; this.away.classList.toggle('on', !!a);
-    if (a) { const l = Math.hypot(a.x, a.y) || 1, low = this.corner(), x = a.x / l, y = a.y / l, w = innerWidth / 2 - 34, hh = innerHeight / 2 - 34, t = Math.min(w / Math.max(1e-4, Math.abs(x)), hh / Math.max(1e-4, Math.abs(y))), px = innerWidth / 2 + x * t; let py = innerHeight / 2 + y * t; if (py < low[0] && px < low[1]) py = low[0]; else if (py < low[2] && px > low[3]) py = low[2]; this.away.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`; (this.away.querySelector('.pt') as SVGElement).setAttribute('transform', `rotate(${((Math.atan2(y, x) * 180) / Math.PI).toFixed(1)})`); }
-    const v = s.hover; this.hover.classList.toggle('on', !!v);
-    if (v) { if (this.hover.textContent !== v.text) { this.hover.textContent = v.text; this.hoverW = this.hover.offsetWidth; } const w = this.hoverW, x = clamp(v.x + 16, 8, innerWidth - w - 10), y = clamp(v.y - 30, 8, innerHeight - 30); this.hover.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`; }
+    const was = this.last; this.last = { ...s, lamps: s.lamps.map((l) => ({ ...l })) };
+    const sig = s.lamps.map((l) => l.id + +l.lit + +!!l.saved).join() + '|' + s.walkers.map((w) => w.name + +w.flame + +w.active).join() + '|' + +s.canHint + +s.free + +!!s.asking + +!!s.waiting;
+    if (sig !== this.sig) { this.sig = sig; this.marks(s, was); if (was) this.wake(); }
+    if (!!s.near === this.near.hidden) { this.near.hidden = !s.near; this.mine = null; this.box = null; this.wake(); } if (s.near) this.scale(s.near);
+    const m = disc(this.c.host), a = s.moonAway && !this.ringed(s.moonAway, m) ? s.moonAway : null; if (a) this.point(a); this.away.classList.toggle('on', !!a); this.away.tabIndex = a ? 0 : -1; this.near.classList.toggle('told', typeof s.near?.mark === 'number');
+    this.near.classList.toggle('asked', !!s.near && !s.walkers.length && !s.free); // the last act: letting go is the only thing left to do, so the scale never rests
+    if (!this.who.hidden) { const b = (this.whoBox ??= boxOf(this.who)); this.who.classList.toggle('thin', !!m && !s.moonAway && Math.hypot(Math.max(b.left - m.x, 0, m.x - b.right), Math.max(b.top - m.y, 0, m.y - b.bottom)) < m.r); }
+    const v = s.hover, dev = this.c.device(), on = !!v && dev !== 'touch' && !(dev === 'mouse' && this.pressed) && s.walkers.length > 0; // nobody to send: the last act has begun, and nothing in it wants a label
+    this.hover.classList.toggle('on', on);
+    if (v && on) { if (this.hover.textContent !== v.text) { this.hover.textContent = v.text; this.hoverW = this.hover.offsetWidth; } const w = this.hoverW, x = clamp(v.x + 16, 8, innerWidth - w - 10), y = clamp(v.y - 34, 8, innerHeight - 34); this.hover.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`; }
   }
-  private box: number[] | null = null; private hoverW = 0;
-  /** How far down the marks in the two top corners reach, so the arrow to the Moon never lands on them. */
-  private corner() { if (this.box) return this.box; const a = this.lamps.getBoundingClientRect(), w = this.who.hidden ? null : this.who.getBoundingClientRect(), t = this.tools.getBoundingClientRect(), top = w && w.top < innerHeight / 2 ? w : null; return (this.box = [Math.max(a.bottom, top?.bottom ?? 0) + 26, Math.max(a.right, top?.right ?? 0) + 24, t.bottom + 22, t.left - 20]); }
-  private marks(s: HudState) { this.box = null;
-    const kids = this.lamps.children; while (kids.length > s.lamps.length) kids[kids.length - 1].remove(); while (kids.length < s.lamps.length) this.lamps.append(h('li', '', LAMP, { 'aria-hidden': 'true' })); s.lamps.forEach((l, i) => kids[i].classList.toggle('lit', l.lit));
-    const n = s.lamps.filter((l) => l.lit).length; this.lamps.setAttribute('aria-label', s.lamps.length ? `${words(n)} of ${words(s.lamps.length)} lamps lit` : ''); this.lamps.hidden = !s.lamps.length;
-    this.ask.classList.toggle('off', !s.canHint); this.who.hidden = s.walkers.length < 2;
+  private whole = false; private whoBox: Box | null = null; private hoverW = 0;
+  /** Behind the world she is drawn through it, in a broken ring. While that ring can be made out in the picture it says all there is to say, and the little moon would only be printed on top of it. */
+  private ringed(a: NonNullable<HudState['moonAway']>, m: ReturnType<typeof disc>) { const inside = m ? Math.min(m.x, innerWidth - m.x, m.y, innerHeight - m.y) / m.r : -9; return (this.whole = a.hidden && inside > (this.whole ? -0.45 : -0.25)); }
+  private get box() { return this.box_; } private set box(b: Box[] | null) { this.box_ = b; this.whoBox = null; } private box_: Box[] | null = null;
+  /** What the marks along the edges cover, so that neither the words nor the little moon ever land on them. */
+  boxes(): Box[] { return (this.box ??= [this.lamps, this.ask.classList.contains('off') ? this.stop : this.tools, this.who, this.near].filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const b = boxOf(e, ...e.querySelectorAll('.lb,.say .tab')); if (e === this.near) { b.top -= 12; b.bottom += 22; } return b; })); }
+  /** The small moon: on the edge of the picture in her direction, or, when it is the world that hides her, hollow, on the rim where she went down. */
+  private point(a: NonNullable<HudState['moonAway']>) {
+    const l = Math.hypot(a.x, a.y) || 1, x = a.x / l, y = a.y / l, r = this.away.offsetWidth * 0.47 || 23, keep = [...this.boxes(), ...this.c.words()], p = a.hidden && a.at ? clearOf(a.at.x, a.at.y, r, keep) : edgeAt(x, y, r, keep);
+    const first = !this.away.classList.contains('on'); if (first) this.away.style.transition = 'none'; this.away.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px)`; if (first) { void this.away.offsetWidth; this.away.style.transition = ''; }
+    this.away.classList.toggle('behind', a.hidden); (this.away.querySelector('.pt') as SVGElement).setAttribute('transform', `rotate(${((Math.atan2(y, x) * 180) / Math.PI).toFixed(1)})`);
+  }
+  private marks(s: HudState, was: HudState | null) { this.box = null;
+    const kids = this.lamps.children, names = s.lamps.length; while (kids.length > names) kids[kids.length - 1].remove();
+    while (kids.length < names) { const i = kids.length, li = h('li'), b = h('button', '', LAMP); b.onclick = () => { const l = this.last?.lamps[i]; if (l) { this.c.host.sound('press'); this.c.host.findLamp(l.id); this.wake(); } }; handOver(b); b.addEventListener('animationend', (e) => { if ((e as AnimationEvent).animationName === 'pg-out') li.classList.remove('out'); }); li.append(b); this.lamps.append(li); }
+    s.lamps.forEach((l, i) => { const li = kids[i], old = was?.lamps[i]?.id === l.id ? was.lamps[i] : null; li.classList.toggle('lit', l.lit); li.classList.toggle('saved', !!l.saved); if (old?.lit && !l.lit) { li.classList.remove('out'); void (li as HTMLElement).offsetWidth; li.classList.add('out'); this.news.textContent = `The ${NTH[i] ?? 'last'} lamp has gone out.`; } else if (l.lit) li.classList.remove('out'); if (old?.saved && !l.saved && !l.lit) li.classList.add('due'); else if (l.lit) li.classList.remove('due');
+      li.firstElementChild!.setAttribute('aria-label', `${NTH[i] ? NTH[i][0].toUpperCase() + NTH[i].slice(1) : 'Next'} lamp, ${l.lit ? 'lit' : l.saved ? 'dark, to be left till last' : 'dark'}. Turn to it`); });
+    this.lamps.style.setProperty('--n', String(Math.max(1, names))); const n = s.lamps.filter((l) => l.lit).length; this.lamps.setAttribute('aria-label', names ? `${words(n)} of ${words(names)} lamps lit` : ''); this.lamps.hidden = !names;
+    const off = this.ask.classList.contains('off'); if (off === s.canHint) { this.ask.classList.toggle('off', !s.canHint); this.label(s.canHint && this.taught++ < 3); } this.ask.tabIndex = s.canHint ? 0 : -1; this.ask.classList.toggle('call', !!s.waiting && !s.asking); this.ask.classList.toggle('going', !!s.asking); this.who.hidden = s.walkers.length < 2;
     if (s.walkers.length > 1) {
-      const have = [...this.who.querySelectorAll('button')], key = s.walkers.map((w) => w.id).join(); if (this.who.dataset.k !== key) { this.who.dataset.k = key; this.who.replaceChildren(...s.walkers.map((w) => { const b = h('button', '', `<span>${esc(w.name)}</span>${LANTERN}`, { role: 'radio' }); b.onclick = () => { this.c.host.sound('press'); this.c.host.selectWalker(w.id); }; return b; })); }
-      const bs = have.length === s.walkers.length && this.who.contains(have[0]) ? have : [...this.who.querySelectorAll('button')];
-      s.walkers.forEach((w, i) => { const b = bs[i]; b.classList.toggle('lit', w.flame); b.setAttribute('aria-checked', String(w.active)); b.tabIndex = w.active ? 0 : -1; b.setAttribute('aria-label', `${w.name}, lantern ${w.flame ? 'lit' : 'out'}`); });
+      const key = s.walkers.map((w) => w.id).join(); if (this.who.dataset.k !== key) { this.who.dataset.k = key; this.who.replaceChildren(...s.walkers.map((w) => { const b = h('button', 'tab', `<span>${esc(w.name)}</span>${LANTERN}`, { role: 'radio' }); b.onclick = () => { this.c.host.sound('press'); this.c.host.selectWalker(w.id); }; handOver(b); return b; })); }
+      const bs = [...this.who.querySelectorAll('button')]; s.walkers.forEach((w, i) => { const b = bs[i]; b.classList.toggle('lit', w.flame); b.setAttribute('aria-checked', String(w.active)); b.tabIndex = w.active ? 0 : -1; b.setAttribute('aria-label', `${w.name}, lantern ${w.flame ? 'lit' : 'out'}`); });
     }
   }
-  private scale(n: { value: number; min: number; max: number }) {
+  private scale(n: NonNullable<HudState['near']>) {
     const H = this.near.offsetHeight, W = this.near.offsetWidth, sig = `${n.min},${n.max},${H},${W}`; if (!H) return;
     if (sig !== this.nearSig) { // the printed part: a gauge staff between the limits, dots where she cannot go
-      this.nearSig = sig; this.lim = [n.min, n.max]; const em = parseFloat(getComputedStyle(this.near).fontSize), x = 3.1 * em, y0 = n.min * H, y1 = n.max * H; let d = `M${x} ${y0}V${y1}`; for (let i = 0; i <= 20; i++) { const k = i / 20; if (k < n.min - 1e-3 || k > n.max + 1e-3) continue; const l = i % 10 === 0 ? 0.8 : i % 5 === 0 ? 0.62 : 0.34; d += `M${x} ${k * H}h${-l * em}`; }
+      this.nearSig = sig; this.lim = [n.min, n.max]; const em = parseFloat(getComputedStyle(this.near).fontSize), x = W / 2, y0 = n.min * H, y1 = n.max * H; let d = `M${x} ${y0}V${y1}`; for (let i = 0; i <= 20; i++) { const k = i / 20; if (k < n.min - 1e-3 || k > n.max + 1e-3) continue; const l = i % 10 === 0 ? 0.8 : i % 5 === 0 ? 0.62 : 0.34; d += `M${x} ${k * H}h${-l * em}`; }
       if (n.min > 0.01) d += `M${x - 0.6 * em} ${y0}h${1.2 * em}`; if (n.max < 0.99) d += `M${x - 0.6 * em} ${y1}h${1.2 * em}`; for (const q of ['.ru', '.rl']) this.near.querySelector(q)!.setAttribute('d', d); this.near.querySelector('.rd')!.setAttribute('d', (n.min > 0.01 ? `M${x} 2V${y0 - 6}` : '') + (n.max < 0.99 ? `M${x} ${y1 + 8}V${H}` : '')); this.near.dataset.x = String(x); this.near.dataset.em = String(em);
-      this.near.setAttribute('aria-valuemin', String(Math.round(n.min * 100))); this.near.setAttribute('aria-valuemax', String(Math.round(n.max * 100))); this.shown = -1;
+      this.grab.setAttribute('aria-valuemin', String(Math.round(n.min * 100))); this.grab.setAttribute('aria-valuemax', String(Math.round(n.max * 100))); this.shown = -1;
     }
     // Follow the shell unless a hand is on it. The handle is where she has been asked to go; the short stroke is where she is.
     if (Math.abs(n.value - this.seen) > 0.0015) this.still = 0; else this.still++; this.seen = n.value;
     if (this.mine !== null && !this.drag && (Math.abs(n.value - this.mine) < 0.012 || this.still > 12)) this.mine = null;
-    this.ghost.setAttribute('transform', `translate(0 ${(n.value * H).toFixed(1)})`); this.place(this.mine ?? n.value);
+    if (typeof n.mark === 'number') { this.notch.style.top = clamp(n.mark, n.min, n.max) * 100 + '%'; this.notch.classList.toggle('met', Math.abs(n.mark - (this.mine ?? n.value)) < 0.06); this.notch.style.setProperty('--s', (0.62 + 0.58 * n.mark).toFixed(3)); }
+    for (const g of this.ghost.querySelectorAll('.gh')) g.setAttribute('transform', `translate(0 ${(n.value * H).toFixed(1)})`); this.place(this.mine ?? n.value);
   }
   private place(k: number) {
     if (Math.abs(k - this.shown) < 0.0008) return; this.shown = k; const H = this.near.offsetHeight, x = +(this.near.dataset.x ?? 0), em = +(this.near.dataset.em ?? 16); this.near.style.setProperty('--y', k * 100 + '%');
-    this.hd.style.transform = `translateY(${(k * H).toFixed(1)}px) scale(${(0.62 + 0.58 * k).toFixed(3)})`; this.ghost.setAttribute('d', `M${x + 0.2 * em} 0h${0.62 * em}`);
-    const w = 1.5 * em, up = (0.12 + 0.62 * k * k) * em, y = H + 1.15 * em; this.sea.setAttribute('d', `M${x - w} ${y}C${x - w * 0.5} ${y} ${x - w * 0.42} ${y - up} ${x} ${y - up}S${x + w * 0.5} ${y} ${x + w} ${y}`); // the sea at the foot of the scale rises as she nears
-    this.near.setAttribute('aria-valuenow', String(Math.round(k * 100))); this.near.setAttribute('aria-valuetext', k < 0.2 ? 'far' : k < 0.42 ? 'rather far' : k < 0.58 ? 'ordinary' : k < 0.82 ? 'rather near' : 'as near as she comes');
+    this.hd.style.transform = `translateY(${(k * H).toFixed(1)}px) scale(${(0.62 + 0.58 * k).toFixed(3)})`; for (const g of this.ghost.querySelectorAll('.gh')) g.setAttribute('d', `M${x + 0.2 * em} 0h${0.62 * em}`);
+    const w = 1.5 * em, up = (0.12 + 0.62 * k * k) * em, y = H + 1.15 * em; for (const q of this.near.querySelectorAll('.sea')) q.setAttribute('d', `M${x - w} ${y}C${x - w * 0.5} ${y} ${x - w * 0.42} ${y - up} ${x} ${y - up}S${x + w * 0.5} ${y} ${x + w} ${y}`); // the sea at the foot of the scale rises as she nears
+    this.grab.setAttribute('aria-valuenow', String(Math.round(k * 100))); this.grab.setAttribute('aria-valuetext', k < 0.2 ? 'far' : k < 0.42 ? 'rather far' : k < 0.58 ? 'ordinary' : k < 0.82 ? 'rather near' : 'as near as she comes');
   }
   reset() { this.sig = ''; this.last = null; this.mine = null; }
 }

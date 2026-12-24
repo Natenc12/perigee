@@ -1,5 +1,6 @@
 // Small things every screen needs: elements, time, focus.
 import type { Host } from '../game/api.ts';
+import type { Device } from './verbs.ts';
 
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = '', attrs: Record<string, string> = {}): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; for (const k in attrs) e.setAttribute(k, attrs[k]); if (tag === 'button') e.setAttribute('type', 'button'); return e;
@@ -9,8 +10,8 @@ export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 export function typo(s: string): string {
   return s.replace(/\.\.\./g, '…').replace(/(^|[\s(\[“])'/g, '$1‘').replace(/'/g, '’').replace(/(^|[\s(\[])"/g, '$1“').replace(/"/g, '”').replace(/\s--\s/g, ' – ').replace(/\b(I|a|A)\s(?=\S)/g, '$1\u00a0');
 }
-/** "Ebba is seven" stands alone without a stop; "Ebba is sixty. Flora is thirty." keeps both. */
-export const yearLine = (s: string) => typo(s.trim().replace(/\.$/, '') + (/\.\s/.test(s) ? '.' : ''));
+/** "Ebba is seven" stands alone without a stop; "Ebba is sixty. Flora is thirty." keeps both, and never breaks inside either. HTML. */
+export const yearLine = (s: string) => { const p = s.trim().match(/[^.]+\.?/g)!.map((x) => x.trim()); return p.length < 2 ? esc(typo(p[0].replace(/\.$/, ''))) : p.map((x) => `<span class="whole">${esc(typo(x))}</span>`).join(' '); };
 const ONES = 'no one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' '), TENS = '  twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
 export const words = (n: number): string => (n < 20 ? ONES[n] : n < 100 ? TENS[(n / 10) | 0] + (n % 10 ? '-' + ONES[n % 10] : '') : String(n));
 export const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -37,7 +38,26 @@ export interface Panel {
   /** first refusal on keys; true = handled */ key?: (k: string, at: HTMLElement | null) => boolean;
   /** the last focused control */ cur?: HTMLElement | null;
 }
-export interface Ctx { root: HTMLElement; host: Host; clock: Clock; nav: Nav; calm(): boolean; touch(): boolean }
+/** A rectangle on the screen, CSS px. */
+export interface Box { left: number; top: number; right: number; bottom: number }
+export interface Ctx { root: HTMLElement; host: Host; clock: Clock; nav: Nav; calm(): boolean; /** what is in the player's hand */ device(): Device; /** the marks along the edges, for the words to keep clear of */ marks(): Box[]; /** the words, for the marker of the moon to keep clear of */ words(): Box[] }
+
+const sea = () => document.getElementById('sea');
+/** A mark in play is a button, but a drag that begins on it belongs to the world behind: once the finger has plainly set off, the canvas is given the press as if
+ *  it had landed there, and takes the pointer over. `claim` may keep the drag instead (the distance scale does, when it goes up or down). A press never reaches the world. */
+export function handOver(el: HTMLElement, claim?: (dx: number, dy: number, e: PointerEvent) => boolean) {
+  let at: { x: number; y: number; id: number } | null = null, gone = false;
+  el.addEventListener('pointerdown', (e) => { gone = false; at = e.button ? null : { x: e.clientX, y: e.clientY, id: e.pointerId }; if (at) try { el.setPointerCapture(e.pointerId); } catch { /* synthetic */ } });
+  el.addEventListener('pointermove', (e) => {
+    if (!at || e.pointerId !== at.id) return; const dx = e.clientX - at.x, dy = e.clientY - at.y; if (Math.hypot(dx, dy) < (e.pointerType === 'touch' ? 9 : 5)) return; const a = at; at = null; gone = true; if (claim?.(dx, dy, e)) return; if (document.activeElement === el) el.blur(); // the arrows stay with the moon
+    const s = sea(), o = { pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary, button: 0, buttons: 1, bubbles: true, cancelable: true }; s?.dispatchEvent(new PointerEvent('pointerdown', { ...o, clientX: a.x, clientY: a.y })); s?.dispatchEvent(new PointerEvent('pointermove', { ...o, button: -1, clientX: e.clientX, clientY: e.clientY }));
+  });
+  // A browser makes no click of a finger that rested half a second. Here it is still a press.
+  let late = 0, made = -1e9; el.addEventListener('pointerup', (e) => { if (at && e.pointerType === 'touch' && !claim) { clearTimeout(late); late = window.setTimeout(() => { late = 0; made = performance.now(); el.click(); }, 90); } at = null; }); el.addEventListener('pointercancel', () => (at = null));
+  el.addEventListener('click', (e) => { clearTimeout(late); late = 0; if ((gone && e.detail > 0) || (e.isTrusted && performance.now() - made < 500)) { e.stopImmediatePropagation(); e.preventDefault(); } gone = false; }, true);
+}
+/** The wheel zooms wherever the pointer happens to rest. */
+export function letWheelThrough(el: HTMLElement) { el.addEventListener('wheel', (e) => { sea()?.dispatchEvent(new WheelEvent('wheel', e)); e.preventDefault(); }, { passive: false }); }
 
 /** A stack of panels. Arrow keys go to whatever is nearest in that direction, so the same rule serves a menu, a form and the almanac. */
 export class Nav {
@@ -77,7 +97,7 @@ export class Nav {
   private toward(items: HTMLElement[], at: HTMLElement, dx: number, dy: number): HTMLElement | null {
     const a = at.getBoundingClientRect(), ax = (a.left + a.right) / 2, ay = (a.top + a.bottom) / 2; let best: HTMLElement | null = null, s = Infinity, far: HTMLElement | null = null, fs = 0;
     for (const e of items) { if (e === at) continue; const r = e.getBoundingClientRect(), along = dx ? dx * ((r.left + r.right) / 2 - ax) : dy * ((r.top + r.bottom) / 2 - ay);
-      const across = dx ? Math.max(0, r.top - a.bottom, a.top - r.bottom) : Math.max(0, r.left - a.right, a.left - r.right);
+      const across = dx ? (Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) > 0.4 * Math.min(a.height, r.height) ? 0 : Math.abs((r.top + r.bottom) / 2 - ay)) : Math.max(0, r.left - a.right, a.left - r.right);
       if (along > 3) { const v = along + across * 4 + (across ? 60 : 0); if (v < s) { s = v; best = e; } } else if (dy && -along > fs && !across) { fs = -along; far = e; } }
     return best ?? far;
   }

@@ -1,7 +1,7 @@
 // Ebba at five ages, and Flora: proportions, colours, and every rigid part they are put together from.
 // Heads are modelled about the top of the neck, bodices and skirts about the waist, limbs along +Y from joint to joint.
 import { DEG, TAU, V3, clamp, lerp, sat, smooth } from '../../core/math.ts';
-import { Mesh } from '../kit.ts';
+import { Mesh, drawnAt } from '../kit.ts';
 import { Paint, RGB, flat, hx, mixc, ring, rope, shade, sheet, turned } from './cast-kit.ts';
 
 export type Who = 'child' | 'youth' | 'woman' | 'elder' | 'old' | 'flora';
@@ -157,9 +157,9 @@ F.child_boot = () => boot(0.098, 0.031, 0.062, hx('#4b3a3c'), hx('#7a5a4a')); F.
 F.woman_boot = () => boot(0.09, 0.0265, 0.085, I.boot, hx('#6a4a48')); F.elder_boot = () => boot(0.09, 0.029, 0.07, I.boot, hx('#6a4a48')); F.old_boot = () => boot(0.082, 0.027, 0.055, I.boot, hx('#8a6a5a')); F.flora_boot = () => boot(0.092, 0.027, 0.112, hx('#6b4332'), I.cream);
 
 // ---------------------------------------------------------------- small shared parts
-F.c_eye = () => new Mesh().ball([1, 1, 0.45], { color: hx('#1d1626'), smooth: true, seg: 10 });
-F.c_lash = () => rope(new Mesh(), [[-1.25, 0.1, 0.1], [-0.6, -0.35, 0.32], [0, -0.48, 0.38], [0.6, -0.35, 0.32], [1.25, 0.1, 0.1]], (t) => 0.3 * (0.55 + 0.45 * Math.sin(t * Math.PI)), 5, flat(hx('#2a1f2e')));
-F.c_mouth = () => new Mesh().ball([1, 1, 0.5], { color: hx('#7c2a34'), smooth: true, seg: 9 });
+F.c_eye = drawnAt(0.009, () => new Mesh().ball([1, 1, 0.45], { color: hx('#1d1626'), smooth: true, seg: 10 }));
+F.c_lash = drawnAt(0.009, () => rope(new Mesh(), [[-1.25, 0.1, 0.1], [-0.6, -0.35, 0.32], [0, -0.48, 0.38], [0.6, -0.35, 0.32], [1.25, 0.1, 0.1]], (t) => 0.3 * (0.55 + 0.45 * Math.sin(t * Math.PI)), 5, flat(hx('#2a1f2e'))));
+F.c_mouth = drawnAt(0.007, () => new Mesh().ball([1, 1, 0.5], { color: hx('#7c2a34'), smooth: true, seg: 9 }));
 for (const [k, c] of [['c_hand', I.skin], ['c_handF', hx('#e2b48c')]] as [string, RGB][]) F[k] = () => new Mesh().ball([0.0165, 0.021, 0.0175], { at: [0, 0.007, 0], color: c, smooth: true, seg: 9 }).ball([0.0065, 0.011, 0.0065], { at: [0.0, 0.002, 0.017], rot: [0.5, 0, 0], color: shade(c, 0.95), smooth: true, seg: 6 });
 /** chain links, modelled 0..1 along Y, drawn stretched between chain points */
 const link = (w0: number, w1: number, th: number, paint: Paint) => { const m = new Mesh(), Y = [0, 0.25, 0.5, 0.75, 1.06]; return sheet(m, Y.map((y) => { const w = lerp(w0, w1, y) / 2; return [[-w, y, th], [0, y, th * 1.5], [w, y, th], [w, y, -th], [0, y, -th * 1.5], [-w, y, -th]].map((p) => p as V3).reverse(); }), paint, { lo: paint(0, 0, [0, 0, 0]), hi: paint(0, 1, [0, 0, 0]) }); };

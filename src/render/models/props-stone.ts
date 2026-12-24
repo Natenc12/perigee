@@ -52,7 +52,10 @@ function pillar(v = 0) {
   const m = new Mesh(), S = 9; post(m, 0.34, 0.3, 0.34, { at: [0, -0.2, 0], color: C.stoneDark, top: C.stone }); drum(m, [[0.165, 0.1], [0.165, 0.135], [0.125, 0.165]], S, { color: C.stone, top: '#cfc8bb' }); const drums = v ? [[0.125, 0.165, 0.36], [0.121, 0.365, 0.54]] : [[0.125, 0.165, 0.42], [0.121, 0.425, 0.68], [0.116, 0.685, 0.93]];
   drums.forEach(([r, a, b], i) => m.lathe([[r, a], [r - 0.004, b]], S, { at: [i === 1 ? 0.006 : 0, 0, 0], rot: [0, i * 0.2, 0], color: mixc('#a5a2a4', '#8f909c', i * 0.3), top: '#d3ccbf' }));
   if (v) { m.poly([[-0.12, 0.54, 0.02], [-0.03, 0.54, 0.12], [0.1, 0.54, 0.06], [0.08, 0.54, -0.09], [-0.05, 0.54, -0.11], [-0.04, 0.66, 0.0], [0.03, 0.59, -0.02]], [[0, 1, 5], [1, 2, 6, 5], [2, 3, 6], [3, 4, 5, 6], [4, 0, 5]], { color: '#a5a2a4', top: '#d3ccbf' }); m.lathe([[0.118, 0], [0.115, 0.32]], S, { at: [0.2, 0.09, 0.3], rot: [PI / 2, 0.0, 0.7], color: '#a5a2a4', top: '#c9c3b8' }); }
-  else { drum(m, [[0.114, 0.93], [0.16, 0.985], [0.16, 1.0]], S, { color: C.stone, top: '#d9d2c4' }); post(m, 0.33, 0.06, 0.33, { at: [0.004, 0.995, 0], rot: [0, 0.06, 0], color: C.stone, top: '#d9d2c4' }); }
+  else { drum(m, [[0.114, 0.93], [0.16, 0.985], [0.16, 1.0]], S, { color: C.stone, top: '#b4b0ac' }); post(m, 0.33, 0.06, 0.33, { at: [0.004, 0.995, 0], rot: [0, 0.06, 0], color: C.stone, top: '#a3a1a5' });
+    // what it carried has gone: a worn bed with the socket still in it, a broken corner, and whatever seeds the wind has brought
+    const q = new Mesh(); post(q, 0.25, 0.012, 0.25, { color: '#8b8a94', top: '#96949c' }); drum(q, [[0.05, 0.0125], [0.044, 0.0135]], 7, { color: C.stoneDark, top: '#4d4f60' }); m.merge(q, { at: [0.004, 1.054, 0], rot: [0, 0.06, 0] });
+    boulder(m, [0.075, 0.022, 0.05], { at: [0.105, 1.05, 0.11], seed: 31, seg: 6, cuts: 2, color: C.moss, top: '#93a573' }); boulder(m, [0.045, 0.016, 0.06], { at: [-0.12, 1.05, -0.09], seed: 37, seg: 5, cuts: 2, color: C.moss, top: '#8a9c6c' }); }
   boulder(m, [0.07, 0.05, 0.07], { at: [-0.22, 0, 0.12], seed: 111, seg: 5, cuts: 3 }); return m;
 }
 /** Shade: four posts, a roof whose corners lift, a bench to wait on. 1.2 wide. */

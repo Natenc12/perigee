@@ -1,61 +1,107 @@
-// Chapter thirteen's last act. Ebba speaks; the player lets go; the sea goes down and everything it covered comes back up, lit.
-import { DEG, V3, angle, dot, lerp, norm, rotate, sat, slerp, smooth } from '../core/math.ts';
-import type { World } from '../sim/world.ts';
+// Chapter thirteen's last act. Ebba speaks; the player lets go; the sea goes down and everything it covered comes back up, lit; and somebody comes home by the
+// low road. Told in seconds of play, so that it can be paused anywhere.
+import { R, cellAt, cellDir } from '../core/grid.ts';
+import { DEG, V3, add, angle, cross, damp, dot, lerp, norm, rotate, sat, scale, slerp, smooth, tangent } from '../core/math.ts';
+import { findPath } from '../sim/path.ts';
+import type { Walker, World } from '../sim/world.ts';
+import { moonAt } from './director.ts';
 import type { Game } from './game.ts';
 class Left extends Error {}
+/** The moon's screen place, −1..1, while the camera is close to them; and beside the whole planet. She keeps to the left of the picture and they to the right of it, by the light, from
+ *  the first word to the last credit: so there is always clear sky between them, and somewhere for the words. */
+const SKY = { close: [-0.34, 0.54], tall: [-0.34, 0.66], wide: [-0.68, 0.56], wideTall: [-0.42, 0.74] } as const;
+const COMES = 42; // s after she has gone: the camera comes down to the low road
+
 export class Finale {
   /** 0 before the last act, → 1 as the moon recedes. The score listens to this. */ progress = 0;
   running = false; lockHud = true; /** the player may not steer or call just now */ locked = false; phase: 'wait' | 'speech' | 'letgo' | 'gone' = 'wait';
-  private t = 0; private nag = 0; private lit = 0; private order: number[] = []; private sleepers: { t: number; f: () => void }[] = []; private home: V3 = [0, 1, 0]; private turn = 0; private close = 0; private spoke = false;
-  constructor(private g: Game) {}
+  private t = 0; private quiet = 0; private lit = 0; private order: number[] = []; private sleepers: { t: number; f: () => void }[] = []; private home: V3 = [0, 1, 0]; private spoke = false; private asked = 0; private flora: Walker | null = null; private near = 1; private far = 0; private farTo = 0; private size: number; private calm = 0; private last: Promise<void> | null = null; private speaking = false;
+  constructor(private g: Game) { this.size = g.r.moonSize; }
   private sleep(secs: number) { return new Promise<void>((f) => this.sleepers.push({ t: secs, f })); }
   /** Say something, then make sure we are still the finale anybody is watching. */
   private async say(lines: string[], o: { speaker?: 'moon' | 'ebba' } = {}) { this.here(); await this.g.say(lines, { slow: true, ...o }); this.here(); }
   private here() { if (this.g.finale !== this) throw new Left(); }
-  start() { if (this.running) return; this.running = true; this.speak().catch((e) => { if (!(e instanceof Left)) throw e; }); }
+  private run(p: Promise<void>) { p.catch((e) => { if (!(e instanceof Left)) throw e; }); }
+  start() { if (this.running) return; this.running = true; this.run(this.speak()); }
+
   private async speak() {
-    const g = this.g, w = g.world, e = w.walkers[0]; g.input.release(); this.phase = 'speech'; this.locked = true; this.home = e.pos; w.steer(w.moon.dir); g.audio.scene('ending', w.def);
-    g.dir.override = { focus: e.pos, zoom: 0.9, tilt: 73 * DEG, rate: 0.7, drop: 0.46 }; await this.sleep(5.5);
+    const g = this.g, w = g.world, e = w.walkers[0]; g.input.release(); this.phase = 'speech'; this.t = 0; this.locked = true; this.home = e.pos; w.steer(w.moon.dir); g.audio.scene('ending', w.def); this.closeUp(e.pos, 2.3, 0.8); await this.sleep(5.5);
     await this.say(['She looked straight up and said something.', 'I can’t hear. But I’ve had seventy years to learn the shape of her mouth.']); await this.sleep(1);
     await this.say(['I know it was you.', 'I’ve known since I was seventeen.', 'You’ve been very kind. You’ve been much too close.', 'Go on, now. Go on, go on.'], { speaker: 'ebba' }); await this.sleep(1.6);
     // Hand over the one thing the whole game kept from the player: distance without end.
-    this.phase = 'letgo'; this.locked = false; this.lockHud = false; w.moon.range = [0, 1]; g.ui.hint('Let go'); g.dir.override = { focus: this.home, zoom: 0.2, tilt: 42 * DEG, rate: 0.5 };
+    this.phase = 'letgo'; this.t = 0; this.quiet = 0; this.asked = 0; this.locked = false; this.lockHud = false; w.moon.range = [0, 1];
     this.order = (w.def.lamps2 ?? []).map((_, i) => i).sort((a, b) => angle(w.def.lamps2![a], e.pos) - angle(w.def.lamps2![b], e.pos));
   }
   /** Zooming out counts as letting go, too. */
   zoomed(f: number) { if (this.phase === 'letgo' && f < 1) this.g.near(this.g.world.moon.nearTarget + Math.log(f) * 0.7); }
+  /** The credits count how far she has got (0..1): she gets there. */
+  distance(u: number) { this.farTo = Math.max(this.farTo, sat(u)); }
+
   update(dt: number) {
-    const g = this.g, w = g.world; for (const s of this.sleepers.slice()) if ((s.t -= dt) <= 0) { this.sleepers.splice(this.sleepers.indexOf(s), 1); s.f(); }
-    if (this.phase === 'speech') { this.t += dt; this.drift(dt, 0.44, 0.46, 0.5); }
-    if (this.phase === 'letgo') {
-      const near = w.moon.near; this.progress = Math.max(this.progress, sat((1 - near) * 0.5)); w.lower(this.progress * 0.9, dt); if ((this.nag += dt) > 14) { this.nag = 0; g.ui.hint('Let go: send the moon as far away as she will go'); }
-      if (near < 0.8 && !this.spoke) { this.spoke = true; g.ui.hint(null); void g.say(['I can go further. I’ve known how for just as long.'], { slow: true }); }
-      if (near < 0.05 && w.moon.nearTarget < 0.04) { this.phase = 'gone'; this.t = 0; this.locked = true; this.lockHud = true; g.ui.hint(null); this.last().catch((e) => { if (!(e instanceof Left)) throw e; }); }
-    } else if (this.phase === 'gone') {
-      this.t += dt; w.recede = smooth(0, 44, this.t); this.progress = 0.5 + 0.5 * smooth(0, 38, this.t); w.lower(lerp(0.45, 1, smooth(0, 24, this.t)), dt); g.cam.far = 240;
-      // One slow turn of the whole world, home again at the end; the moon keeps to the edge of the frame as she goes.
-      this.turn = smooth(0, 52, this.t); const O = g.dir.override; if (O) { O.focus = rotate(this.home, norm([0.16, 1, 0.1]), this.turn * Math.PI * 2); O.zoom = lerp(0.02, 0.9, this.close); O.tilt = lerp(30, 73, this.close) * DEG; O.drop = 0.46 * this.close; }
-      { const n = g.cam.aspect < 1.05; this.drift(dt, n ? 0.2 : 0.66, n ? 0.76 : 0.62, 2); }
+    const g = this.g, w = g.world, tall = g.cam.aspect < 1.05; for (const s of this.sleepers.slice()) if ((s.t -= dt) <= 0) { this.sleepers.splice(this.sleepers.indexOf(s), 1); s.f(); }
+    if (this.phase === 'speech') { this.t += dt; this.drift(dt, tall ? SKY.tall : SKY.close, 0.5); }
+    if (this.phase === 'letgo') this.letting(dt);
+    else if (this.phase === 'gone') {
+      this.t += dt; this.far = damp(this.far, this.farTo, 1.2, dt); w.recede = smooth(0, 44, this.t) + 0.16 * this.far; this.progress = 0.5 + 0.5 * smooth(0, 38, this.t); w.lower(lerp(0.45, 1, smooth(0, 24, this.t)), dt); g.r.moonSize = this.size * lerp(1, 0.52, smooth(0, 44, this.t)) * lerp(1, 0.5, this.far);
+      this.shot(dt, tall); const near = smooth(COMES - 1, COMES + 5, this.t), a = tall ? SKY.wideTall : SKY.wide, b = tall ? SKY.tall : SKY.close; this.drift(dt, [lerp(a[0], b[0], near), lerp(a[1], b[1], near)], 2);
     }
     if (this.phase === 'letgo' || this.phase === 'gone') { const n = Math.floor(this.order.length * smooth(0.1, 0.86, this.progress)); while (this.lit < n) w.kindle(w.def.lamps2![this.order[this.lit++]]); }
+    if (this.running) this.gaze(dt);
   }
-  /** Ease the moon round to where it would stand at a given spot in the frame, beyond the planet. */
-  private drift(dt: number, x: number, y: number, speed: number) {
-    const g = this.g, w = g.world, c = g.cam, d = c.ray(x, y), e = c.eye, r = w.moonR, b = dot(e, d), q = b * b - dot(e, e) + r * r; if (q <= 0) return;
+  /** Nobody looks about her tonight: whoever stands still has her face to the moon, where the picture has it (up there, and beyond), and keeps it there. Flora has a look at Ebba first. */
+  private gaze(dt: number) {
+    const g = this.g, w = g.world, c = g.cam, M = c.see(scale(w.moon.dir, w.moonR)); for (const x of w.walkers) {
+      if (x.goal || x.state === 'hop' || (x.id === 'flora' && x.t < 3.5)) continue; const h = scale(x.pos, R + x.alt + 0.5), H = c.see(h), X = (M[0] - H[0]) * c.aspect, Y = M[1] - H[1], l = Math.hypot(X, Y) || 1, d = norm(add(scale(c.dir, -1), add(scale(c.right, (0.8 * X) / l), scale(c.top, (0.8 * Y) / l)))), at = add(h, scale(d, 4));
+      g.r.actors.gaze(x.id, at);
+      const to = tangent(d, x.pos), k = angle(x.dir, to); if (k > 1e-3) x.dir = tangent(rotate(x.dir, x.pos, Math.sign(dot(cross(x.dir, to), x.pos)) * Math.min(k, 2.2 * dt * Math.min(1, k * 2 + 0.1))), x.pos);
+    }
+  }
+  /** The player has the scale: she can go, and nothing else happens until she does. */
+  private letting(dt: number) {
+    const g = this.g, w = g.world, near = w.moon.near, idle = Math.abs(w.moon.nearTarget - this.near) < 0.004; this.near = w.moon.nearTarget; this.t += dt; this.quiet = idle && !this.speaking ? this.quiet + dt : 0; const tall = g.cam.aspect < 1.05;
+    this.progress = Math.max(this.progress, sat((1 - near) * 0.5)); w.lower(this.progress * 0.9, dt);
+    g.dir.override = { focus: this.home, half: Math.max(7.5, 7.5 / g.cam.aspect), tilt: 44 * DEG, rate: 0.6, seat: [tall ? 0.1 : 0.2, -0.16], rise: w.walkers[0].alt + 0.3, things: [{ p: scale(this.home, R + w.walkers[0].alt + 0.4), r: 0.9 }, moonAt(w)] }; if (!g.hands.steering) this.drift(dt, tall ? SKY.tall : [-0.42, 0.5], 0.35);
+    // The words come at once, with the picture of the scale beside them, and grow if they are not enough. (The interface takes a prompt down after a while: say it again.)
+    if (!this.asked) { this.asked = 1; g.ui.hint('Let go'); } else if (near > 0.05 && !this.speaking && ((this.asked === 1 && this.quiet > 7) || (this.asked === 2 && this.quiet > 9))) { this.asked = 2; this.quiet = 0; g.ui.hint('Let go. Send the moon as far away as it will go.'); }
+    if (near < 0.8 && !this.spoke) { this.spoke = true; this.speaking = true; g.ui.hint(null); this.asked = 2; void g.say(['I can go further. I’ve known how for just as long.'], { slow: true }).then(() => { this.speaking = false; this.quiet = 5; }); }
+    if (near < 0.05 && w.moon.nearTarget < 0.04) { this.phase = 'gone'; this.t = 0; this.locked = true; this.lockHud = true; g.input.release(); g.ui.hint(null); this.run(this.leave()); }
+  }
+  /** Low, from behind her, with the sky she is looking at. */
+  private closeUp(at: V3, half: number, rate: number, x = 0.22) { const g = this.g, w = g.world; g.dir.override = { focus: at, half: g.cam.aspect < 1.05 ? half * 1.7 : half, tilt: 72 * DEG, rate, seat: g.cam.aspect < 1.05 ? [0.16, -0.1] : [x, -0.4], rise: w.walkers[0].alt + 0.3 }; }
+  /** One slow turn of the whole world, home again at the end; then down to the low road, along with whoever is on it, and up the hill. */
+  private shot(dt: number, tall: boolean) {
+    const g = this.g, w = g.world, f = this.flora, e = w.walkers[0], T = this.t; if (T < COMES || !f) { const turn = smooth(0, COMES + 1, T) * Math.PI * 2; g.dir.override = { focus: rotate(this.home, norm([0.16, 1, 0.1]), turn), half: g.cam.field(0) * 1.04, tilt: 32 * DEG, rate: 0.75, seat: [tall ? 0 : 0.16, (R * Math.sin(32 * DEG)) / (g.cam.field(0) * 1.04)], rise: 0 }; return; }
+    const d = angle(f.pos, e.pos) * R, k = smooth(3.4, 0.7, d); this.calm = damp(this.calm, k, 1.6, dt); const both = norm(add(f.pos, e.pos)), at = norm(slerp(f.pos, both, this.calm)), ending = g.mode === 'ending', half = lerp(3.7, 2.2, this.calm);
+    this.closeUp(at, half, T < COMES + 6 ? 1.05 : 0.9); const O = g.dir.override!; O.tilt = lerp(56, 72, this.calm) * DEG; O.rise = lerp(f.alt, e.alt, this.calm) + 0.3; O.things = [{ p: scale(f.pos, R + f.alt + 0.35), r: 0.5 }, ...(this.calm > 0.3 ? [{ p: scale(e.pos, R + e.alt + 0.35), r: 0.5 }] : [])];
+    if (!tall) O.seat = [ending ? 0.5 : lerp(0.12, 0.24, this.calm), lerp(-0.12, -0.4, this.calm)]; else if (ending) O.seat = [0.12, 0.16];
+  }
+  /** Ease the moon round to where she would stand at a given spot of the frame, beyond the planet. */
+  private drift(dt: number, [x, y]: readonly [number, number] | readonly number[], speed: number) {
+    const g = this.g, w = g.world, c = g.cam, d = c.ray(x, y), e = c.eye, r = w.moonR, b = dot(e, d), q = Math.max(0, b * b - dot(e, e) + r * r) /* (near as she is, she may not reach so high: as high as she can, then) */;
     const s = -b + Math.sqrt(q), to = norm([e[0] + d[0] * s, e[1] + d[1] * s, e[2] + d[2] * s]), a = angle(w.moon.dir, to); if (a > 1e-3) w.steer(slerp(w.moon.dir, to, Math.min(1, (speed * dt * smooth(0, 5, this.t)) / a)));
   }
-  private async last() {
-    const g = this.g, w = g.world; g.dir.override = { focus: this.home, zoom: 0.02, tilt: 30 * DEG, rate: 0.6 }; if (w.def.flora) w.join({ id: 'flora', at: w.def.flora.from, age: 'woman', speed: 0.85, flame: true });
+  private async leave() {
+    const g = this.g, w = g.world, e = w.walkers[0], till = async (t: number) => { while (this.t < t) await this.sleep(0.25); };
     await this.sleep(4); await this.say(['Three point eight centimetres a year. It’s about as fast as fingernails grow.']);
-    await this.sleep(6); await this.say(['There were roads under there. All that time.']);
-    await this.sleep(8); await this.say(['There are more lamps than I can count now.', 'None of them are for me. It’s lovely.']);
-    while (this.t < 41) await this.sleep(0.5); if (w.def.flora) w.call(w.def.flora.to, 'flora'); await this.sleep(4); await this.say(['That’s Flora, coming by the low road.']);
-    while (this.t < 53) await this.sleep(0.5); for (let i = 0; i < 90; i++) { this.close = smooth(0, 90, i); await this.sleep(0.06); } this.close = 1;
-    await this.sleep(1.5); await this.say(['I’m a long way off now.']); await this.sleep(1.2); await this.say(['Twice a day, the sea still gets up to look.']); await this.sleep(4); this.here(); await g.ended();
+    await this.sleep(5); await this.say(['There were roads under there. All that time.']);
+    await this.sleep(6); await this.say(['There are more lamps than I can count now.', 'None of them are for me. It’s lovely.']);
+    await till(COMES - 3); if (w.def.flora) {
+      // She set out long ago; we find her on the last stretch of the road, a good half minute from the top at her pace, less the time the camera takes to get to her.
+      const to = beside(w, e), way = findPath(cellAt(w.def.flora.from), cellAt(to), w['enter'](e, false)).cells; let k = way.length - 1, far = 0; while (k > 0 && far < 6.6) { far += angle(cellDir(way[k]), cellDir(way[k - 1])) * R; k--; }
+      w.join({ id: 'flora', at: k > 0 ? cellDir(way[k]) : w.def.flora.from, age: 'woman', speed: 0.62, flame: true }); this.flora = w.walkers.find((x) => x.id === 'flora') ?? null; await till(COMES + 0.5); w.call(to, 'flora'); g.r.fx.beckon = 'flora'; await this.sleep(2.6); await this.say(['That’s Flora, coming by the low road.']);
+      for (let i = 0; i < 80 && this.flora?.goal; i++) await this.sleep(0.25);
+    } else await till(COMES + 8);
+    await this.sleep(3); await this.say(['I’m a long way off now.']); await this.sleep(1.2); await this.say(['Twice a day, the sea still gets up to look.']); await this.sleep(4.5); this.here(); await g.ended();
   }
   /** The world as the finale leaves it, for the title screen and for wandering about in afterwards. */
   static after(w: World) {
     w.moon.range = [0, 1]; w.moon.near = w.moon.nearTarget = 0; w.recede = 0.55; w.beats.length = 0; w.lower(1, 1e9); for (const l of w.lamps) l.lit = true; for (const p of w.def.lamps2 ?? []) w.kindle(p);
-    if (w.def.flora) w.join({ id: 'flora', at: w.def.flora.to, age: 'woman', flame: true }); w.walkers[0].pos = w.def.flora ? norm(slerp(w.def.flora.to, w.lamps[w.lamps.length - 1].at, 0.5)) : w.walkers[0].pos; for (let i = 0; i < 90; i++) w.step(); w.events.length = 0;
+    const e = w.walkers[0]; if (w.def.flora) e.pos = norm(slerp(w.def.flora.to, w.lamps[w.def.lamps.length - 1].at, 0.5)); for (let i = 0; i < 60; i++) w.step(); if (w.def.flora) w.join({ id: 'flora', at: beside(w, e), age: 'woman', flame: true }); for (let i = 0; i < 30; i++) w.step(); for (const x of w.walkers) x.dir = tangent(w.moon.dir, x.pos); w.events.length = 0;
   }
+}
+/** A place at somebody's elbow, on the left as the last picture sees her (from the south; the light stands to the right): level with her, dry, and with nothing standing on it. */
+function beside(w: World, e: Walker): V3 {
+  const left = tangent(cross(e.pos, tangent([0, 1, 0], e.pos)), e.pos), c0 = cellAt(e.pos), f0 = w.footing(e.pos); let best = e.pos, low = 1e9;
+  for (let i = 0; i < 24; i++) for (const r of [0.4, 0.48, 0.56, 0.66]) { const a = (i * Math.PI) / 12, p = norm(add(e.pos, scale(rotate(left, e.pos, a), r / R))), c = cellAt(p); if (w.block[c] || w.wetAt(c) > 0.02 || w.lamps.some((l) => angle(l.at, p) * R < 0.5)) continue; const s = Math.abs(w.footing(p) - f0) * 6 + (1 - Math.cos(a)) * 1.3 + Math.abs(r - 0.5) + (findPath(c0, c, w['enter'](e, false), 600).reached ? 0 : 3); if (s < low) { low = s; best = p; } }
+  return best;
 }

@@ -1,6 +1,6 @@
 // Finer chisels for the living things: smooth lofted surfaces with printed (hard-edged) colour, springs, two-bone limbs.
 import { M4, TAU, V3, clamp, cross, dot, len, mad, norm, scale, sub } from '../../core/math.ts';
-import { Mesh } from '../kit.ts';
+import { Mesh, cut } from '../kit.ts';
 
 export type RGB = [number, number, number];
 export const hx = (s: string): RGB => { const n = parseInt(s.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
@@ -28,14 +28,34 @@ export function sheet(m: Mesh, rows: V3[][], paint: Paint, o: SheetOpt = {}) {
   // a collapsed row (a pole) shares one normal
   for (const j of [0, J - 1]) if (len(sub(rows[j][0], rows[j][Math.floor(I / 2)])) < 1e-6) { let n: V3 = [0, 0, 0]; for (const q of N[j]) n = [n[0] + q[0], n[1] + q[1], n[2] + q[2]]; n = norm(n); N[j] = N[j].map(() => n); }
   const mid = (a: V3, b: V3, c: V3, d: V3): V3 => [(a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4, (a[2] + b[2] + c[2] + d[2]) / 4];
-  for (let j = Math.max(0, o.j0 ?? 0); j < Math.min(J - 1, o.j1 ?? J - 1); j++) for (let i = 0; i < cols; i++) {
-    const k = (i + 1) % I, P = [rows[j][i], rows[j][k], rows[j + 1][k], rows[j + 1][i]], Q = [N[j][i], N[j][k], N[j + 1][k], N[j + 1][i]], U = cols;
-    const C = crisp ? (() => { const c = paint((i + 0.5) / U, (j + 0.5) / (J - 1), mid(P[0], P[1], P[2], P[3])); return [c, c, c, c]; })() : [paint(i / U, j / (J - 1), P[0]), paint((i + 1) / U, j / (J - 1), P[1]), paint((i + 1) / U, (j + 1) / (J - 1), P[2]), paint(i / U, (j + 1) / (J - 1), P[3])];
+  const J0 = Math.max(0, o.j0 ?? 0), J1 = Math.min(J - 1, o.j1 ?? J - 1), last = crisp ? J - 1 : J, ink: number[][][] = Array.from({ length: last }, (_, j) => Array.from({ length: crisp ? cols : cols + 1 }, (_, i) => (crisp ? paint((i + 0.5) / cols, (j + 0.5) / (J - 1), mid(rows[j][i], rows[j][(i + 1) % I], rows[j + 1][(i + 1) % I], rows[j + 1][i])) : paint(i / cols, j / (J - 1), rows[j][i % I]))));
+  // which columns and rows are worth cutting: all of them when nobody is far away
+  let X = Array.from({ length: cols + 1 }, (_, i) => i), Y = Array.from({ length: J1 - J0 + 1 }, (_, j) => J0 + j);
+  if (cut.eps > 0) {
+    const e = cut.eps, lo = [9, 9, 9], hi = [-9, -9, -9]; for (const j of Y) for (const p of rows[j]) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], p[a]); hi[a] = Math.max(hi[a], p[a]); } if (len(sub(hi as V3, lo as V3)) < e * 1.5) return m;
+    X = thin(X, e, closed ? 3 : 1, J, (i, j) => rows[j][i % I], (i, j) => N[j][i % I], (i, j) => ink[j][i], last, crisp); Y = thin(Y, e, 1, cols + 1, (j, i) => rows[j][i % I], (j, i) => N[j][i % I], (j, i) => ink[j][i], crisp ? cols : cols + 1, crisp);
+  }
+  const mean = (j0: number, j1: number, i0: number, i1: number) => { if (j1 - j0 === 1 && i1 - i0 === 1) return ink[j0][i0]; const c = [0, 0, 0, 0], n = (j1 - j0) * (i1 - i0); for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) for (let a = 0; a < 4; a++) c[a] += (ink[j][i][a] ?? 0) / n; return c; };
+  for (let y = 0; y < Y.length - 1; y++) for (let x = 0; x < X.length - 1; x++) {
+    const j = Y[y], jj = Y[y + 1], i = X[x], ii = X[x + 1], k = ii % I, P = [rows[j][i], rows[j][k], rows[jj][k], rows[jj][i]], Q = [N[j][i], N[j][k], N[jj][k], N[jj][i]], c = crisp ? mean(j, jj, i, ii) : null, C = c ? [c, c, c, c] : [ink[j][i], ink[j][ii], ink[jj][ii], ink[jj][i]];
     for (const t of o.flip ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]) put(P[t], Q[t], C[t]);
   }
-  const cap = (row: V3[], c: number[], up: number) => { const g = row.reduce((a, b) => [a[0] + b[0] / I, a[1] + b[1] / I, a[2] + b[2] / I] as V3, [0, 0, 0] as V3); const n = scale(norm(cross(sub(row[0], g), sub(row[Math.floor(I / 4)], g))), up * s); for (let i = 0; i < I; i++) { const a = row[i], b = row[(i + 1) % I]; for (const p of (up > 0) !== !!o.flip ? [g, a, b] : [g, b, a]) put(p, n, c); } };
+  const cap = (row: V3[], c: number[], up: number) => { const g = row.reduce((a, b) => [a[0] + b[0] / I, a[1] + b[1] / I, a[2] + b[2] / I] as V3, [0, 0, 0] as V3); const n = scale(norm(cross(sub(row[0], g), sub(row[Math.floor(I / 4)], g))), up * s); for (let i = 0; i < (closed ? X.length - 1 : X.length); i++) { const a = row[X[i] % I], b = row[X[(i + 1) % X.length] % I]; for (const p of (up > 0) !== !!o.flip ? [g, a, b] : [g, b, a]) put(p, n, c); } };
   if (o.lo) cap(rows[0], o.lo, -1); if (o.hi) cap(rows[J - 1], o.hi, 1);
   return m;
+}
+/** Leave out every line of a grid that a straight one could stand in for: nothing in between strays more than `e`, and no colour that could still be seen is lost.
+ *  `at`, `nor` and `ink` read the grid along (first index) and across (second). At least `least` steps remain. */
+function thin(L: number[], e: number, least: number, across: number, at: (i: number, k: number) => V3, nor: (i: number, k: number) => V3, ink: (i: number, k: number) => number[], inks: number, crisp: boolean): number[] {
+  const n = L.length - 1, out = [L[0]], most = Math.ceil(n / least), e2 = e * e;
+  const fuss = Math.min(48, 8 + e * 3500), same = (p: number[], q: number[]) => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) < fuss && Math.abs((p[3] ?? 0) - (q[3] ?? 0)) < 0.05;
+  const ok = (a: number, b: number) => { let wide = 0;
+    for (let k = 0; k < across; k++) { const p = at(L[a], k), q = at(L[b], k), dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2], l2 = dx * dx + dy * dy + dz * dz; wide = Math.max(wide, l2); if (l2 > 4 * e2 && dot(nor(L[a], k), nor(L[b], k)) < 0.2) return false;
+      for (let i = a + 1; i < b; i++) { const r = at(L[i], k), x = r[0] - p[0], y = r[1] - p[1], z = r[2] - p[2], t = l2 > 1e-12 ? Math.max(0, Math.min(1, (x * dx + y * dy + z * dz) / l2)) : 0; if ((x - t * dx) ** 2 + (y - t * dy) ** 2 + (z - t * dz) ** 2 > e2) return false; } }
+    if (wide > 4 * e2) for (let k = 0; k < inks; k++) for (let i = a + 1; i < b; i++) if (crisp ? !same(ink(L[a], k), ink(L[i], k)) : !same(ink(L[i], k), ink(L[a], k).map((c, w) => c + ((ink(L[b], k)[w] ?? 0) - c) * ((i - a) / (b - a))))) return false;
+    return true; };
+  for (let a = 0; a < n; ) { const end = Math.min(n - Math.max(0, least - out.length), a + most); let b = a + 1; while (b < end && ok(a, b + 1)) b++; out.push(L[b]); a = b; }
+  return out;
 }
 /** Closed ring of n points: x = cx + sin·rx, z = cz + cos·rz. `f(angle)` scales the radius. sq > 0 squares it off. */
 export const ring = (y: number, rx: number, rz: number, n: number, cz = 0, cx = 0, f?: (a: number) => number, sq = 0): V3[] => Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU, k = (f ? f(a) : 1) * (sq ? 1 / Math.pow(Math.pow(Math.abs(Math.sin(a)), 2 + sq * 4) + Math.pow(Math.abs(Math.cos(a)), 2 + sq * 4), 1 / (2 + sq * 4)) : 1); return [cx + Math.sin(a) * rx * k, y, cz + Math.cos(a) * rz * k]; });

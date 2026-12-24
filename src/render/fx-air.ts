@@ -1,5 +1,6 @@
 // What the air of each chapter is made of: petals, snow, rain, mist, birds. Populations are kept steady on screen, whatever the zoom.
 import { CELLS, R, grid } from '../core/grid.ts';
+import type { Paint } from '../sim/terrain.ts';
 import type { PaletteId } from '../sim/types.ts';
 import type { World } from '../sim/world.ts';
 import type { Camera } from './camera.ts';
@@ -10,25 +11,25 @@ import type { Renderer } from './renderer.ts';
 
 interface Weather {
   fly?: number; leaf?: number; petal?: number; snow?: number; rain?: number; mote?: number; heat?: number; dart?: number; scud?: number;
-  /** flocks */ birds?: number; dark?: boolean; clouds?: number; mist?: number; aurora?: number; cloud?: string; cloudA?: number; storm?: boolean; plankton?: boolean;
+  /** flocks */ birds?: number; dark?: boolean; /** how many to have in the picture at a time, whatever its shape */ clouds?: number; haze?: number; aurora?: number; cloud?: string; cloudA?: number; storm?: boolean; plankton?: boolean;
   /** axis the air turns about, speed (world units/s), gustiness */ wind: [number, number, number, number, number];
 }
 const WEATHER: Record<PaletteId, Weather> = {
-  prussian: { birds: 2, clouds: 9, wind: [0.1, 1, 0.15, 0.22, 0.4] },
-  farside: { birds: 2, clouds: 8, mist: 3, wind: [-0.2, 1, 0.1, 0.2, 0.4] },
-  kelp: { birds: 3, clouds: 7, mist: 2, wind: [0.2, 1, -0.2, 0.25, 0.4] },
-  dusk: { birds: 3, clouds: 12, cloud: '#ffd2bd', cloudA: 0.6, wind: [0.1, 1, 0.1, 0.24, 0.4] },
-  locks: { birds: 2, clouds: 10, wind: [0, 1, 0.2, 0.22, 0.4] },
-  wreck: { mist: 16, clouds: 8, cloud: '#c9d3c8', wind: [0.1, 1, 0, 0.13, 0.3] },
-  whale: { aurora: 3, clouds: 5, cloudA: 0.35, plankton: true, wind: [0.1, 1, 0.1, 0.2, 0.4] },
-  garden: { fly: 44, petal: 26, clouds: 5, mist: 2, cloud: '#e9d6cf', wind: [0.2, 1, 0.1, 0.24, 0.6] },
-  ice: { snow: 400, clouds: 6, cloud: '#ffffff', cloudA: 0.45, wind: [0.3, 1, -0.1, 0.32, 0.6] },
-  noon: { mote: 70, heat: 16, dart: 14, clouds: 4, cloud: '#fff3da', cloudA: 0.5, wind: [0, 1, 0.2, 0.10, 0.5] },
-  maple: { leaf: 74, birds: 1, dark: true, clouds: 8, cloud: '#f2cdb4', wind: [0.15, 1, 0.2, 0.42, 0.7] },
-  storm: { rain: 340, scud: 44, clouds: 13, cloud: '#5a676c', cloudA: 0.8, storm: true, wind: [0.35, 1, 0.2, 2.6, 0.35] },
-  dawn: { mote: 64, birds: 4, clouds: 11, cloud: '#fff1e4', cloudA: 0.6, wind: [0, 1, 0.15, 0.16, 0.4] },
+  prussian: { birds: 2, clouds: 3.2, wind: [0.1, 1, 0.15, 0.22, 0.4] },
+  farside: { birds: 2, clouds: 2.8, haze: 0.8, wind: [-0.2, 1, 0.1, 0.2, 0.4] },
+  kelp: { birds: 3, clouds: 2.6, haze: 1, wind: [0.2, 1, -0.2, 0.25, 0.4] },
+  dusk: { birds: 3, clouds: 3.8, cloud: '#ffd2bd', cloudA: 0.6, wind: [0.1, 1, 0.1, 0.24, 0.4] },
+  locks: { birds: 2, clouds: 3.2, wind: [0, 1, 0.2, 0.22, 0.4] },
+  wreck: { haze: 3.6, clouds: 1.4, cloud: '#c9d3c8', wind: [0.1, 1, 0, 0.13, 0.3] },
+  whale: { aurora: 3, clouds: 1.8, cloudA: 0.35, plankton: true, wind: [0.1, 1, 0.1, 0.2, 0.4] },
+  garden: { fly: 40, petal: 26, clouds: 2, haze: 1, cloud: '#e9d6cf', wind: [0.2, 1, 0.1, 0.24, 0.6] },
+  ice: { snow: 400, clouds: 2.2, cloud: '#ffffff', cloudA: 0.45, wind: [0.3, 1, -0.1, 0.32, 0.6] },
+  noon: { mote: 24, heat: 9, dart: 14, clouds: 1.7, cloud: '#fff3da', cloudA: 0.5, wind: [0, 1, 0.2, 0.10, 0.5] },
+  maple: { leaf: 74, birds: 1, dark: true, clouds: 2.8, cloud: '#f2cdb4', wind: [0.15, 1, 0.2, 0.42, 0.7] },
+  storm: { rain: 340, scud: 44, clouds: 4.6, cloud: '#5a676c', cloudA: 0.8, storm: true, wind: [0.35, 1, 0.2, 2.6, 0.35] },
+  dawn: { petal: 16, birds: 4, clouds: 3.4, cloud: '#fff1e4', cloudA: 0.6, wind: [0, 1, 0.15, 0.16, 0.4] },
 };
-const FIREFLY = [1.55, 1.12, 0.36], PETAL = rgb('#ffe3e2'), DAWNLIGHT = [1.35, 1.12, 0.78], POLLEN = rgb('#fffae6'), AUR = [0.10, 0.62, 0.48], FLASH = [0.62, 0.74, 0.80];
+const FIREFLY = [1.55, 1.12, 0.36], PETAL = rgb('#ffe3e2'), BLOWN = rgb('#ffd9cf'), POLLEN = rgb('#fffae6'), GOLD = rgb('#ffdc8c'), AUR = [0.10, 0.62, 0.48], FLASH = [0.62, 0.74, 0.80];
 const LEAVES = ['#c4472b', '#de8a33', '#dcb04c', '#95312c', '#cf6a30'].map(rgb);
 const FL = 12, BD = 18;
 
@@ -36,8 +37,8 @@ export class Air {
   /** Unit direction of the eye, its distance, and the cosine of the visible horizon. */
   ex = 0; ey = 0; ez = 1; E = 46; horizon = 0.2; plankton = false;
   private sky: Weather = WEATHER.prussian; id: PaletteId = 'prussian';
-  private cam!: Camera; private acc = new Float32Array(G.COUNT); private bands = new Float32Array(40 * BD); private nBands = 0; private flock = new Float32Array(24 * FL); private nBirds = 0;
-  private land = new Int32Array(256); private nLand = 0; private hx = 0; private hy = 0; private hz = 0;
+  private cam!: Camera; private acc = new Float32Array(G.COUNT); private bands = new Float32Array(320 * BD); private nBands = 0; private flock = new Float32Array(24 * FL); private nBirds = 0;
+  private land = new Int32Array(256); private nLand = 0; private paved = new Uint8Array(CELLS); private hx = 0; private hy = 0; private hz = 0;
   private flashT = 99; private flashNext = 9; private fd = new Float32Array(6); private flashSeed = 0; private starT = 99; private starNext = 20; private sp = new Float32Array(6);
   constructor(private r: Renderer, private pool: Pool, private wind: Wind) {}
 
@@ -47,18 +48,16 @@ export class Air {
     this.flashT = this.starT = 99; this.flashNext = rr(5, 11); this.starNext = rr(16, 40);
     // Dry ground high enough to be an island at any tide: leaves, heat and birds gather there.
     this.nLand = 0; for (let k = 0; k < 6000 && this.nLand < 256; k++) { const c = (rnd() * CELLS) | 0; if (w.ground[c] > 0.45) this.land[this.nLand++] = c; }
+    if (s.heat) { const pt: Paint = [0, 0, 0, 0]; for (let c = 0; c < CELLS; c++) { this.paved[c] = 0; if (w.ground[c] > 0.05) { w.terrain.height([D[c * 3], D[c * 3 + 1], D[c * 3 + 2]], pt); if (pt[1] > 0.45) this.paved[c] = 1; } } }
     this.nBands = 0; const col = rgb(s.cloud ?? '#cfe0ea');
     const band = (kind: number, lat: number, lon: number, rad: number, hl: number, hw: number, speed: number, c: number[], a: number, tilt = 0) => {
       const o = this.nBands++ * BD, b = this.bands, cl = Math.cos(lat), x = cl * Math.sin(lon), y = Math.sin(lat), z = cl * Math.cos(lon); let ex = z, ez = -x; const l = Math.hypot(ex, ez) || 1; ex /= l; ez /= l; const nx = y * ez, ny = z * ex - x * ez, nz = -y * ex, ct = Math.cos(tilt), st = Math.sin(tilt);
-      b.set([x, y, z, ex * ct + nx * st, ny * st, ez * ct + nz * st, rad, hl, hw, rnd(), speed, a, kind, c[0], c[1], c[2], -1, 0], o);
+      b.set([x, y, z, ex * ct + nx * st, ny * st, ez * ct + nz * st, rad, hl, hw, rnd(), speed, a, kind, c[0], c[1], c[2], tilt, 0], o);
     };
-    for (let i = 0; i < (s.clouds ?? 0); i++) band(B.CLOUD, Math.asin(rr(-0.75, 0.96)), i * 2.39996 + rr(-0.4, 0.4), R + rr(1.0, 2.3), rr(0.16, 0.34), rr(0.022, 0.040), rr(0.6, 1.3), col, (s.cloudA ?? 0.5) * rr(0.75, 1.1), rr(-0.06, 0.06));
-    const near = w.walkers[0]?.pos ?? [0, 0, 1], la = Math.asin(near[1]), lo = Math.atan2(near[0], near[2]);
-    // Mist lies on open water in long bars, side by side, and never on the ground she has to read.
-    const mist = s.mist ?? 0; for (let i = 0; i < mist; i++) for (let k = 0; k < 14; k++) {
-      const f = i < mist * 0.6, A = f ? la + rr(-0.75, 0.35) : Math.asin(rr(-0.75, 0.75)), lon = f ? lo + rr(-1.1, 1.1) : lo + i * 2.4, hl = rr(0.34, 0.62), cl = Math.cos(A); let dry = 0; for (let q = -2; q <= 2; q++) { const o2 = lon + (q * hl * 0.45) / Math.max(0.3, cl); if (w.ground[cellOf(cl * Math.sin(o2), Math.sin(A), cl * Math.cos(o2))] > -0.1) dry++; } if (dry > (k < 9 ? 0 : 1) && k < 13) continue;
-      band(B.MIST, A, lon, R + rr(0.16, 0.34), hl, rr(0.040, 0.062), rr(0.4, 1.0), col, rr(0.42, 0.62), rr(-0.05, 0.05)); break;
-    }
+    // Clouds are strokes across the sky, a long way behind the planet: they keep their places among the stars, evenly strewn, and never cross the ground she has to read. Lengths are tangents of an angle.
+    const strew = (kind: number, n: number, l0: number, l1: number, thin: number, a: number) => { for (let i = 0; i < n; i++) { const hl = rr(l0, l1); band(kind, Math.asin(1 - (2 * (i + rr(0.2, 0.8))) / n), i * 2.39996 + rr(-0.3, 0.3), 0, hl, hl / rr(thin, thin * 1.5), rr(0.6, 1.3), col, a * rr(0.7, 1.1), rr(-0.035, 0.035)); this.bands[(this.nBands - 1) * BD + 17] = (i * 0.38197 + 0.1) % 1; } };
+    if (s.haze) strew(B.HAZE, 90, 0.34, 0.6, 9, 0.5); if (s.clouds) strew(B.CLOUD, 210, s.storm ? 0.16 : 0.09, s.storm ? 0.36 : 0.25, 11, s.cloudA ?? 0.5);
+    const near = w.walkers[0]?.pos ?? [0, 0, 1], lo = Math.atan2(near[0], near[2]);
     for (let i = 0; i < (s.aurora ?? 0); i++) band(B.AURORA, 1.05 + i * 0.12, lo + rr(-0.7, 0.7) + i * 0.5, R + 0.9 + i * 0.25, 1.0 - i * 0.18, 3.0 - i * 0.5, 0.25, AUR, 0.34 - i * 0.07);
     // Birds keep to a few islands, not the one she is standing on if there is a choice.
     this.nBirds = 0; for (let k = 0; k < (s.birds ?? 0) && this.nLand; k++) {
@@ -91,7 +90,7 @@ export class Air {
     }
     if (s.petal) for (n = this.due(G.PETAL, s.petal * q, 5, dt); n > 0; n--) {
       if (!this.glimpse(1)) continue; const x = this.hx, y = this.hy, z = this.hz, h = R + topAt(w, x, y, z), k = h + rr(0.6, 1.9); if (w.ground[cellOf(x, y, z)] < 0 && rnd() < 0.6) continue;
-      p.add(S.PETAL | H.FREE, x * k, y * k, z * k, G.PETAL).axis(rr(-1, 1), rr(-1, 1), rr(-1, 1)).turn(rr(0, 6), rr(1.6, 3.6)).phys(0.42, 0.04, 1.4).size(rr(0.030, 0.046), 0.034, 0.72).ink(PETAL, 0.95, 0.15, 1.1).floor(h + 0.015, F.REST).move(MV.TUMBLE).life(16, 0.05, 0.1);
+      p.add(S.PETAL | H.FREE, x * k, y * k, z * k, G.PETAL).axis(rr(-1, 1), rr(-1, 1), rr(-1, 1)).turn(rr(0, 6), rr(1.6, 3.6)).phys(0.42, 0.04, 1.4).size(rr(0.030, 0.046), 0.034, 0.72).ink(this.id === 'dawn' ? BLOWN : PETAL, 0.95, 0.15, 1.1).floor(h + 0.015, F.REST).move(MV.TUMBLE).life(16, 0.05, 0.1);
     }
     if (s.leaf) for (n = this.due(G.LEAF, s.leaf * q, 5, dt); n > 0; n--) {
       let x: number, y: number, z: number; if (this.nLand && rnd() < 0.55) { const c = this.land[(rnd() * this.nLand) | 0] * 3; x = D[c]; y = D[c + 1]; z = D[c + 2]; if (!this.shown(x, y, z, 1)) continue; } else { if (!this.glimpse(1)) continue; x = this.hx; y = this.hy; z = this.hz; } const h = R + topAt(w, x, y, z), k = h + rr(0.6, 2.2);
@@ -113,11 +112,12 @@ export class Air {
       }
     }
     if (s.mote) for (n = this.due(G.MOTE, s.mote * q, 5, dt); n > 0; n--) {
-      if (!this.glimpse(0.5)) continue; const x = this.hx, y = this.hy, z = this.hz, h = R + topAt(w, x, y, z); if (this.id === 'dawn') { const k = h + rr(0.02, 0.7); p.add(S.GLOW, x * k, y * k, z * k, G.MOTE).phys(-0.075, 0.45, 0.5, 0.16).size(rr(0.035, 0.065), 0.03).ink(DAWNLIGHT, rr(0.5, 0.95), 1.55).life(rr(6, 11), 0.2, 0.45); }
-      else { const k = h + rr(0.1, 1.5); p.add(S.FLAKE, x * k, y * k, z * k, G.MOTE).phys(-0.03, 0.5, 0.6, 0.35).size(rr(0.014, 0.030)).ink(POLLEN, rr(0.7, 1), 0.9, 1.25).life(rr(5, 9), 0.2, 0.3); }
+      if (!this.glimpse(0.5)) continue; const x = this.hx, y = this.hy, z = this.hz, k = R + topAt(w, x, y, z) + rr(0.1, 1.6); if (w.ground[cellOf(x, y, z)] < 0.1) continue; // chaff off the dry fields, not stars over the sea
+      p.add(S.FLAKE, x * k, y * k, z * k, G.MOTE).phys(-0.03, 0.5, 0.6, 0.35).size(rr(0.008, 0.015)).ink(GOLD, rr(0.25, 0.42), 0.9).life(rr(5, 9), 0.25, 0.35);
     }
-    if (s.heat) for (n = this.due(G.HEAT, s.heat * q, 3.5, dt); n > 0; n--) {
-      if (!this.glimpse(0)) continue; const x = this.hx, y = this.hy, z = this.hz; if (w.ground[cellOf(x, y, z)] < 0.05 || !w.sunlit(this.at3(x, y, z))) continue; const sz = rr(0.18, 0.34), h = R + topAt(w, x, y, z) + sz * 0.9;
+    // Air shakes over the paving, which burns; not over the grass by her door, which does not.
+    if (s.heat && !calm) for (n = this.due(G.HEAT, s.heat * q, 3.5, dt); n > 0; n--) {
+      if (!this.glimpse(0)) continue; const x = this.hx, y = this.hy, z = this.hz; if (!this.paved[cellOf(x, y, z)] || !w.sunlit(this.at3(x, y, z))) continue; const sz = rr(0.18, 0.34), h = R + topAt(w, x, y, z) + sz * 0.9;
       p.add(S.HEAT | H.AXIS, x * h, y * h, z * h, G.HEAT).vel(x * 0.05, y * 0.05, z * 0.05).axis(x, y, z).size(sz, sz * 1.15, 0.62).ink(POLLEN, 0.42, 1, 1.15).life(rr(3, 5), 0.3, 0.4);
     }
     if (s.dart) for (n = this.due(G.DART, s.dart * q, 5, dt); n > 0; n--) {
@@ -129,14 +129,14 @@ export class Air {
   private beat = 0;
   step(dt: number, _t: number, calm: boolean, press: Press, w: World) {
     this.populate(dt, calm, w); this.beat++;
-    const b = this.bands, sp = 0.30 * (this.sky.storm ? 0.9 : 0.12);
+    const b = this.bands, sp = 0.30 * (this.sky.storm ? 0.9 : 0.12), P = this.cam.proj, tx = 1 / P[0], part = (tx / P[5]) / Math.PI, wide = Math.max(0.5, Math.min(1, tx / 0.32)); // the share of the heavens inside the frame
+    const few = [(this.sky.haze ?? 0) / (90 * part * wide), (this.sky.clouds ?? 0) / (210 * part)];
     for (let i = 0; i < this.nBands; i++) {
       const o = i * BD, a = (b[o + 10] * sp * dt) / R, c = Math.cos(a), s = Math.sin(a), x = b[o], y = b[o + 1], z = b[o + 2], hx = b[o + 3], hy = b[o + 4], hz = b[o + 5]; b[o] = x * c + hx * s; b[o + 1] = y * c + hy * s; b[o + 2] = z * c + hz * s; b[o + 3] = hx * c - x * s; b[o + 4] = hy * c - y * s; b[o + 5] = hz * c - z * s;
-      if (x * this.ex + y * this.ey + z * this.ez < -0.55) continue; const kind = b[o + 12]; let r = b[o + 6];
-      if (kind === B.MIST) { // floats on whatever the tide is doing beneath it
-        if (b[o + 16] === -1 || ((i + this.beat) & 7) === 0) { let top = -9; const k = b[o + 7] * 0.55; for (let q = -1; q <= 1; q++) { const h = topAt(w, b[o] + b[o + 3] * k * q, b[o + 1] + b[o + 4] * k * q, b[o + 2] + b[o + 5] * k * q); if (h > top && (q === 0 || h < 0.9)) top = h; } b[o + 17] = Math.max(-0.45, top); if (b[o + 16] === -1) b[o + 16] = b[o + 17]; }
-        b[o + 16] += (b[o + 17] - b[o + 16]) * Math.min(1, dt * 2.5); r += b[o + 16]; }
-      press.band(kind, b[o], b[o + 1], b[o + 2], r, b[o + 3], b[o + 4], b[o + 5], b[o + 13], b[o + 14], b[o + 15], b[o + 11], b[o + 7], b[o + 8], b[o + 9]);
+      const kind = b[o + 12]; if (kind === B.CLOUD || kind === B.HAZE) { const d = this.cam.dir, on = Math.min(1, (few[kind] - b[o + 17]) * 12), q = -(x * d[0] + y * d[1] + z * d[2]); if (on <= 0 || q < 0.3) continue;
+        const X = this.cam.right, Y = this.cam.top, L = b[o + 7] * wide; if (Math.abs((P[0] * (x * X[0] + y * X[1] + z * X[2])) / q - P[8]) > 1.05 + P[0] * L * 1.1 || Math.abs((P[5] * (x * Y[0] + y * Y[1] + z * Y[2])) / q - P[9]) > 1.05 + P[5] * L * 0.3) continue; // out of the picture
+        press.band(kind, x, y, z, 50, 0, 0, 0, b[o + 13], b[o + 14], b[o + 15], b[o + 11] * on, b[o + 7] * wide, b[o + 8] * wide, b[o + 9], b[o + 16]); continue; }
+      if (x * this.ex + y * this.ey + z * this.ez < -0.55) continue; press.band(kind, b[o], b[o + 1], b[o + 2], b[o + 6], b[o + 3], b[o + 4], b[o + 5], b[o + 13], b[o + 14], b[o + 15], b[o + 11], b[o + 7], b[o + 8], b[o + 9]);
     }
     if (this.sky.storm && !calm) this.lightning(dt, press); if (this.r.pal.stars > 0.3) this.falling(dt, press);
   }
@@ -151,7 +151,7 @@ export class Air {
   }
   /** One falling star, a long way behind the planet. */
   star() {
-    const c = this.cam, m = c.inv, e = c.eye, r = c.right, h = c.top, s = this.sp, D = 88, V = 46, clear = (x: number, y: number, z: number) => { const l = 1 / Math.hypot(x, y, z), b = -(e[0] * x + e[1] * y + e[2] * z) * l; return b < 0 || this.E * this.E - b * b > (R + 1.6) ** 2; };
+    const c = this.cam, m = c.inv, e = c.eye, r = c.right, h = c.top, s = this.sp, D = c.far * 0.72, V = D * 0.52, clear = (x: number, y: number, z: number) => { const l = 1 / Math.hypot(x, y, z), b = -(e[0] * x + e[1] * y + e[2] * z) * l; return b < 0 || this.E * this.E - b * b > (R + 1.6) ** 2; };
     for (let i = 0; i < 60; i++) { // a stretch of open sky long enough to cross
       const u = rr(-0.92, 0.92), v = rr(-0.1, 0.92), q = 1 / (m[3] * u + m[7] * v + m[11] + m[15]), x = (m[0] * u + m[4] * v + m[8] + m[12]) * q - e[0], y = (m[1] * u + m[5] * v + m[9] + m[13]) * q - e[1], z = (m[2] * u + m[6] * v + m[10] + m[14]) * q - e[2], l = D / Math.hypot(x, y, z); if (!clear(x, y, z)) continue;
       const a = (rnd() < 0.5 ? -1 : 1) * rr(0.45, 1.35), vx = (r[0] * Math.sin(a) - h[0] * Math.cos(a)) * V, vy = (r[1] * Math.sin(a) - h[1] * Math.cos(a)) * V, vz = (r[2] * Math.sin(a) - h[2] * Math.cos(a)) * V, k = 0.6; if (!clear(x * l + vx * k, y * l + vy * k, z * l + vz * k) || !clear(x * l + vx * 0.3, y * l + vy * 0.3, z * l + vz * 0.3)) continue;
@@ -160,8 +160,8 @@ export class Air {
     } return false;
   }
   private falling(dt: number, press: Press) {
-    if ((this.starNext -= dt) <= 0) this.starNext = this.star() ? rr(38, 95) : 3; const T = 0.85; if (this.starT > T) return; this.starT += dt; const t = this.starT, q = t / T, s = this.sp, l = 1 / Math.hypot(s[3], s[4], s[5]), k = Math.sin(Math.PI * Math.min(1, q * 1.02)), L = 1.2 + 5.5 * k;
-    press.quad(S.TRAIL | H.AXIS, s[0] + s[3] * t, s[1] + s[4] * t, s[2] + s[5] * t, L, 0.10 / L, s[3] * l, s[4] * l, s[5] * l, 0, 1, 0.97, 0.88, k * 0.95, 0, 1.8);
+    if ((this.starNext -= dt) <= 0) this.starNext = this.star() ? rr(38, 95) : 3; const T = 0.85; if (this.starT > T) return; this.starT += dt; const t = this.starT, q = t / T, s = this.sp, l = 1 / Math.hypot(s[3], s[4], s[5]), k = Math.sin(Math.PI * Math.min(1, q * 1.02)), F = this.cam.far * 0.72 / 88, L = (1.2 + 5.5 * k) * F;
+    press.quad(S.TRAIL | H.AXIS, s[0] + s[3] * t, s[1] + s[4] * t, s[2] + s[5] * t, L, 0.10 * F / L, s[3] * l, s[4] * l, s[5] * l, 0, 1, 0.97, 0.88, k * 0.95, 0, 1.8);
   }
 
   /** Gulls: a body and four panels of wing, circling an island and minding their own business. */

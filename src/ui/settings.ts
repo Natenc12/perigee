@@ -1,8 +1,8 @@
 // Settings, printed as a form: scales to slide a moon along, words to put a ring round.
 import type { Settings } from '../game/api.ts';
-import { figure, litPath, rng } from './glyphs.ts';
+import { figure, litPath } from './glyphs.ts';
 import { h, type Ctx, type Panel } from './core.ts';
-import { paperTile, trim } from './print.ts';
+import { fades, paperTile, ring, trim } from './print.ts';
 
 type Opt = [value: Settings[keyof Settings], label: string];
 const ROWS: { k: keyof Settings; label: string; opts?: Opt[] }[] = [
@@ -10,18 +10,17 @@ const ROWS: { k: keyof Settings; label: string; opts?: Opt[] }[] = [
   { k: 'text', label: 'Text', opts: [['normal', 'Normal'], ['large', 'Large']] },
   { k: 'motion', label: 'Motion', opts: [['full', 'Full'], ['calm', 'Calm']] },
   { k: 'rings', label: 'Tide rings', opts: [['dragging', 'While moving'], ['always', 'Always'], ['never', 'Never']] },
-  { k: 'hints', label: 'Hints', opts: [[true, 'On'], [false, 'Off']] },
   { k: 'quality', label: 'Picture', opts: [['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']] },
+  { k: 'hints', label: 'Prompts', opts: [[true, 'On'], [false, 'Off']] },
 ];
-/** A ring drawn round a word in one go, a little past where it began. */
-const ring = (seed: number) => { const R = rng(seed), j = (n: number) => (R() - 0.5) * n; return `<svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" vector-effect="non-scaling-stroke" d="M${66 + j(8)} ${4 + j(2)}C${36 + j(8)} ${0.5 + j(1)} ${3 + j(2)} ${5 + j(3)} ${2 + j(1)} ${20 + j(4)}C${1 + j(1)} ${35 + j(3)} ${28 + j(8)} ${39 + j(1)} ${52 + j(6)} ${38.6 + j(1)}C${82 + j(6)} ${38 + j(1)} ${99 + j(1)} ${32 + j(3)} ${98.5 + j(1)} ${19 + j(3)}C${98 + j(1)} ${7 + j(2)} ${74 + j(6)} ${1.6 + j(1)} ${52 + j(6)} ${2.6 + j(1.4)}"/></svg>`; };
-
 export class SettingsPanel implements Panel {
   el = h('section', 'screen modal set night', '', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Settings' }); cur: HTMLElement | null = null;
-  private leaf = h('div', 'leaf'); private rows = h('div', 'rows'); private markEl = h('span', 'mark', figure('child')); private end = h('div', 'end'); private asking = false;
-  constructor(private c: Ctx, private done: () => void, private changed: () => void) {
+  private leaf = h('div', 'leaf'); private rows = h('div', 'rows'); private markEl = h('span', 'mark', figure('child')); private end = h('div', 'end'); private asking = false; private fades = fades(this.rows);
+  constructor(private c: Ctx, private done: () => void, private changed: () => void, controls: () => void) {
     this.leaf.style.backgroundImage = paperTile(); trim(this.leaf, 12); this.leaf.append(h('h2', 'cn', 'Settings'), this.rows, this.end, this.markEl); this.el.append(h('div', 'wash'), this.leaf);
-    for (const r of ROWS) this.rows.append(r.opts ? this.choice(r.k, r.label, r.opts) : this.slider(r.k as 'music' | 'sound', r.label)); this.foot();
+    for (const r of ROWS) this.rows.append(r.opts ? this.choice(r.k, r.label, r.opts) : this.slider(r.k as 'music' | 'sound', r.label));
+    const row = h('div', 'row', '<span class="lab"><span>Controls</span></span>'), go = h('button', 'go', '<span>Look them up</span>', { 'data-f': '', 'aria-label': 'Look up the controls' }); go.onclick = controls; row.append(go); this.rows.append(row); this.foot();
+    this.rows.addEventListener('scroll', () => { if (this.cur && this.rows.contains(this.cur)) this.stand(this.cur, true); }, { passive: true });
   }
   back = () => { if (this.asking) { this.asking = false; this.foot('erase'); } else this.done(); };
   private put<K extends keyof Settings>(k: K, v: Settings[K]) { this.c.host.set(k, v); this.changed(); }
@@ -54,14 +53,14 @@ export class SettingsPanel implements Panel {
     } else { const er = h('button', 'erase', '<span>Erase progress</span>', { 'data-f': '' }); er.onclick = () => { this.c.host.sound('press'); this.asking = true; this.foot(); }; this.end.append(er, back); if (focus) this.c.nav.focus(er, true); }
   }
   mark = (e: HTMLElement) => {
-    this.el.querySelectorAll('.now').forEach((x) => x.classList.remove('now')); const row = e.closest<HTMLElement>('.row'); (row ?? e).classList.add('now');
-    const l = this.leaf.getBoundingClientRect(), base = (row ? row.querySelector('.lab')! : e).getBoundingClientRect(), em = parseFloat(getComputedStyle(this.leaf).fontSize); this.markEl.style.transform = `translate(${(Math.max(0.25 * em, base.left - l.left - 1.8 * em) + 1.9 * em).toFixed(1)}px,${(base.top + base.height / 2 - l.top + this.leaf.scrollTop - 1.02 * em).toFixed(1)}px)`;
-    const t = (row ?? e).getBoundingClientRect(); if (t.top < l.top + 8) this.leaf.scrollTop -= l.top + 24 - t.top; else if (t.bottom > l.bottom - 8) this.leaf.scrollTop += t.bottom - l.bottom + 24;
+    this.el.querySelectorAll('.now').forEach((x) => x.classList.remove('now')); const row = e.closest<HTMLElement>('.row'), R = this.rows; (row ?? e).classList.add('now');
+    if (row) { const v = R.getBoundingClientRect(), t = row.getBoundingClientRect(), up = t.top - v.top - 14, down = t.bottom - v.bottom + 14; if (up < 0) R.scrollTop += row.previousElementSibling ? up : -R.scrollTop; else if (down > 0) R.scrollTop += row.nextElementSibling ? down : R.scrollHeight; } this.fades(); this.stand(e);
   };
+  private stand(e: HTMLElement, quick = false) { const row = e.closest<HTMLElement>('.row'), l = this.leaf.getBoundingClientRect(), base = (row ? row.querySelector('.lab')! : e).getBoundingClientRect(), em = parseFloat(getComputedStyle(this.leaf).fontSize); this.markEl.style.transition = quick ? 'none' : ''; this.markEl.style.transform = `translate(${(Math.max(0.25 * em, base.left - l.left - 1.8 * em) + 1.9 * em).toFixed(1)}px,${(base.top + base.height / 2 - l.top - 1.02 * em).toFixed(1)}px)`; }
   age(a: Parameters<typeof figure>[0]) { this.markEl.innerHTML = figure(a); }
   key(k: string, at: HTMLElement | null) {
-    if (at && (k === 'ArrowUp' || k === 'ArrowDown')) { // by row, whatever word in it is ringed; the foot is one row
-      const rows: HTMLElement[] = [...this.rows.querySelectorAll<HTMLElement>('[data-f]')], foot = this.end.querySelector<HTMLElement>('[data-f]')!, n = rows.length, i = rows.indexOf(at), j = ((i < 0 ? n : i) + (k === 'ArrowUp' ? -1 : 1) + n + 1) % (n + 1); this.c.nav.focus(j === n ? foot : rows[j]); return true;
+    if (at && (k === 'ArrowUp' || k === 'ArrowDown')) { // by row, whatever word in it is ringed; the foot is one row, and it is entered at Done, never at Erase
+      const rows: HTMLElement[] = [...this.rows.querySelectorAll<HTMLElement>('[data-f]')], foot = this.end.querySelector<HTMLElement>(this.asking ? '[data-f]' : '.back')!, n = rows.length, i = rows.indexOf(at), j = ((i < 0 ? n : i) + (k === 'ArrowUp' ? -1 : 1) + n + 1) % (n + 1); this.c.nav.focus(j === n ? foot : rows[j]); return true;
     }
     if (!at || (k !== 'ArrowLeft' && k !== 'ArrowRight')) return false; const d = k === 'ArrowLeft' ? -1 : 1;
     if ((at as any).nudge) { (at as any).nudge(d); return true; } const g = at.closest<HTMLElement>('.opts'); if (!g) return false;

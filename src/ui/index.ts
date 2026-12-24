@@ -6,6 +6,7 @@
 import type { LevelDef } from '../sim/types.ts';
 import type { Host, HudState, Ui } from '../game/api.ts';
 import { Almanac, ageAt } from './almanac.ts';
+import { ControlsPanel } from './controls.ts';
 import { Clock, Nav, cap, esc, h, typo, words, yearLine, type Ctx, type Panel } from './core.ts';
 import { Ending } from './ending.ts';
 import { SEAL, figure, moon, phaseOf } from './glyphs.ts';
@@ -14,10 +15,12 @@ import { Plates } from './plate.ts';
 import { paperTile, trim } from './print.ts';
 import { SettingsPanel } from './settings.ts';
 import { css } from './style.ts';
+import { pale, tones } from './tones.ts';
+import type { Device } from './verbs.ts';
 import { Voice } from './voice.ts';
 import { Wordmark } from './wordmark.ts';
 
-const markOn = (box: HTMLElement, mark: HTMLElement) => (e: HTMLElement) => { box.querySelectorAll('.now').forEach((x) => x.classList.remove('now')); e.classList.add('now'); mark.style.transform = `translateY(${(e.offsetTop + e.offsetHeight / 2 - mark.offsetHeight * 0.54).toFixed(1)}px)`; };
+const markOn = (box: HTMLElement, mark: HTMLElement) => (e: HTMLElement) => { box.querySelectorAll('.now').forEach((x) => x.classList.remove('now')); e.classList.add('now'); mark.style.transform = `translate(${e.offsetLeft}px,${(e.offsetTop + e.offsetHeight / 2 - mark.offsetHeight * 0.54).toFixed(1)}px)`; };
 /** A plain sentence about how long it took. There is no score; it is only an observation. */
 function took(secs: number, swims: number, douses: number): string {
   const m = Math.round(secs / 60), t = secs < 50 ? 'Less than a minute.' : m <= 1 ? 'About a minute.' : m < 55 ? `About ${words(m)} minutes.` : m < 75 ? 'About an hour.' : 'Most of a night.';
@@ -25,7 +28,7 @@ function took(secs: number, swims: number, douses: number): string {
 }
 
 export function createUi(): Ui {
-  let c: Ctx, host: Host, root: HTMLElement, voice: Voice, hud: Hud, plates: Plates, almanac: Almanac, settings: SettingsPanel, ending: Ending, word: Wordmark, finger = false, def: LevelDef | null = null, free = false;
+  let c: Ctx, host: Host, root: HTMLElement, voice: Voice, hud: Hud, plates: Plates, almanac: Almanac, settings: SettingsPanel, controls: ControlsPanel, ending: Ending, word: Wordmark, /** what touched the interface last, and whether a pointer has been seen at all */ hand: Device = 'mouse', pointed = false, def: LevelDef | null = null, free = false;
   const clock = new Clock(), nav = new Nav(() => host), still = matchMedia('(prefers-reduced-motion: reduce)');
   let title: Panel, titleMenu: HTMLElement, titleMark: HTMLElement, pauseP: Panel, pauseMenu: HTMLElement, pauseMark: HTMLElement, doneP: Panel, wordOn = false;
 
@@ -33,34 +36,42 @@ export function createUi(): Ui {
   const held = () => { const on = nav.stack.length > 0 && !ending.running && nav.top !== doneP; root.classList.toggle('done-open', nav.top === doneP); clock.held = on; root.classList.toggle('held', on); root.classList.toggle('menu-open', on); };
   const open = (p: Panel, quiet = false) => { if (!quiet) host.sound('open'); nav.open(p); held(); }, close = (p?: Panel) => { nav.close(p); held(); };
   const button = (label: string, act: () => void, cls = '', snd: 'press' | 'back' | null = 'press') => { const b = h('button', cls, `<span>${label}</span>`, { 'data-f': '' }); b.onclick = () => { if (snd) host.sound(snd); act(); }; return b; };
-  const layWord = () => { if (!wordOn) return; const e = title.el.querySelector<HTMLElement>('.entry')!, w = e.clientWidth, left = e.getBoundingClientRect().left; word.layout(w, left, Math.max(30, Math.min(innerWidth - left - w, w * 0.34))); };
-  const openSettings = () => { settings.age(ageAt(def ? def.n - 1 : host.progress.last)); open(settings); };
+  /** The word stands at the same height whatever the menu has in it: the room is measured for three entries, and what a finished game adds hangs below. */
+  const hang = () => { const bs = [...titleMenu.querySelectorAll('button')], st = titleMenu.style, many = bs.length > 3; st.marginBottom = ''; titleMenu.classList.remove('many'); if (!many) return; const mid = bs.slice(1, -2); for (const b of mid) b.hidden = true; const three = titleMenu.offsetHeight; for (const b of mid) b.hidden = false; titleMenu.classList.add('many'); const below = parseFloat(getComputedStyle(titleMenu.parentElement!).bottom); st.marginBottom = Math.max(three - titleMenu.offsetHeight, innerHeight > innerWidth ? 8 - below : -1e3) + 'px'; }; // (never out of the window: rather than that, the word gives way)
+  const layWord = () => { if (!wordOn) return; hang(); const e = title.el.querySelector<HTMLElement>('.entry')!, w = e.clientWidth, left = e.getBoundingClientRect().left; word.layout(w, left, Math.max(30, Math.min(innerWidth - left - w, w * 0.34))); };
+  const age = () => ageAt(def ? def.n - 1 : lastPlayed()), openSettings = () => { settings.age(age()); open(settings); }, openControls = () => { controls.age(age()); open(controls); };
+  /** The chapter somebody was in most recently. When the story has been told to its end the shell starts counting again from nought, and that end is where they were. */
+  const lastPlayed = () => { const p = host.progress, n = host.levels.length - 1; return p.finished && !p.last ? n : Math.min(Math.max(0, p.last | 0), n); };
+  /** Take the colours of this chapter for everything that is printed over it. */
+  const enter = (d: LevelDef | null) => { def = d; const t = d ? tones(d.palette) : {}; for (const k of ['--key', '--say', '--say-w', '--deep']) t[k] ? root.style.setProperty(k, t[k]) : root.style.removeProperty(k); if (d) root.dataset.tone = pale(d.palette) ? 'day' : 'night'; else delete root.dataset.tone; };
   const openChapters = (at: number, wander = false) => { almanac.fill(Math.min(at, host.progress.unlocked), wander); almanac.settle(); open(almanac); };
   const leavePanels = () => { nav.clear(); clock.held = false; root.classList.remove('held', 'menu-open', 'done-open'); if (wordOn) { wordOn = false; window.setTimeout(() => { if (!wordOn) word.stop(); }, 700); } };
 
   function fillTitle() {
-    const p = host.progress, L = host.levels, any = p.unlocked > 0 || Object.keys(p.done).length > 0, last = Math.min(Math.max(0, p.last | 0), L.length - 1), at = !p.finished && p.done[L[last]?.id] && last < p.unlocked ? last + 1 : last; titleMenu.replaceChildren(titleMark); titleMark.innerHTML = figure(ageAt(any ? at : 0)); // when the story is over `last` is 0 again, and she is seven
-    if (p.finished) titleMenu.append(button('Wander', () => openChapters(at, true), '', null), button('Begin again', () => host.begin(0))); else if (any) titleMenu.append(button(`Continue<i>${esc(typo(L[at].title))}</i>`, () => host.begin(at))); else titleMenu.append(button('Begin', () => host.begin(0)));
-    if (!p.finished) titleMenu.append(button('Chapters', () => openChapters(at), 'minor', null)); titleMenu.append(button('Settings', openSettings, 'minor', null)); word.aloof = p.finished ? 210 : 0;
+    const p = host.progress, L = host.levels, done = p.done ?? {}, any = p.unlocked > 0 || Object.keys(done).length > 0, last = lastPlayed(), at = !p.finished && done[L[last]?.id] && last < p.unlocked ? last + 1 : last, go = (i: number) => { title.el.inert = true; host.begin(i); }; // one press, one chapter: the menu goes dead until it has been answered
+    titleMenu.replaceChildren(titleMark); titleMark.innerHTML = figure(ageAt(any && !(p.finished && !p.last) ? at : 0)); title.el.inert = false; // when the story is over she is seven again
+    if (!any) titleMenu.append(button('Begin', () => go(0))); else if (!p.finished || p.last > 0) titleMenu.append(button(`Continue<i>${esc(typo(L[at].title))}</i>`, () => go(at)));
+    if (p.finished) titleMenu.append(button('Wander', () => openChapters(at, true), p.last > 0 ? 'minor' : '', null)); titleMenu.append(button('Chapters', () => openChapters(at), 'minor', null)); if (p.finished) titleMenu.append(button('Begin again', () => go(0), 'minor'));
+    titleMenu.append(button('Settings', openSettings, 'minor', null)); word.aloof = p.finished ? 210 : 0;
   }
   const ui: Ui = {
     mount(r, hst) {
-      host = hst; root = h('div', 'pg'); const st = document.createElement('style'); st.textContent = css(); document.head.append(st); r.append(root); finger = matchMedia('(pointer:coarse)').matches; root.tabIndex = -1; root.style.outline = 'none';
-      c = { root, host, clock, nav, calm: () => host.settings.motion === 'calm' || still.matches, touch: () => finger }; nav.wire(root);
-      hud = new Hud(c); voice = new Voice(c);
+      host = hst; root = h('div', 'pg'); const st = document.createElement('style'); st.textContent = css(); document.head.append(st); r.append(root); hand = matchMedia('(pointer:coarse)').matches ? 'touch' : 'mouse'; root.tabIndex = -1; root.style.outline = 'none';
+      c = { root, host, clock, nav, calm: () => host.settings.motion === 'calm' || still.matches, device: () => ((host.device ?? 'mouse') !== 'mouse' ? host.device : hand === 'touch' || (!pointed && hand !== 'mouse') ? hand : 'mouse'), marks: () => hud.boxes(), words: () => voice.boxes() }; nav.wire(root);
+      hud = new Hud(c); voice = new Voice(c, (g) => hud.prompted(g));
       // title
       word = new Wordmark(clock, c.calm, { touchable: true }); const el = h('section', 'screen title night', '<div class="wash"></div>', { 'aria-label': 'Perigee' }), entry = h('div', 'entry'), h1 = h('h1', '', '<span class="vh">Perigee</span>'); h1.append(word.el); titleMenu = h('nav', 'menu', '', { 'aria-label': 'Title' }); titleMark = h('span', 'mark');
       entry.append(h1, h('p', 'def', '<i>n.</i> the point at which the Moon comes closest to the Earth.'), titleMenu); el.append(entry); title = { el, first: () => titleMenu.querySelector('button'), mark: (e) => { if (titleMenu.contains(e)) markOn(titleMenu, titleMark)(e); } };
       // pause
       const pe = h('section', 'screen modal pause night', '<div class="wash"></div>', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Paused' }), body = h('div', 'body', '<h2 class="ti cn"></h2><p class="yr"></p>'); pauseMenu = h('nav', 'menu', '', { 'aria-label': 'Paused' }); pauseMark = h('span', 'mark'); body.append(pauseMenu); pe.append(body);
-      pauseP = { el: pe, first: () => pauseMenu.querySelector('button'), back: () => host.resume(), mark: (e) => markOn(pauseMenu, pauseMark)(e) };
+      pauseP = { el: pe, first: () => pauseMenu.querySelector('button'), back: () => host.resume(), key: (k) => { if (k !== 'p' && k !== 'P') return false; host.sound('back'); host.resume(); return true; }, mark: (e) => { markOn(pauseMenu, pauseMark)(e); if (!nav.pointing) e.scrollIntoView({ block: 'nearest' }); } };
       // end plate
-      const de = h('section', 'screen done night', '<div class="wash"></div><div class="slip"><div class="leaf"></div></div>', { role: 'dialog', 'aria-label': 'Chapter finished' }); { const l = de.querySelector<HTMLElement>('.leaf')!; l.style.backgroundImage = paperTile(); trim(l, 31, 1.3); } doneP = { el: de, first: () => de.querySelector('.big'), mark: (e) => { de.querySelectorAll('.now').forEach((x) => x.classList.remove('now')); e.classList.add('now'); } };
-      almanac = new Almanac(c, () => close(almanac), () => window.setTimeout(leavePanels, 160)); settings = new SettingsPanel(c, () => { if (nav.stack.includes(title)) { fillTitle(); title.cur = titleMenu.querySelector<HTMLElement>('button:last-of-type'); } close(settings); }, look); ending = new Ending(c);
-      plates = new Plates(c); root.append(el, pe, de, almanac.el, settings.el, ending.el, plates.front); for (const s of root.querySelectorAll<HTMLElement>('.screen')) s.inert = true; hud.show(false);
+      const de = h('section', 'screen done night', '<div class="wash"></div><div class="slip"><div class="leaf"></div></div>', { role: 'dialog', 'aria-label': 'Chapter finished' }); { const l = de.querySelector<HTMLElement>('.leaf')!; l.style.backgroundImage = paperTile(); trim(l, 31, 1.3); } doneP = { el: de, first: () => de.querySelector('.big'), mark: (e) => { de.querySelectorAll('.now').forEach((x) => x.classList.remove('now')); e.classList.add('now'); if (!nav.pointing) e.scrollIntoView({ block: 'nearest' }); } };
+      almanac = new Almanac(c, () => close(almanac), () => window.setTimeout(leavePanels, 160)); settings = new SettingsPanel(c, () => { if (nav.stack.includes(title)) { fillTitle(); title.cur = titleMenu.querySelector<HTMLElement>('button:last-of-type'); } close(settings); }, look, openControls); controls = new ControlsPanel(c, () => close(controls), () => hand); ending = new Ending(c);
+      plates = new Plates(c); root.append(el, pe, de, almanac.el, settings.el, controls.el, ending.el, plates.front); for (const s of root.querySelectorAll<HTMLElement>('.screen')) s.inert = true; hud.show(false);
 
-      const input = (e: PointerEvent) => { const f = e.pointerType !== 'mouse'; if (f !== finger) { finger = f; voice.retune(); } }; addEventListener('pointerdown', input, { capture: true, passive: true });
-      addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; let used = false;
+      addEventListener('pointerdown', (e) => { hand = e.pointerType !== 'mouse' ? 'touch' : 'mouse'; pointed = true; }, { capture: true, passive: true });
+      addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; hand = e.isTrusted ? 'keys' : 'pad'; let used = false; // a gamepad speaks to menus in keys of its own making
         if (plates.active) { if (!/^(Shift|Tab|F\d+)$/.test(e.key)) { plates.skip(); used = true; } } else if (nav.top) used = nav.key(e); else used = hud.key(e.key === ' ' ? 'Enter' : e.key);
         if (used) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true });
       addEventListener('keyup', (e) => { if (e.key === ' ' && (nav.top || plates.active) && root.contains(document.activeElement)) e.preventDefault(); }, { capture: true }); // Firefox clicks on keyup
@@ -68,26 +79,32 @@ export function createUi(): Ui {
     },
     loading(k) { if (k !== null && !plates.active && nav.stack.length) leavePanels(); plates.load(k); },
     title() {
-      plates.abort(); const from = plates.moonAt(), again = nav.stack.length > 0; ending.stop(); leavePanels(); voice.clear(); hud.show(false); def = null; free = false; delete root.dataset.tone; fillTitle(); title.el.classList.toggle('again', again); title.cur = null; nav.open(title); held(); wordOn = true; layWord();
+      plates.abort(); const from = plates.moonAt(), again = nav.stack.length > 0; ending.stop(); leavePanels(); voice.clear(); hud.show(false); hud.reset(); free = false; enter(null); fillTitle(); title.el.classList.toggle('again', again); title.cur = null; nav.open(title); held(); wordOn = true; layWord();
       word.arrive(from); void plates.drop(!!from);
     },
-    async card(d) { def = d; free = false; voice.clear(); hud.show(false); const p = plates.card(d, host.levels.length || 13); window.setTimeout(() => { if (def === d) leavePanels(); }, c.calm() ? 200 : 420); host.sound('page'); await p; if (def === d) root.dataset.tone = d.palette === 'dawn' ? 'day' : 'night'; },
-    play() { leavePanels(); hud.show(true); void plates.drop(); },
-    hud(s: HudState) { if (s.free !== free) free = s.free; hud.update(s); },
+    async card(d) { def = d; free = false; voice.clear(); hud.show(false); hud.reset(); const p = plates.card(d, host.levels.length || 13); window.setTimeout(() => { if (def === d) leavePanels(); }, c.calm() ? 200 : 420); host.sound('page'); await p; if (def === d) enter(d); },
+    play() { leavePanels(); const d = host.levels[host.index ?? -1]; if (d && d !== def) enter(d); hud.show(true); // a wander has no card to say where it is
+      void plates.drop(); },
+    hud(s: HudState) { if (s.free !== free) free = s.free; hud.update(s); voice.retune(); },
     say(lines, opt) { return voice.say(lines, opt); },
     hint(t) { voice.hint(t); },
     pause(on) {
-      if (!on) { if (nav.stack.includes(pauseP)) { while (nav.stack.length) nav.close(); held(); } return; } if (nav.stack.includes(pauseP)) return;
-      const d = def, i = d ? d.n - 1 : 0; pauseP.el.querySelector('.ti')!.textContent = d ? typo(d.title) : 'Paused'; pauseP.el.querySelector('.yr')!.textContent = free ? 'Wandering' : d ? yearLine(d.year) : ''; pauseMark.innerHTML = figure(ageAt(i));
-      pauseMenu.replaceChildren(pauseMark, button('Resume', () => host.resume(), '', 'back'), button(free ? 'Start over' : 'Restart chapter', () => host.restart(), 'minor'), button('Settings', openSettings, 'minor', null), button('Leave to title', () => host.toTitle(), 'minor')); pauseP.cur = null; nav.open(pauseP); held();
+      if (!on) { const at = nav.stack.indexOf(pauseP); if (at >= 0) { for (const p of nav.stack.slice(at).reverse()) if (p !== doneP) nav.close(p); held(); } return; } // the end plate may have arrived meanwhile, above or below: it stays
+      if (nav.stack.includes(pauseP)) return;
+      const d = def, i = d ? d.n - 1 : 0; pauseP.el.querySelector('.ti')!.textContent = d ? typo(d.title) : 'Paused'; pauseP.el.querySelector('.yr')!.innerHTML = free ? 'Wandering' : d ? yearLine(d.year) : ''; pauseMark.innerHTML = figure(ageAt(i));
+      pauseMenu.replaceChildren(pauseMark, button('Resume', () => host.resume(), '', 'back'), button('Controls', openControls, 'minor', null), button('Settings', openSettings, 'minor', null), button(free ? 'Start over' : 'Restart chapter', () => host.restart(), 'minor'), button('Leave to title', () => host.toTitle(), 'minor')); pauseP.cur = null; nav.open(pauseP); held();
     },
     complete(d, isLast) {
-      const i = d.n - 1, r = host.progress.done[d.id], leaf = doneP.el.querySelector<HTMLElement>('.leaf')!, nx = host.levels[i + 1], menu = h('nav', 'menu', '', { 'aria-label': 'What next' }); voice.hint(null);
-      leaf.innerHTML = `${SEAL}${moon(phaseOf(i, host.levels.length || 13))}<h2 class="ti cn">${esc(typo(d.title))}</h2><p class="yr">${esc(yearLine(d.year))}</p>${r ? `<p class="nt">${took(r.secs, r.swims, r.douses)}</p>` : ''}`;
+      const i = d.n - 1, r = host.progress.done[d.id], leaf = doneP.el.querySelector<HTMLElement>('.leaf')!, nx = host.levels[i + 1], menu = h('nav', 'menu', '', { 'aria-label': 'What next' }); voice.hint(null); if (innerWidth > innerHeight) voice.linger(doneP.el.querySelector('.slip')!.getBoundingClientRect().left);
+      leaf.innerHTML = `${SEAL}${moon(phaseOf(i, host.levels.length || 13))}<h2 class="ti cn">${esc(typo(d.title))}</h2><p class="yr">${yearLine(d.year)}</p>${r ? `<p class="nt">${took(r.secs, r.swims, r.douses)}</p>` : ''}`;
       menu.append(button(isLast || !nx ? 'Go on' : `Next: <i>${esc(typo(nx.title))}</i>`, () => host.next(), 'big'), button('Once more', () => host.restart()), button('Leave to title', () => host.toTitle())); leaf.append(menu); doneP.cur = null; hud.show(false); nav.open(doneP); held(); window.setTimeout(() => { if (nav.top === doneP) host.sound('press'); }, 1080);
     },
     async ending() { voice.clear(); hud.show(false); leavePanels(); const p = ending.play(); held(); await p; held(); },
     clear() { voice.clear(); if (!nav.stack.includes(title)) leavePanels(); },
+    cover() { // the end plate, where it has come to rest
+      const o = { left: 0, right: 0, top: 0, bottom: 0 }; if (nav.top !== doneP) return o; const s = doneP.el.querySelector<HTMLElement>('.slip')!, r = s.getBoundingClientRect();
+      if (innerWidth > innerHeight) o.right = Math.min(1, Math.max(0, (innerWidth - r.left) / innerWidth)); else o.bottom = Math.min(1, Math.max(0, (innerHeight - r.top) / innerHeight)); return o;
+    },
     busy: () => nav.busy || plates.active,
   };
   return ui;

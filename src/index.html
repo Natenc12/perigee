@@ -7,17 +7,26 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0a1836">
 <style>
-html,body{margin:0;height:100%;background:#0a1836;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{touch-action:manipulation;margin:0;height:100%;background:#0a1836;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 #sea{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;cursor:grab}
 #ui{position:fixed;inset:0;pointer-events:none}
+#hand{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#hand ellipse{fill:none;stroke-linecap:round}#hand .k{stroke:#0a1836;stroke-width:5.6;opacity:.72}#hand .l{stroke:#fbf5e4;stroke-width:2.3}
+#hand .ring{opacity:0}#hand .ring ellipse{stroke-dasharray:44 6;stroke-dashoffset:-3}#hand .ring.on{opacity:1}#hand .ring.on ellipse{animation:h-in .34s cubic-bezier(.2,.8,.3,1)}
+#hand .lead ellipse{stroke-dasharray:3.4 2.85}#hand .lead .k{stroke-width:4.4;opacity:.5}#hand .lead .l{stroke-width:1.6}
+#hand .miss ellipse{animation:h-miss .62s ease-out both}#hand .miss .l{stroke-width:1.7}
+@keyframes h-in{from{transform:scale(1.7);opacity:0}}@keyframes h-miss{from{transform:scale(.25)}to{transform:scale(1);opacity:0}}
+#hand.calm .ring.on ellipse{animation:none}#hand.calm .miss ellipse{animation-name:h-fade}@keyframes h-fade{to{opacity:0}}
 #sorry{position:fixed;inset:0;display:grid;place-content:center;padding:2rem max(2rem,env(safe-area-inset-right)) 2rem max(2rem,env(safe-area-inset-left));color:#f3ecd9;background:#0a1836;font:18px/1.6 Georgia,serif;text-align:center}
-#sorry[hidden]{display:none}#sorry p{max-width:32ch;margin:0}
+#sorry[hidden]{display:none}#sorry p{max-width:34ch;margin:0 auto}#sorry div{display:flex;flex-wrap:wrap;gap:.4em 1.6em;justify-content:center;margin-top:1.4em}
+#sorry button{font:inherit;color:inherit;background:none;border:0;border-bottom:1.5px solid;padding:.5em .2em .3em;min-height:44px;cursor:pointer}#sorry button:hover,#sorry button:focus-visible{outline:none;color:#ffc56b}
 </style>
 </head>
 <body>
 <canvas id="sea" aria-label="A small planet, its sea, and the moon"></canvas>
+<svg id="hand" aria-hidden="true"></svg>
 <div id="ui"></div>
-<div id="sorry" hidden><p></p></div>
+<div id="sorry" role="alertdialog" hidden><p></p><div></div></div>
 <script>/*APP*/</script>
 </body>
 </html>

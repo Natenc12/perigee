@@ -22,15 +22,23 @@ const HUE: Record<string, [Hue, number]> = {
 const VARIANTS: Record<string, number> = { rock: 3, pine: 3, birch: 2, willow: 2, maple: 3, bush: 2, flowers: 3, driftwood: 2, kelp: 2, snow_pine: 2, grass_tuft: 2, house: 3, pillar: 2 };
 const WILD = new Set(['rock', 'pine', 'birch', 'willow', 'maple', 'bush', 'driftwood', 'kelp', 'snow_pine', 'grass_tuft']);
 /** Things that lie on the ground follow its slope; things that grow stand up. */
-const LIES = new Set(['rock_flat', 'pebbles', 'leaf_litter', 'driftwood', 'driftwood_1', 'starfish', 'shell', 'wrack', 'grass_dry', 'grass_tuft', 'grass_tuft_1', 'heather', 'fern']);
+const LIES = new Set(['rock_flat', 'pebbles', 'leaf_litter', 'driftwood', 'driftwood_1', 'starfish', 'shell', 'wrack', 'grass_dry', 'grass_tuft', 'grass_tuft_1', 'heather', 'fern', 'rowboat_old', 'wreck', 'buoy']);
 
-interface Layer { k: Record<string, number>; /** one per this many suitable cells (≈ square degrees) */ per: number; size: Size; at?: Place; /** members per clump, clump radius ° */ group?: [number, number]; spread?: number; s?: [number, number]; /** −1…1: higher = rarer, tighter groves */ cut?: number; /** what gathers at the foot of each */ under?: Record<string, number>; h?: [number, number] }
+/** Half the length of the long ones: they bridge a hollow rather than follow it. */
+const LONG: Record<string, number> = { rowboat_old: 0.45, wreck: 0.6, driftwood: 0.35, rock_flat: 0.3 };
+/** Which way is up for something lying at `p`. On the lip of a drop it keeps to the ground it is on, and nothing lies on a slope it would have slid down. */
+function rest(w: World, p: V3, half: number): V3 {
+  const n = tangent([0, 1, 0], p), e = cross(n, p), lie = (a: number) => { const H = (d: V3, k: number) => w.terrain.height(norm(mad(p, d, (k * a) / R))); return [(H(n, 1) - H(n, -1)) / (2 * a), (H(e, 1) - H(e, -1)) / (2 * a)]; };
+  let g = lie(half), l = Math.hypot(g[0], g[1]); const s = lie(0.07), q = Math.hypot(s[0], s[1]); if (q < l) { g = s; l = q; } const k = Math.min(1, 0.84 / (l || 1)); return norm(mad(mad(p, n, -g[0] * k), e, -g[1] * k));
+}
+
+interface Layer { k: Record<string, number>; /** one per this many suitable cells (≈ square degrees) */ per: number; size: Size; at?: Place; /** members per clump, clump radius ° */ group?: [number, number]; spread?: number; s?: [number, number]; /** −1…1: higher = rarer, tighter groves */ cut?: number; /** what gathers at the foot of each */ under?: Record<string, number>; h?: [number, number]; /** drowned, it would shine up through the shallows like a lamp: it keeps above the highest tide */ dry?: boolean; /** plain turf, which may grow right up to a lamp */ turf?: boolean }
 const L = (k: Record<string, number>, per: number, size: Size, o: Partial<Layer> = {}): Layer => ({ k, per, size, ...o });
 const { Low, Mid, Tall } = { Low: Size.Low, Mid: Size.Mid, Tall: Size.Tall } as const;
 const trees = (k: Record<string, number>, per: number, o: Partial<Layer> = {}) => L(k, per, Tall, { group: [2, 5], spread: 2.6, s: [0.62, 0.98], cut: 0.05, ...o });
-const grass = (per: number, k: Record<string, number> = { grass_tuft: 2, grass_tuft_1: 1 }) => L(k, per, Low, { group: [3, 7], spread: 1.8, s: [0.7, 1.3], cut: -0.15 });
-const bloom = (k: Record<string, number>, per: number, o: Partial<Layer> = {}) => L(k, per, Low, { group: [3, 6], spread: 1.3, s: [0.75, 1.15], cut: 0.1, ...o });
-const shrub = (k: Record<string, number>, per: number, o: Partial<Layer> = {}) => L(k, per, Mid, { group: [1, 3], spread: 1.7, s: [0.65, 1.1], cut: 0, ...o });
+const grass = (per: number, k: Record<string, number> = { grass_tuft: 2, grass_tuft_1: 1 }) => L(k, per, Low, { group: [3, 7], spread: 1.8, s: [0.7, 1.3], cut: -0.15, turf: true });
+const bloom = (k: Record<string, number>, per: number, o: Partial<Layer> = {}) => L(k, per, Low, { group: [3, 6], spread: 1.3, s: [0.75, 1.15], cut: 0.1, dry: true, ...o });
+const shrub = (k: Record<string, number>, per: number, o: Partial<Layer> = {}) => L(k, per, Mid, { group: [1, 3], spread: 1.7, s: [0.65, 1.1], cut: 0, dry: true, ...o });
 const CRAG = L({ rock: 1, rock_1: 1, rock_2: 1, rock_tall: 0.6 }, 26, Mid, { at: 'cliff', group: [1, 3], spread: 1.4, s: [0.6, 1.25], cut: -1 });
 const STONES = L({ rock: 1, rock_2: 1, rock_flat: 0.8 }, 150, Mid, { group: [1, 2], spread: 1.5, s: [0.45, 0.85], cut: 0 });
 const strand = (more: Record<string, number> = {}, per = 34) => L({ pebbles: 3, shell: 1.2, driftwood: 0.5, driftwood_1: 0.9, wrack: 1.2, starfish: 0.5, rock_flat: 0.5, ...more }, per, Low, { at: 'shore', group: [1, 3], spread: 1.6, s: [0.75, 1.1], cut: -0.1 });
@@ -41,13 +49,13 @@ const LAND: Record<PaletteId, Layer[]> = {
   farside: [trees({ pine_2: 3, birch: 1.2, pine_1: 0.6 }, 40, { under: { fern: 2, mushroom: 1 } }), CRAG, STONES, shrub({ bush: 1 }, 110), bloom({ flowers_1: 1 }, 48), grass(12), strand(), bed(50)],
   kelp: [trees({ pine: 1, willow_1: 0.7 }, 84, { group: [1, 3] }), CRAG, STONES, shrub({ bush: 1 }, 130), bloom({ flowers_2: 1, flowers: 0.6 }, 60), grass(10), reed(26), strand({ wrack: 4, starfish: 1.2 }, 20), bed(18)],
   dusk: [trees({ birch: 2, birch_1: 1, pine: 0.8 }, 44, { under: { grass_tuft: 1, flowers_1: 1 } }), CRAG, STONES, shrub({ bush: 1, bush_1: 0.7 }, 110), bloom({ flowers_1: 2, flowers: 1 }, 34), grass(12), strand(), reed(100), bed(60)],
-  locks: [trees({ willow: 1, willow_1: 1, birch: 1.3 }, 56, { group: [1, 3], spread: 3 }), CRAG, STONES, shrub({ bush: 1, bush_1: 0.8 }, 80), bloom({ flowers: 1, flowers_1: 0.5 }, 44), L({ fern: 1 }, 70, Low, { group: [2, 4], spread: 1.2, cut: 0.1 }), grass(12), reed(40), strand({}, 44), bed(60)],
+  locks: [trees({ willow: 1, willow_1: 1, birch: 1.3 }, 56, { group: [1, 3], spread: 3 }), CRAG, STONES, shrub({ bush: 1, bush_1: 0.8 }, 80), bloom({ flowers: 1, flowers_1: 0.5 }, 44), L({ fern: 1 }, 70, Low, { dry: true, group: [2, 4], spread: 1.2, cut: 0.1 }), grass(12), reed(40), strand({}, 44), bed(60)],
   wreck: [trees({ pine_bent: 1 }, 110, { group: [1, 2], s: [0.6, 0.9] }), CRAG, STONES, L({ heather: 1 }, 30, Low, { group: [3, 6], spread: 1.6, s: [0.8, 1.3], cut: 0 }), bloom({ flowers_2: 1 }, 60), grass(11, { grass_tuft: 1, grass_dry: 1 }), strand({ driftwood: 2, driftwood_1: 2 }, 24), bed(46)],
   whale: [trees({ pine_2: 2, pine: 1 }, 50, { s: [0.55, 0.95] }), CRAG, STONES, L({ heather: 1 }, 42, Low, { group: [3, 6], spread: 1.5, s: [0.8, 1.2], cut: 0 }), bloom({ flowers_2: 1 }, 60), grass(12), strand(), bed(34)],
-  garden: [trees({ willow: 1.2, willow_1: 1, maple_1: 0.25, birch: 0.5 }, 60, { group: [1, 3], spread: 3 }), CRAG, STONES, shrub({ bush: 1, bush_1: 2 }, 58), bloom({ moonflower: 1 }, 62, { spread: 1.7, s: [0.75, 1.15] }), bloom({ flowers: 2, flowers_1: 1.4 }, 22), L({ moonflower: 1, flowers: 1.5, fern: 1 }, 15, Low, { at: 'soil', group: [2, 5], spread: 1.4, s: [0.75, 1.1], cut: -0.3 }), L({ fern: 1 }, 60, Low, { group: [2, 4], spread: 1.2, cut: 0 }), grass(16), reed(80), strand({}, 50), bed(80)],
+  garden: [trees({ willow: 1.2, willow_1: 1, maple_1: 0.25, birch: 0.5 }, 60, { group: [1, 3], spread: 3 }), CRAG, STONES, shrub({ bush: 1, bush_1: 2 }, 58), bloom({ moonflower: 1 }, 62, { spread: 1.7, s: [0.75, 1.15] }), bloom({ flowers: 2, flowers_1: 1.4 }, 22), L({ moonflower: 1, flowers: 1.5, fern: 1 }, 15, Low, { at: 'soil', group: [2, 5], spread: 1.4, s: [0.75, 1.1], cut: -0.3 }), L({ fern: 1 }, 60, Low, { dry: true, group: [2, 4], spread: 1.2, cut: 0 }), grass(16), reed(80), strand({}, 50), bed(80)],
   ice: [trees({ snow_pine: 2, snow_pine_1: 1.3 }, 36, { s: [0.6, 1.05] }), CRAG, STONES, L({ ice_spike: 1 }, 60, Mid, { at: 'shore', group: [1, 4], spread: 1.7, s: [0.45, 1.0], cut: 0.12 }), L({ grass_dry: 1 }, 34, Low, { group: [2, 4], spread: 1.4, s: [0.6, 0.95], cut: 0 }), strand({ wrack: 0, starfish: 0 }, 70), bed(90)],
   noon: [trees({ olive: 1 }, 54, { group: [2, 4], spread: 3, s: [0.7, 1.05], cut: 0, under: { grass_dry: 1 } }), CRAG, STONES, bloom({ sunflower: 1 }, 40, { group: [4, 8], spread: 1.8, s: [0.7, 1.05], cut: 0.2 }), shrub({ bush: 1 }, 120), grass(12, { grass_dry: 1 }), strand({ wrack: 0.4 }, 36), bed(60)],
-  maple: [trees({ maple: 2, maple_1: 1.5, maple_2: 0.8, birch: 1 }, 38, { group: [2, 4], spread: 3.1, under: { leaf_litter: 3, mushroom: 0.7 } }), CRAG, STONES, shrub({ bush: 1 }, 130), L({ leaf_litter: 1 }, 60, Low, { group: [1, 3], spread: 2, s: [0.8, 1.3], cut: -0.2 }), L({ fern: 1, mushroom: 0.4 }, 70, Low, { group: [2, 4], spread: 1.2, cut: 0 }), grass(14, { grass_dry: 1, grass_tuft: 1 }), strand(), reed(120), bed(70)],
+  maple: [trees({ maple: 2, maple_1: 1.5, maple_2: 0.8, birch: 1 }, 38, { group: [2, 4], spread: 3.1, under: { leaf_litter: 3, mushroom: 0.7 } }), CRAG, STONES, shrub({ bush: 1 }, 130), L({ leaf_litter: 1 }, 60, Low, { group: [1, 3], spread: 2, s: [0.8, 1.3], cut: -0.2 }), L({ fern: 1, mushroom: 0.4 }, 70, Low, { dry: true, group: [2, 4], spread: 1.2, cut: 0 }), grass(14, { grass_dry: 1, grass_tuft: 1 }), strand(), reed(120), bed(70)],
   storm: [trees({ pine_bent: 1 }, 52, { group: [1, 3], s: [0.62, 1.05], spread: 3 }), CRAG, STONES, L({ heather: 1 }, 34, Low, { group: [3, 6], spread: 1.6, s: [0.8, 1.3], cut: 0 }), bloom({ flowers_2: 1 }, 80), grass(10, { grass_tuft: 1, grass_dry: 1 }), strand({ driftwood: 2, driftwood_1: 2, wrack: 2.5 }, 24), bed(60)],
   dawn: [trees({ birch: 1, pine: 1, willow: 0.5, maple_1: 0.4 }, 48, { group: [1, 4] }), CRAG, STONES, shrub({ bush_1: 1 }, 80), bloom({ flowers: 2, flowers_1: 1 }, 24), grass(13), strand({ shell: 2.5, starfish: 2, wrack: 2 }, 24), bed(20, { kelp: 1, kelp_1: 1, coral: 1.4, starfish: 0.7, shell: 0.7, pebbles: 0.6 })],
 };
@@ -78,7 +86,7 @@ export function dress(w: World, b: Batches) {
     const h = w.terrain.height(p.at) + (p.up ?? 0), n = tangent([0, 1, 0], p.at), q = hash(p.at), nv = VARIANTS[p.kind] ?? 1;
     const f = Array.isArray(p.rot) ? tangent([p.rot[0] - p.at[0], p.rot[1] - p.at[1], p.rot[2] - p.at[2]], p.at) : rotate(n, p.at, (-(p.rot ?? 0) * Math.PI) / 180);
     const v = p.v !== undefined ? ((p.v % nv) + nv) % nv : WILD.has(p.kind) ? Math.floor(q * nv) : 0, kind = v ? `${p.kind}_${v}` : p.kind;
-    b.addStatic(kind, frame(scale(p.at, R + h - 0.02), p.at, f, p.s ?? 1), HUE[p.kind] ? hue(p.kind, 0.46, 0.5) : undefined, p.kind === 'lighthouse' || p.kind === 'moonflower' ? 0 : day ? 0.12 : 1);
+    b.addStatic(kind, frame(scale(p.at, R + h - 0.02), LIES.has(kind) && !p.up ? rest(w, p.at, (LONG[p.kind] ?? 0.2) * (p.s ?? 1)) : p.at, f, p.s ?? 1), HUE[p.kind] ? hue(p.kind, 0.46, 0.5) : undefined, p.kind === 'lighthouse' || p.kind === 'moonflower' ? 0 : day ? 0.12 : 1);
   }
   scatter(w, b, hue);
   // Statics are copied to the GPU each frame by `begin`; let the living ones breathe first.
@@ -88,11 +96,13 @@ export function dress(w: World, b: Batches) {
 // ------------------------------------------------------------------ scatter
 function scatter(w: World, b: Batches, hue: ReturnType<typeof hues>) {
   const def = w.def, T = w.terrain, G = w.ground, g = grid(), r = rng(def.seed * 7919 + def.n * 101 + 13), pick = (k: Record<string, number>) => { let t = 0; for (const x in k) t += k[x]; t *= r(); for (const x in k) { t -= k[x]; if (t <= 0 && k[x] > 0) return x; } return Object.keys(k)[0]; };
-  // --- where not to: 1 = nothing at all, 2 = nothing taller than grass, 4 = nothing tree-high
+  // --- where not to: 1 = nothing at all, 2 = nothing taller than grass, 4 = nothing tree-high, 8 = grass if you like, but no blossom, stone or shell, 16 = nothing washed up
   const no = new Uint8Array(CELLS), seen = new Int32Array(CELLS), D = g.dir, stack: number[] = []; let stamp = 0;
   const mark = (p: V3, deg: number, bit: number) => { const lim = Math.cos((deg + 0.4) * DEG); stamp++; stack.length = 0; stack.push(cellAt(p)); seen[stack[0]] = stamp; while (stack.length) { const c = stack.pop()!; no[c] |= bit; for (let k = 0; k < 4; k++) { const q = g.nb[c * 4 + k]; if (seen[q] !== stamp && D[q * 3] * p[0] + D[q * 3 + 1] * p[1] + D[q * 3 + 2] * p[2] >= lim) { seen[q] = stamp; stack.push(q); } } } };
   const lamps = w.lamps.map((l) => l.at), feet = [...lamps, ...def.walkers.map((x) => x.at), ...(w.hearth ? [w.hearth] : []), ...(def.finish ? [def.finish.at] : []), ...w.sluices.map((s) => s.at), ...w.boats.map((x) => x.at)];
   for (const p of feet) { mark(p, 1.4, 1); mark(p, 2.4, 2); mark(p, 3.2, 4); }
+  // A lamp has to be the only thing of its size where it stands, from whichever side it is looked for. The tower gets the whole hilltop, where she will be standing at the end.
+  for (const l of w.lamps) { const k = l.kind === 'light' ? 1.8 : 1; mark(l.at, 4.4 * k, 8); mark(l.at, 3.8, 2); mark(l.at, 5.2, 4); } for (const p of def.lamps2 ?? []) { mark(p, 2.2, 8); mark(p, 2.2, 2); } if (def.flora) mark(def.flora.to, 4, 8);
   for (const x of w.boats) mark(x.at, 2.4, 1); for (const x of w.whales) mark(x.at, 4.5, 1); for (const p of def.pools ?? []) mark(p.at, p.r * 0.7, 4);
   for (const s of w.sluices) for (const c of s.cells) mark(cellDir(c), 1.1, 1);
   for (const s of w.rafts) mark(s.at, s.r + s.long + 0.8, 1); for (const s of w.blooms) for (const p of s.pts) { mark(p, s.w / 2 + 0.6, 1); mark(p, s.w / 2 + 2, 4); }
@@ -100,23 +110,25 @@ function scatter(w: World, b: Batches, hue: ReturnType<typeof hues>) {
   for (const p of def.props ?? []) { const big = Math.max(p.solid ?? 0, FOOT[p.kind] ?? 1.15) * (p.s ?? 1); mark(p.at, big + 0.35, 1); mark(p.at, big + 0.9, 2); mark(p.at, big + 1.7, 4); }
   // The eye stands to the south and looks down: keep crowns out of the line to anything that matters.
   const eye = [...lamps, ...def.walkers.map((x) => x.at), ...(w.hearth ? [w.hearth] : []), ...(def.props ?? []).filter((p) => FOOT[p.kind] >= 2.4).map((p) => p.at)]; for (const p of eye) for (const [brg, d, rad] of [[180, 3.6, 2.2], [180, 6, 2.4], [160, 4.8, 1.8], [200, 4.8, 1.8]]) mark(go(p, brg, d), rad, 4);
-  // Where feet will go: walk it now, over bare ground, with no sea.
+  // Where feet will go: walk it now, over bare ground, with no sea; and where the sea lies on it as the chapter opens, once more by the shortest wading, for that is where she will stand and wait.
   const enter = (a: number, c: number, d: number) => { if (w.block[c] || G[c] < -0.7) return 0; const rise = G[c] - G[a]; if ((rise > 0 ? rise : -rise * 0.8) > 1.35 * d + 0.03) return 0; return 1 + Math.max(0, rise / d) * 0.8 + (G[c] < -0.08 ? 1.5 - G[c] * 4 : 0); };
+  const sea = (c: number) => (w.water.open[c] ? w.water.d[c] : 0), wade = (a: number, c: number, d: number) => { const k = enter(a, c, d), q = sea(c); return k && (q > 0.09 ? 6 + q * 26 : 1 + Math.max(0, (G[c] - G[a]) / d) * 0.8); };
   const road = new Set<number>(), stops = [...lamps, ...def.walkers.slice(0, 2).map((x) => x.at), ...(def.finish ? [def.finish.at] : [])];
-  stops.forEach((p, i) => { const near = stops.map((q, j) => ({ q, j, a: angle(p, q) })).filter((x) => x.j !== i && x.a < 75 * DEG && x.a > 2 * DEG).sort((x, y) => x.a - y.a).slice(0, 2); for (const { q, a } of near) { const path = findPath(cellAt(p), cellAt(q), enter, 16000, 0.4); if (path.reached) for (const c of path.cells) road.add(c); for (let t = 0; t <= 1; t += (0.8 * DEG) / a) { const c = cellAt(slerp(p, q, t)); if (G[c] > -0.3 && !path.reached) road.add(c); } } });
-  for (const c of road) { const p = cellDir(c); mark(p, 1.25, 2); mark(p, 1.9, 4); }
+  stops.forEach((p, i) => { const near = stops.map((q, j) => ({ q, j, a: angle(p, q) })).filter((x) => x.j !== i && x.a < 75 * DEG && x.a > 2 * DEG).sort((x, y) => x.a - y.a).slice(0, 2); for (const { q, a } of near) { const path = findPath(cellAt(p), cellAt(q), enter, 16000, 0.4); if (path.reached) for (const c of path.cells) road.add(c); if (path.reached && path.cells.some((c) => sea(c) > 0.09)) for (const c of findPath(cellAt(p), cellAt(q), wade, 16000, 0.4).cells) road.add(c); for (let t = 0; t <= 1; t += (0.8 * DEG) / a) { const c = cellAt(slerp(p, q, t)); if (G[c] > -0.3 && !path.reached) road.add(c); } } });
+  for (const c of road) { const p = cellDir(c); mark(p, 1.25, 2); mark(p, 1.9, 4); mark(p, 0.7, 16); }
   // --- the lie of the land
   const paint: Paint = [0, 0, 0, 0], slope = new Float32Array(CELLS), foot = new Uint8Array(CELLS), kept = new Float32Array(CELLS), soil = new Float32Array(CELLS);
   for (let c = 0; c < CELLS; c++) { if (G[c] < -1.4) continue; let s = 0, up = 0; for (let k = 0; k < 4; k++) { const q = g.nb[c * 4 + k], d = G[q] - G[c]; s = Math.max(s, Math.abs(d) / g.nbDist[c * 8 + k]); up = Math.max(up, d, G[g.nb[q * 4 + k]] - G[c]); } slope[c] = s; if (up > 0.34 && s < 1.5) foot[c] = 1; if (G[c] > 0.1) { T.height(cellDir(c), paint); kept[c] = Math.max(paint[0], paint[1]); soil[c] = paint[2]; } }
   for (let c = 0; c < CELLS; c++) if (kept[c] > 0.3) { const p = cellDir(c); mark(p, 0.9, 2); mark(p, 1.6, 4); }
   const lived = (p: V3) => { let m = 9; for (const q of feet) m = Math.min(m, angle(p, q)); return 1 - 0.4 * smooth(18 * DEG, 36 * DEG, m); };
+  const high = w.sea + w.amp - 0.2; // the highest tide just reaches the leaves
   const ok = (c: number, l: Layer) => {
-    const h = G[c]; if (no[c] & 1 || w.block[c] || (l.size > Low && no[c] & 2) || (l.size > Mid && no[c] & 4)) return false;
+    const h = G[c]; if (no[c] & 1 || w.block[c] || (l.size > Low && no[c] & 2) || (l.size > Mid && no[c] & 4) || (no[c] & 8 && !l.turf) || (l.dry && h < high) || (l.size === Tall && h < high - 0.2)) return false;
     switch (l.at ?? 'land') {
       case 'land': return h > (l.size === Tall ? 0.34 : 0.27) && kept[c] < 0.12 && soil[c] < 0.3 && slope[c] < (l.size === Tall ? 0.62 : l.size === Mid ? 0.7 : 0.85);
       case 'soil': return h > 0.2 && soil[c] > 0.3 && kept[c] < 0.15 && slope[c] < 0.8;
       case 'cliff': return h > -0.05 && foot[c] === 1 && kept[c] < 0.12;
-      case 'shore': return h > -0.1 && h < 0.2 && slope[c] < 0.7 && (!road.has(c) || l.size === Low);
+      case 'shore': return h > -0.1 && h < 0.2 && slope[c] < 0.7 && !(no[c] & 16);
       case 'marsh': return h > -0.03 && h < 0.24 && slope[c] < 0.4 && !(no[c] & 2);
       case 'bed': return h < -0.56 && h > -1.12 && slope[c] < 0.9;
     }
@@ -142,7 +154,7 @@ function scatter(w: World, b: Batches, hue: ReturnType<typeof hues>) {
       const d = n ? sp * Math.sqrt(0.08 + 0.92 * r()) : 0.3 * r(), p = go(at, r() * 360, d); if (!ok(cellAt(p), l)) continue;
       const kind = l.at === 'shore' || r() < 0.3 ? pick(l.k) : kind0, s = s0 + (s1x - s0) * (n ? r() * (1 - 0.45 * (d / sp)) : 0.7 + r() * 0.3);
       if (!put(kind, p, s, l.size)) continue; n++;
-      if (l.under && r() < 0.7) { const q = go(p, r() * 360, 0.7 + r() * 1.3), cq = cellAt(q); if (!(no[cq] & 1) && G[cq] > 0.25) put(pick(l.under), q, 0.75 + r() * 0.4, Low, true); }
+      if (l.under && r() < 0.7) { const q = go(p, r() * 360, 0.7 + r() * 1.3), cq = cellAt(q); if (!(no[cq] & 9) && G[cq] > 0.25) put(pick(l.under), q, 0.75 + r() * 0.4, Low, true); }
       if (k >= size - 1 && r() < 0.5) break;
     }
     return n;

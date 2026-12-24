@@ -5,17 +5,21 @@ import { FRAME, NOISE } from './glsl.ts';
 
 /** Shapes, cut in the fragment shader. Local space: x across, y along; both −1..1. */
 export const S = {
-  DOT: 0, GLOW: 1, STREAK: 2, PUFF: 3, RING: 4, PETAL: 5, LEAF: 6, FLAKE: 7, WING: 8, SHAFT: 9, DROP: 10, FOOT: 11, GLINT: 12, STAR: 13, WISP: 14, HEAT: 15, BODY: 16, CROWN: 17, FOAM: 18, TRAIL: 19, SMOKE: 20, SPOUT: 21, DRAGON: 22,
+  DOT: 0, GLOW: 1, STREAK: 2, PUFF: 3, RING: 4, PETAL: 5, LEAF: 6, FLAKE: 7, WING: 8, SHAFT: 9, DROP: 10, FOOT: 11, GLINT: 12, STAR: 13, WISP: 14, HEAT: 15, BODY: 16, CROWN: 17, FOAM: 18, TRAIL: 19, SMOKE: 20, SPOUT: 21, DRAGON: 22, ARC: 23, DASH: 24,
 } as const;
 /** How the quad is held. BILL faces the eye with y toward the local zenith; AXIS turns about its own y; FLAT lies on the globe, y = heading; FREE carries a quaternion. */
 export const H = { BILL: 0, AXIS: 32, FLAT: 64, FREE: 96 } as const;
-/** Band kinds. */
-export const B = { MIST: 0, CLOUD: 1, AURORA: 2, SHEET: 3 } as const;
+/** Band kinds. HAZE and CLOUD hang in the sky a long way behind the planet, like the stars, and always lie level in the picture. */
+export const B = { HAZE: 0, CLOUD: 1, AURORA: 2, SHEET: 3 } as const;
+/** Signs: marks with a size on the screen rather than in the world, so that they can be found from any distance. LAMP and STAR belong to unlit lamps and to nothing else; HERE is for people, CLASP for whatever is to be tapped. */
+export const M = { LAMP: 0, STAR: 1, RING: 2, WAVES: 3, SUN: 4, LANTERN: 5, BLOSSOM: 6, DOTS: 7, HERE: 8, CLASP: 9 } as const;
 
 /** floats per quad instance: pos.xyz size | axis.xyzw | rgb a | code aspect param k */
 export const QF = 16;
 /** floats per band instance: dir.xyz radius | heading.xyz kind | rgb a | half-length half-width seed param */
 export const BF = 16;
+/** floats per sign: pos.xyz half-size in CSS px | rgb a | ink rgb, how much shows through whatever stands in front | kind param seed waver px */
+export const SF = 16;
 
 // k: 0 = lit by the scene, 1 = its own colour, 2 = added light.
 const LIT = `
@@ -47,7 +51,7 @@ void main(){
 const QUAD_FS = `${FRAME}${NOISE}
 in vec2 q; flat in vec4 vC; flat in vec4 vA; flat in int vS; flat in float vR; layout(location=0) out vec4 o;
 float cut(float d){ return clamp(.5-d/max(fwidth(d),1e-4),0.,1.); }
-float sq(float x){ return x*x; }
+uniform float uLive; float sq(float x){ return x*x; }
 void main(){
   float t=vA.x, sd=vA.z, a=0.; vec3 c=vC.rgb; float x=q.x,y=q.y,r=length(q);
   switch(vS){
@@ -76,7 +80,7 @@ void main(){
     case 14: { // smoke: one ribbon of brushwork climbing and coming apart
       float h=(y+1.)*.5, p=h*7.4-t*4.2+sd*6.283, g=.10+.62*h; float cx=g*sin(p)*(.62+.2*sin(sd*40.+h*3.)); float w=(.050+.17*h*(.55+.45*sin(p*1.31+1.)))*smoothstep(0.,.06,h)*smoothstep(1.,.80,h);
       float n=vn2(vec2(x*2.2,h*5.-t*2.)+sd*23.)*.7+vn2(vec2(x*5.,h*13.-t*3.)+sd*7.)*.3; float lo=t*1.15-.22, hi=min(1.02,t*4.+.10); a=cut(abs(x-cx)*.9-w+max(0.,n-.34+t*.35)*t*.62+smoothstep(lo+.22,lo-.06,h)*.5+smoothstep(hi-.16,hi+.02,h)*.5); c*=mix(.76,1.08,cut((x-cx)+w*.15)); break; }
-    case 15: { a=0.; for(int i=0;i<3;i++){ float f=float(i)-1.; float cx=f*.56+.17*sin(y*4.6+T*2.1+sd*17.+f*2.1); a=max(a,cut(abs(x-cx)-.075*(1.-y*y)*(.5+.5*sin(y*7.-T*3.+f*4.+sd*9.)))); } break; }
+    case 15: { a=0.; for(int i=0;i<3;i++){ float f=float(i)-1.; float u=y*(1.+.22*abs(f)); if(abs(u)>1.) continue; float cx=f*.60+.16*sin(y*5.2-T*uLive*2.6+sd*17.+f*.35); a=max(a,cut(abs(x-cx)-.125*pow(1.-u*u,.7)*(.82+.18*sin(y*7.-T*uLive*3.+f*4.+sd*9.)))); } break; }
     case 16: { float w=y>0.?sqrt(max(0.,1.-sq(y/1.)))*.8:.8*pow(1.-abs(y),.7)+smoothstep(-.7,-1.,y)*.55; a=cut(abs(x)-w); break; }
     case 17: { // thrown water: jets that neck at the foot and swell to a round head, curling over, each letting go of a bead
       float env=sin(3.1416*pow(min(1.,t),.50)), h=(y+1.)*.5-.07, X=x*vA.y*.5, sh=0.; a=0.;
@@ -95,35 +99,35 @@ void main(){
     case 22: { // dragonfly
       float ax=abs(x); a=cut(max(ax-(y>.30?.13:.055),abs(y+.16)-.80)); float wg=0.; for(int i=0;i<2;i++){ float an=i==0?.30:-.16, y0=i==0?.34:.12; vec2 e=vec2(ax*cos(an)+(y-y0)*sin(an),(y-y0)*cos(an)-ax*sin(an)); wg=max(wg,cut(length(vec2((e.x-.50)/.48,e.y/.115))-1.)); }
       c=mix(vec3(.96,.93,.84),c,a); a=max(a,wg*.72); break; }
+    case 23: { // a raindrop's ring as a block-cutter gives it: only the lower half, one stroke that swells and tapers
+      vec2 e=q/max(r,1e-3); float n=vn2(e*1.7+sd*41.), g=smoothstep(-.25,.85,e.y), R1=.90+.05*(n-.5); a=cut(abs(r-R1)-mix(.085,.030,t)*g*(.6+.8*n)-(g>.01?0.:-1.))*smoothstep(1.,.35,t); break; }
+    case 24: { // one dash of a broken line, laid down with a loaded brush
+      float n=vn2(vec2(y*1.6+sd*17.,sd*5.)); a=cut(abs(x)-(.62+.30*n)*pow(max(0.,1.-y*y),.42)); break; }
     case 19: { float h=(y+1.)*.5; a=cut(abs(x)-pow(h,1.5)*sqrt(max(0.,1.-sq(max(0.,(h-.96)/.04)))))*pow(h,1.8); c*=mix(.7,1.4,smoothstep(.8,1.,h)); break; }
   }
   a*=vC.a; if(a<.003) discard; o=vec4(c*a,a*(1.-vA.w));
 }`;
 
 const BAND_VS = `${FRAME}${LIT}
-layout(location=0) in vec2 aQ; layout(location=1) in vec4 iPos; layout(location=2) in vec4 iAx; layout(location=3) in vec4 iCol; layout(location=4) in vec4 iFx;
+layout(location=0) in vec2 aQ; layout(location=1) in vec4 iPos; layout(location=2) in vec4 iAx; layout(location=3) in vec4 iCol; layout(location=4) in vec4 iFx; uniform vec3 uR,uU;
 out vec2 q; out vec4 vC; flat out vec4 vA; flat out int vS;
 void main(){
-  vS=int(iAx.w+.5); q=aQ; vec3 c=iPos.xyz,h=iAx.xyz,s=cross(c,h); float a=aQ.x*iFx.x; vec3 d=c*cos(a)+h*sin(a),p; float al=iCol.a;
-  if(vS==1){ // a cloud stands on edge behind the limb and always shows its long side
-    vec3 v0=normalize(uEye.xyz-c*iPos.w); h=normalize(cross(v0,c)+vec3(1e-4)); d=c*cos(a)+h*sin(a); p=d*(iPos.w+aQ.y*iFx.y*10.); }
-  else if(vS==0){ float b=aQ.y*iFx.y; d=d*cos(b)+s*sin(b); p=d*iPos.w; }
-  else { float k=vS==2?1.:.3, b=(sin(aQ.x*4.+iFx.z*20.+T*.10)*.045+sin(aQ.x*9.-T*.16+iFx.z*9.)*.014)*k, db=(cos(aQ.x*4.+iFx.z*20.+T*.10)*.18+cos(aQ.x*9.-T*.16+iFx.z*9.)*.126)*k/iFx.x; vec3 e=h*cos(a)-c*sin(a)+s*db; d=d*cos(b)+s*sin(b); p=d*(iPos.w+(aQ.y*.5+.5)*iFx.y); al*=smoothstep(.04,.75,abs(dot(normalize(cross(e,d)),normalize(uEye.xyz-p)))); /* cloth seen edge-on would print as a hard line */ }
-  vec3 V=normalize(uEye.xyz-p); float f=dot(d,V);
-  if(vS==1) al*=(1.-smoothstep(.07,.24,f))*smoothstep(-.62,-.38,f); else if(vS==0) al*=mix(1.,.07,smoothstep(.30,.78,f))*smoothstep(.02,.16,f); else if(vS==2) al*=1.-smoothstep(.10,.55,f);
-  vC=vec4(vS<2?iCol.rgb*airLight(p,d):iCol.rgb,al); vA=vec4(iFx.x/iFx.y,iFx.z,iFx.w,0.); gl_Position=uVP*vec4(p,1.);
+  vS=int(iAx.w+.5); q=aQ; vec3 c=iPos.xyz,h=iAx.xyz,p; float al=iCol.a; vec3 col=iCol.rgb;
+  if(vS<2){ // clouds keep their place among the stars and never come between the eye and the planet
+    p=uEye.xyz+(c+uR*aQ.x*iFx.x+uU*(aQ.y*iFx.y+iFx.w*aQ.x*iFx.x))*iPos.w; vec3 L=uSun.w>.5?uSun.xyz:uMoon.xyz; col*=uLightCol.rgb*uLightCol.w*(.34+.30*dot(c,L))+uFill.rgb*uFill.w*.85;
+  } else { float a=aQ.x*iFx.x; vec3 s=cross(c,h), d=c*cos(a)+h*sin(a); float k=vS==2?1.:.3, b=(sin(aQ.x*4.+iFx.z*20.+T*.10)*.045+sin(aQ.x*9.-T*.16+iFx.z*9.)*.014)*k, db=(cos(aQ.x*4.+iFx.z*20.+T*.10)*.18+cos(aQ.x*9.-T*.16+iFx.z*9.)*.126)*k/iFx.x; vec3 e=h*cos(a)-c*sin(a)+s*db; d=d*cos(b)+s*sin(b); p=d*(iPos.w+(aQ.y*.5+.5)*iFx.y); vec3 V=normalize(uEye.xyz-p); al*=smoothstep(.04,.75,abs(dot(normalize(cross(e,d)),V))); /* cloth seen edge-on would print as a hard line */ if(vS==2) al*=1.-smoothstep(.10,.55,dot(d,V)); }
+  vC=vec4(col,al); vA=vec4(iFx.x/iFx.y,iFx.z,iFx.w,0.); gl_Position=uVP*vec4(p,1.); if(vS<2) gl_Position.z=gl_Position.w*.99998; // as far off as there is
 }`;
 const BAND_FS = `${FRAME}${NOISE}
 in vec2 q; in vec4 vC; flat in vec4 vA; flat in int vS; layout(location=0) out vec4 o;
 float cut(float d){ return clamp(.5-d/max(fwidth(d),1e-4),0.,1.); }
-float bar(vec2 p,float x0,float L,float y0,float th){ p-=vec2(x0,y0); p.x=max(0.,abs(p.x)-L); return length(p)-th; }
-float smn(float a,float b,float k){ float h=max(k-abs(a-b),0.)/k; return min(a,b)-h*h*k*.25; }
 void main(){
   float sd=vA.y, a; vec3 c=vC.rgb;
-  if(vS<2){ // kasumi: stacked bars with round ends, wiped from one edge to nothing
-    float A=vA.x; vec2 p=vec2(q.x*A,q.y); float h1=h21(vec2(sd,1.)),h2=h21(vec2(sd,2.)),h3=h21(vec2(sd,3.)),h4=h21(vec2(sd,4.));
-    float d=bar(p,(h1-.5)*A*.35,A*(.38+.16*h2),.46,.24); d=smn(d,bar(p,(h3-.5)*A*.25,A*(.58+.14*h1),.06,.26),.22); d=smn(d,bar(p,(h2-.5)*A*.55,A*(.26+.22*h4),-.40,.22),.22);
-    float g=vn2(vec2(p.x*.9,q.y*7.)+sd*13.); a=smoothstep(.02,-.06,d); a*=mix(.06,1.,smoothstep(-.80,.66,q.y+(g-.5)*.22)); a*=.86+.28*g;
+  if(vS<2){ // kasumi: three long low banks, each cut along its upper edge and wiped away below it, the lesser ones reaching out from under the first. No stroke has a lower edge: that is what made them airships.
+    float A=vA.x, sg=h21(vec2(sd,4.))<.5?-1.:1., gr=vn2(vec2(q.x*A*.24+sd*51.,q.y*5.+sd*9.))*.7+vn2(vec2(q.x*A*.6-sd*23.,q.y*15.))*.3; a=0.;
+    for(int i=0;i<3;i++){ float f=float(i), h1=h21(vec2(sd,f+1.)), L=i==0?.90:i==1?.50+.14*h1:.30+.16*h1, x0=i==0?0.:i==1?sg*(.97-L):sg*(L-1.)*(.45+.4*h21(vec2(sd,2.))), xp=x0+(h21(vec2(sd,f+6.))-.5)*.8*L, y0=i==0?.06:i==1?-.40:.30;
+      float u=1.-abs(q.x-xp)/(q.x<xp?xp-x0+L:x0+L-xp); if(u<=0.) continue; float n=vn2(vec2(q.x*A*.26+sd*31.+f*5.,sd*7.))*.34+vn2(vec2(q.x*A*.7+sd*17.,sd*3.+f))*.14, h=(i==0?.80:i==1?.44:.40)*(smoothstep(0.,.8,u)*.8+.2*u)*(.52+n);
+      float e=q.y-y0-h, v=-e/(h*1.45+.012); a=max(a,(vS==1?cut(e):smoothstep(.10,-.22,e))*smoothstep(1.,.05,v+(gr-.5)*.7*smoothstep(0.,.35,v))*smoothstep(0.,.10,u)*(i==0?1.:.85)); }
   } else if(vS==2){ // aurora: hung cloth, three tones, sharp hem
     float h=q.y*.5+.5, u=q.x*vA.x; float n=vn2(vec2(u*1.7+sd*31.+T*.05,T*.07))*.55+vn2(vec2(u*6.5-T*.08+sd*7.,.3))*.45; float hem=.04+.10*vn2(vec2(u*1.2+sd*3.,2.)); float x=(h-hem)/max(.05,.30+.75*n);
     float pl=vn2(vec2(u*19.+sd*5.+T*.06,h*.7)); float v=smoothstep(.0,.05,h-hem)*pow(max(0.,1.-x),1.5)*(.30+.9*n)*(.72+.5*pl); v=.40*smoothstep(.10,.22,v)+.32*smoothstep(.34,.48,v)+.28*smoothstep(.60,.76,v)+v*.25; a=v*smoothstep(1.,.35,abs(q.x)); c=mix(c,uHalo.rgb,smoothstep(.2,1.1,x)*.6);
@@ -133,22 +137,62 @@ void main(){
   a*=vC.a; if(a<.003) discard; o=vec4(c*a,vS<2?a:0.);
 }`;
 
+// Signs are placed in the world but measured in CSS pixels. Drawn twice: once where something stands in front of them, faintly, and once where nothing does.
+const SIGN_VS = `${FRAME}
+layout(location=0) in vec4 iPos; layout(location=1) in vec4 iCol; layout(location=2) in vec4 iInk; layout(location=3) in vec4 iFx; uniform vec2 uPix; uniform float uThru;
+out vec2 q; flat out vec4 vC; flat out vec3 vI; flat out vec4 vA; flat out int vS;
+void main(){ vS=int(iFx.x+.5); vec3 V=normalize(uEye.xyz-iPos.xyz); q=(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.)*iPos.w; vC=vec4(iCol.rgb,iCol.a*(uThru>.5?iInk.w:1.)); vI=iInk.rgb; vA=vec4(iFx.yzw,iPos.w);
+  vec4 c=uVP*vec4(iPos.xyz+V*.28,1.); c.xy+=q*uPix*c.w; gl_Position=vC.a<=.004?vec4(2,2,2,1):c; }`;
+const SIGN_FS = `${FRAME}${NOISE}
+in vec2 q; flat in vec4 vC; flat in vec3 vI; flat in vec4 vA; flat in int vS; layout(location=0) out vec4 o;
+uniform float uLive; float px; float cut(float d){ return clamp(.5-d/px,0.,1.); }
+float seg(vec2 p,vec2 a,vec2 b){ vec2 u=p-a,v=b-a; return length(u-v*clamp(dot(u,v)/dot(v,v),0.,1.)); }
+float box(vec2 p,vec2 b){ vec2 d=abs(p)-b; return length(max(d,0.))+min(max(d.x,d.y),0.); }
+void main(){
+  px=max(fwidth(q.x),1e-3); vec2 p=q; float S=vA.w, t=vA.x, sd=vA.y, now=T*uLive; vec4 r=vec4(0); // premultiplied: paper over ink
+  if(vA.z>0.){ float y=p.y+now*1.2; p.x+=(sin(y*.62+sd*9.)+.6*sin(y*1.31-now*2.1))*vA.z*(.35+.65*smoothstep(0.,S,abs(p.y)+S*.2)); } // seen through moving water
+  float l=length(p); vec2 e=p/max(l,1e-3);
+  if(vS==0){ // cold glass: a pane of moonlight, cornered so that it is no star and no bird, a rim of ink so that it holds on pale ground, and a ring round it. t: 0 waiting to be noticed .. 1 chosen; +2 on pale ground, where the ink has to do the work
+    float day=step(1.5,t); t-=2.*day; float n=vn2(e*1.5+sd*31.)-.5, R0=S*.235*(1.+.12*n), R1=S*.74*(1.+.05*(vn2(e*2.3+sd*7.)-.5)), pane=mix(l,(abs(p.x)*1.08+abs(p.y)*.86)*.80,.8);
+    float core=cut(pane-R0), ink=smoothstep(R0*mix(2.2,1.9,day),R0*mix(1.1,1.45,day),pane)*mix(.88,.96,day), brk=mix(smoothstep(.10,.34,vn2(e*2.6+sd*19.)),1.,t), ring=cut(abs(l-R1)-mix(S*.042,S*.078,t))*mix(.80,1.,max(t,day))*brk, gap=mix(smoothstep(S*.20,S*.03,abs(l-R1))*.55,smoothstep(S*.17,S*.09,abs(l-R1))*.88*brk,day);
+    float k=max(ink,gap); r=vec4(vI*k,k); float w=max(core,ring); r=vec4(vC.rgb*mix(1.,1.12,core)*w,w)+r*(1.-w);
+  } else if(vS==1){ // glint
+    float a=0.; for(int i=0;i<3;i++){ float g=float(i)*1.0472+sd; vec2 u=vec2(cos(g)*p.x+sin(g)*p.y,cos(g)*p.y-sin(g)*p.x)/S; a=max(a,clamp(.5-(abs(u.x)-.115*pow(max(0.,1.-abs(u.y)/(i==0?1.:.62)),2.))*S/px,0.,1.)); } r=vec4(vC.rgb*1.15,1.)*a;
+  } else if(vS==2){ // ring: t 0..1 is how firmly it is drawn
+    float R1=S*.88*(1.+.03*(vn2(e*2.+sd*7.)-.5)), w=mix(.55,1.25,t); float ring=cut(abs(l-R1)-w)*mix(smoothstep(.12,.5,vn2(e*2.2+sd*19.)+.2*t),1.,t*t), gap=smoothstep(4.,1.,abs(l-R1))*.72; r=vec4(vI*gap,gap); r=vec4(vC.rgb*ring,ring)+r*(1.-ring);
+  } else if(vS==8){ // somebody: a band of lamplight round her, clear in the middle. t: how far it has opened
+    float R1=S*mix(.50,.90,t)*(1.+.03*(vn2(e*2.+sd*7.)-.5)), x=l-R1, w=mix(3.6,1.6,t); float band=cut(abs(x)-w), glow=smoothstep(S*.30,0.,-x)*step(x,0.)*.30+smoothstep(S*.10,0.,x)*step(0.,x)*.42; float k=max(band,glow); r=vec4(mix(vC.rgb,vI,.55*(1.-band)*smoothstep(4.5,1.5,abs(x))),1.)*k;
+  } else if(vS==9){ // four strokes of a loaded brush closing on a thing: never a whole ring, which would be a moon
+    float R1=S*.86, k=abs(fract(atan(p.y,p.x)/1.5708)-.5)/.31, w=2.3*sqrt(max(0.,1.-k*k*k))*(.86+.4*vn2(e*2.4+sd*13.)); float d=max(abs(l-R1)-w,(k-1.)*.31*1.5708*l), m=cut(d), gap=smoothstep(3.2,.6,d)*.78; r=vec4(vI*gap,gap); r=vec4(vC.rgb*m,m)+r*(1.-m);
+  } else { // a paper token with a word cut in it, for people who do not read. It turns over like a card: t is how much of its width we see
+    p.x/=max(t,.04); px/=max(t,.25); l=length(p); e=p/max(l,1e-3); float R1=S*.90, disc=cut(l-R1*(1.+.035*(vn2(e*1.9+sd*11.)-.5))), rim=cut(l-R1+1.1), s=S*.68; vec2 u=p/s; float d=9.;
+    if(vS==3){ for(int i=0;i<2;i++){ float y=u.y+(i==0?-.30:.34)-.17*sin(u.x*4.6+float(i)*.7+now*1.5); d=min(d,max(abs(y)*.80-.105,abs(u.x)-.86)); } }
+    else if(vS==4){ d=length(u)-.38; float a=atan(u.y,u.x), k=floor(a/.7854+.5)*.7854; vec2 v=vec2(cos(k)*u.x+sin(k)*u.y,cos(k)*u.y-sin(k)*u.x); d=min(d,box(v-vec2(.80,0.),vec2(.16,.075))); }
+    else if(vS==5){ d=abs(box(u-vec2(0,-.10),vec2(.33,.40)))-.075; d=min(d,box(u-vec2(0,.44),vec2(.50,.085))); d=min(d,box(u-vec2(0,-.62),vec2(.46,.08))); d=min(d,max(abs(length(u-vec2(0,.56))-.25)-.06,.52-u.y)); } // hers, with nothing in it
+    else if(vS==6){ d=length(u)-.15; for(int i=0;i<5;i++){ float g=float(i)*1.2566+1.5708; vec2 v=u-vec2(cos(g),sin(g))*.50; vec2 w=vec2(cos(g)*v.x+sin(g)*v.y,cos(g)*v.y-sin(g)*v.x); d=min(d,length(w/vec2(1.25,.86))-.26); } }
+    else for(int i=0;i<3;i++) d=min(d,length(u-vec2((float(i)-1.)*.56,0.))-.17);
+    float g=clamp(.5-d*s/px,0.,1.); vec3 c=mix(vI,vC.rgb,rim); c=mix(c,vI,g*rim); r=vec4(c,1.)*disc;
+  }
+  r*=vC.a; if(r.a<.004) discard; o=r;
+}`;
+
 export class Press {
-  readonly quads: Float32Array; readonly bands: Float32Array; nq = 0; nb = 0;
-  private qp: Prog; private bp: Prog; private qv: WebGLVertexArrayObject; private bv: WebGLVertexArrayObject; private qb: WebGLBuffer; private bb: WebGLBuffer; private bi: number;
+  readonly quads: Float32Array; readonly bands: Float32Array; readonly signs = new Float32Array(64 * SF); nq = 0; nb = 0; ns = 0;
+  private qp: Prog; private bp: Prog; private sp: Prog; private sv: WebGLVertexArrayObject; private sb: WebGLBuffer; private qv: WebGLVertexArrayObject; private bv: WebGLVertexArrayObject; private qb: WebGLBuffer; private bb: WebGLBuffer; private bi: number;
   constructor(private gl: GL, readonly maxQ: number, readonly maxB: number) {
-    this.qp = program(gl, QUAD_VS, QUAD_FS, 'fx'); this.bp = program(gl, BAND_VS, BAND_FS, 'fx bands');
+    this.qp = program(gl, QUAD_VS, QUAD_FS, 'fx'); this.bp = program(gl, BAND_VS, BAND_FS, 'fx bands'); this.sp = program(gl, SIGN_VS, SIGN_FS, 'signs');
     this.quads = new Float32Array(maxQ * QF); this.bands = new Float32Array(maxB * BF);
     this.qv = gl.createVertexArray()!; gl.bindVertexArray(this.qv); this.qb = buffer(gl, this.quads.byteLength, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW);
     for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, QF * 4, i * 16); gl.vertexAttribDivisor(i, 1); }
+    this.sv = gl.createVertexArray()!; gl.bindVertexArray(this.sv); this.sb = buffer(gl, this.signs.byteLength, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW); for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, SF * 4, i * 16); gl.vertexAttribDivisor(i, 1); }
     const U = 28, V = 3, g: number[] = [], ix: number[] = []; for (let j = 0; j <= V; j++) for (let i = 0; i <= U; i++) g.push((i / U) * 2 - 1, (j / V) * 2 - 1);
     for (let j = 0; j < V; j++) for (let i = 0; i < U; i++) { const a = j * (U + 1) + i, b = a + U + 1; ix.push(a, a + 1, b, a + 1, b + 1, b); }
     this.bv = gl.createVertexArray()!; gl.bindVertexArray(this.bv); buffer(gl, new Float32Array(g)); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); buffer(gl, new Uint16Array(ix), gl.ELEMENT_ARRAY_BUFFER); this.bi = ix.length;
     this.bb = buffer(gl, this.bands.byteLength, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW); for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(1 + i); gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, BF * 4, i * 16); gl.vertexAttribDivisor(1 + i, 1); }
     gl.bindVertexArray(null);
   }
-  programs() { return [this.qp, this.bp]; }
-  clear() { this.nq = this.nb = 0; }
+  programs() { return [this.qp, this.bp, this.sp]; }
+  clear() { this.nq = this.nb = this.ns = 0; }
   /** One cut shape. ax..aw: roll,_,_,seed | axis xyz, seed | heading xyz, seed | quaternion, by hold. */
   quad(code: number, x: number, y: number, z: number, size: number, aspect: number, ax: number, ay: number, az: number, aw: number, r: number, g: number, b: number, a: number, param: number, k: number) {
     if (this.nq >= this.maxQ) return; const d = this.quads, o = this.nq++ * QF;
@@ -158,13 +202,23 @@ export class Press {
     if (this.nb >= this.maxB) return; const d = this.bands, o = this.nb++ * BF;
     d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = radius; d[o + 4] = hx; d[o + 5] = hy; d[o + 6] = hz; d[o + 7] = kind; d[o + 8] = r; d[o + 9] = g; d[o + 10] = b; d[o + 11] = a; d[o + 12] = halfLen; d[o + 13] = halfWid; d[o + 14] = seed; d[o + 15] = param;
   }
-  draw(right: number[], top: number[], px: number) {
-    if (!this.nq && !this.nb) return; const gl = this.gl; gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
+  /** One sign, `size` CSS pixels from its centre to its edge. `thru`: how much of it shows where something stands in front. */
+  sign(kind: number, x: number, y: number, z: number, size: number, c: ArrayLike<number>, a: number, ink: ArrayLike<number>, thru: number, param: number, seed: number, waver = 0) {
+    if (this.ns >= 64 || a < 0.004) return; const d = this.signs, o = this.ns++ * SF;
+    d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = size; d[o + 4] = c[0]; d[o + 5] = c[1]; d[o + 6] = c[2]; d[o + 7] = a; d[o + 8] = ink[0]; d[o + 9] = ink[1]; d[o + 10] = ink[2]; d[o + 11] = thru; d[o + 12] = kind; d[o + 13] = param; d[o + 14] = seed; d[o + 15] = waver;
+  }
+  /** `live`: 0 for people who have asked for less movement; the marks then hold still. */
+  draw(right: number[], top: number[], px: number, cssW: number, cssH: number, live = 1) {
+    if (!this.nq && !this.nb && !this.ns) return; const gl = this.gl; gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); // destination alpha is where contour ink may print
-    if (this.nb) { this.bp.use(); gl.bindVertexArray(this.bv); gl.bindBuffer(gl.ARRAY_BUFFER, this.bb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.bands, 0, this.nb * BF); gl.drawElementsInstanced(gl.TRIANGLES, this.bi, gl.UNSIGNED_SHORT, 0, this.nb); }
+    if (this.nb) { this.bp.use(); gl.uniform3fv(this.bp.u('uR'), right); gl.uniform3fv(this.bp.u('uU'), top); gl.bindVertexArray(this.bv); gl.bindBuffer(gl.ARRAY_BUFFER, this.bb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.bands, 0, this.nb * BF); gl.drawElementsInstanced(gl.TRIANGLES, this.bi, gl.UNSIGNED_SHORT, 0, this.nb); }
     if (this.nq) {
-      const p = this.qp; p.use(); gl.uniform3fv(p.u('uR'), right); gl.uniform3fv(p.u('uU'), top); gl.uniform1f(p.u('uPx'), px);
+      const p = this.qp; p.use(); gl.uniform3fv(p.u('uR'), right); gl.uniform3fv(p.u('uU'), top); gl.uniform1f(p.u('uPx'), px); gl.uniform1f(p.u('uLive'), live);
       gl.bindVertexArray(this.qv); gl.bindBuffer(gl.ARRAY_BUFFER, this.qb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.quads, 0, this.nq * QF); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nq);
+    }
+    if (this.ns) {
+      const p = this.sp; p.use(); gl.uniform2f(p.u('uPix'), 2 / cssW, 2 / cssH); gl.uniform1f(p.u('uLive'), live); gl.bindVertexArray(this.sv); gl.bindBuffer(gl.ARRAY_BUFFER, this.sb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.signs, 0, this.ns * SF);
+      gl.depthFunc(gl.GREATER); gl.uniform1f(p.u('uThru'), 1); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.ns); gl.depthFunc(gl.LESS); gl.uniform1f(p.u('uThru'), 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.ns);
     }
     gl.bindVertexArray(null); gl.enable(gl.CULL_FACE);
   }

@@ -1,82 +1,183 @@
-// The player's hands inside the world: dragging the moon, picking what lies under a finger, naming it, and walking through targets by key.
-import { R } from '../core/grid.ts';
-import { V3, angle, clamp, dot, norm, project, rotate, scale } from '../core/math.ts';
+// The player's hands inside the world: holding the moon, picking what lies under a finger, naming it, and going from thing to thing by key.
+import { R, cellAt } from '../core/grid.ts';
+import { V3, angle, clamp, damp, dot, mad, norm, scale, smooth, sub } from '../core/math.ts';
+import { Camera } from '../render/camera.ts';
+import { LAMP_TOP } from '../render/models/cast-things.ts';
+import type { Lamp } from '../sim/world.ts';
 import type { HudState } from './api.ts';
+import { type Lens, type Trip, carry, lens, onWorld, place, reach, roll, sight, spot, tow, tug } from './drag.ts';
 import type { Game } from './game.ts';
+import { Marks } from './marks.ts';
 
-const NAMES: Record<string, string> = { ebba: 'Ebba', flora: 'Flora' };
+const NAMES: Record<string, string> = { ebba: 'Ebba', flora: 'Flora' }, NTH = 'First Second Third Fourth Fifth Sixth Seventh Eighth Ninth Tenth Eleventh Twelfth'.split(' ');
+/** Something she can be sent to, as an upright of some thickness: from `lo` to `hi` above the sphere's surface, `half` to either side. `last`: gives way to its neighbours. */
+interface Thing { id: string; at: V3; lo: number; hi: number; half: number; last: number }
+const HALF: Record<string, number> = { post: 0.13, stone: 0.17, shrine: 0.2, light: 0.4 };
 
 export class Hands {
-  dragging = false; /** seconds since the moon was last steered by hand */ idle = 0;
-  private sign = 1; private hoverAt: { x: number; y: number } | null = null; private cycleId: string | null = null; private cycleT = 0;
+  dragging = false; /** seconds since the moon was last steered by hand */ idle = 0; /** what the keys have chosen; Enter sends her there */ choice: string | null = null;
+  private held = false; private trip: Trip = { back: false, over: 0 }; private swing = false; private grip: [number, number] = [0, 0]; private finger: [number, number] = [0, 0]; private push = 0; private led = 0; private at: { x: number; y: number } | null = null; private order: string[] = []; private orderT = 0; private seekT = 0; private over: string | null = null; private raftT = 0; private marks = new Marks();
   constructor(private g: Game) {}
   private get vh() { return this.g.canvas.clientHeight || innerHeight; }
   private get vw() { return this.g.canvas.clientWidth || innerWidth; }
-  reset() { this.dragging = false; this.cycleId = null; }
+  private get lens() { return lens(this.g.cam, this.vw, this.vh); }
+  private get touch() { return this.g.input.last === 'touch'; }
+  /** The last act: nothing here can be picked, named or pointed at until the title comes round again. */
+  get aside() { const F = this.g.finale; return !!F && F.running && F.phase !== 'letgo'; }
+  reset() { this.dragging = this.held = this.swing = false; this.choice = null; this.order = []; this.at = null; this.over = null; this.led = this.slid = 0; this.stood = null; this.marks.clear(); }
+  /** Somebody else is being sent now: what was chosen for the one before, and the order it was gone through in, mean nothing to her. */
+  forget() { this.choice = null; this.order = []; this.orderT = 0; this.fresh = 2.5; }
   get moving() { return this.dragging || this.idle < 0.35; }
   /** Being steered this instant, by finger, key or stick. */
   get steering() { return this.dragging || Math.hypot(this.g.input.moon.x, this.g.input.moon.y) > 0.1; }
+  private canvasXY(x: number, y: number): [number, number] { const b = this.g.canvas.getBoundingClientRect(); return [x - b.left, y - b.top]; }
 
   // ------------------------------------------------------------ the moon
-  private side() { this.sign = dot(this.g.world.moon.dir, this.g.cam.dir) >= -0.1 ? 1 : -1; }
-  dragStart() { this.dragging = true; this.side(); }
-  drag(dx: number, dy: number) { this.steer(dx * this.radPerPx(), -dy * this.radPerPx()); }
-  dragEnd() { this.dragging = false; }
-  /** Radians the moon turns per pixel, so that she keeps up with the finger when she is on the near side. */
-  private radPerPx() { const c = this.g.cam, f = 1 / c.proj[5], depth = Math.max(12, c.dist - this.g.world.moonR * 0.35); return clamp((2 * f * depth) / this.vh / this.g.world.moonR, 0.0016, 0.012) * 1.15; }
-  steer(right: number, up: number) {
-    if (this.g.finale?.locked) return;
-    const w = this.g.world, c = this.g.cam, s = this.sign; let d = w.moon.target; if (right) d = rotate(d, c.top, right * s); if (up) d = rotate(d, c.right, -up * s); w.steer(d); this.idle = 0;
+  /** Her place in the picture, by the size she is really drawn. Covered: nothing of her stands out over the edge of the world but, at most, a hair. */
+  private moonSight(L: Lens, n: V3 = this.g.world.moon.dir) { const w = this.g.world, d = this.g.r.disc(w, this.g.cam, n), px = d.r * this.vh * 0.5, r = d.w > 0.5 ? (px * d.w) / L.f : 1.75, s = sight(L, w.moonR, n, r, R); return { ...s, covered: s.far && !d.front && (1 - d.over) * 2 * px < 3, disc: px }; }
+  dragStart(x: number, y: number) {
+    const g = this.g, w = g.world; if (g.finale?.locked) return; const mark = !!document.elementFromPoint(x, y)?.closest('.away'); [x, y] = this.canvasXY(x, y); this.dragging = true; this.over = null; const s = this.moonSight(this.lens), slack = this.touch ? 22 : 12;
+    // A press on her disc takes hold of her: she stops where she is and stays under that finger. So does one on the broken ring that shows through the world, or on the sign that stands in for her
+    // at the edge: to that finger she comes. Anywhere else the hand moves her from afar, a little faster than itself.
+    const disc = s.z > 0.5 && Math.hypot(s.x - x, s.y - y) < s.disc + slack; this.held = disc || mark; this.finger = [x, y]; this.grip = disc ? [s.x - x, s.y - y] : [0, 0]; if (disc) w.steer(w.moon.dir); this.trip = { back: s.far && s.z > 0.5 && (this.held || !s.covered), over: 0 };
+    // The picture may still be slid by a turn of the view. From here on the director makes room for her, and he must know where the picture is: what he can use of the slide becomes his, the rest gives way.
+    if (this.slid) { const c = g.cam, all = c.seat[1] + this.slid; c.seat = [c.seat[0], clamp(all, -0.3, 0.72)]; this.slid = all - c.seat[1]; }
   }
-  /** Keys and sticks, held. */
+  /** In the hand, she belongs under the finger: wherever it goes, and though the camera moves while it is still. */
+  private follow(): V3 { const L = this.lens, w = this.g.world, [x, y] = this.finger; if (this.trip.back && onWorld(L, R, x, y)) this.trip.back = false; return spot(L, w.moonR, x + this.grip[0], y + this.grip[1], this.trip.back).n; }
+  drag(dx: number, dy: number, x: number, y: number) {
+    const g = this.g, w = g.world; if (!this.dragging || g.finale?.locked) return; [x, y] = this.canvasXY(x, y); const L = this.lens, M = w.moonR; let n = w.moon.target; this.finger = [x, y]; this.idle = 0;
+    if (this.held) n = this.follow(); else { const s = this.moonSight(L, n), k = reach(L, M, n, clamp(0.64 * Math.min(this.vw, this.vh), 220, 420), s.covered ? 90 : s.outside); n = this.trip.back ? tow(L, M, R, n, this.trip, dx * k, dy * k) : carry(L, M, n, dx * k, dy * k); } w.steer(n);
+  }
+  dragEnd() { this.dragging = this.held = false; }
+  /** Keys and sticks, held; and the weight she has under any hand. Once per frame. */
   hold(dt: number) {
-    const g = this.g, i = g.input, m = Math.hypot(i.moon.x, i.moon.y); this.idle += dt;
-    if (g.inPlay && m > 0.02) { if (this.idle > 0.3) this.side(); this.steer(i.moon.x * 1.15 * dt, i.moon.y * 1.15 * dt); }
-    if (i.cam.x || i.cam.y) g.dir.orbit(i.cam.x * 1.5 * dt, -i.cam.y * 0.9 * dt); if (i.zoomAxis) this.zoom(Math.exp(i.zoomAxis * dt * 1.6)); if (i.near) g.near(g.world.moon.nearTarget + i.near * dt * 0.6); this.cycleT -= dt;
+    const g = this.g, w = g.world, i = g.input, mx = i.moon.x, my = i.moon.y, m = Math.min(1, Math.hypot(mx, my)), top = w.def.moon.speed ?? 1.5; this.idle += dt; this.orderT -= dt; this.fresh -= dt;
+    if (g.inPlay && m > 0.02 && !g.finale?.locked) {
+      const L = this.lens; if (!this.push) { const s = this.moonSight(L, w.moon.target); this.trip = { back: s.far && s.z > 0.5 && !s.covered && s.outside < 0, over: 0 }; } this.push = Math.min(1, this.push + dt / 0.25);
+      const a = Math.min(1.15, top * 1.05) * m * (0.3 + 0.7 * this.push) * dt, was = this.trip.back; if (this.swing) this.swing = angle(w.moon.dir, w.moon.target) > 0.5; // (on her way round to the front: the keys wait for her)
+      if (!this.swing) w.steer(was ? tug(L, w.moonR, R, w.moon.target, this.trip, mx, my, a) : roll(L, w.moonR, w.moon.target, mx, my, a)); if (was && !this.trip.back) this.swing = angle(w.moon.dir, w.moon.target) > 0.5; this.idle = 0;
+    } else this.push = 0;
+    if (this.held && this.dragging) w.moon.target = this.follow(); w.moon.held = g.inPlay && this.moving; // (she is heavy, but she is in the hand)
+    if (i.cam.x || i.cam.y) g.dir.orbit(i.cam.x * 1.5 * dt, i.cam.y * 0.9 * dt); if (i.zoomAxis) this.zoom(Math.exp(i.zoomAxis * dt * 1.6)); if (i.near && w.moon.range[1] - w.moon.range[0] > 0.01) g.near(w.moon.nearTarget + i.near * dt * 0.6);
   }
-  orbit(dx: number, dy: number) { this.g.dir.orbit(-dx * 0.006, dy * 0.004); }
+  /** Turning the view. She is the pin the world turns on, and about a pin the land in front of us hardly moves, or moves against the hand: so the whole picture is slid by the difference, and what was under the finger stays under it. */
+  orbit(dx: number, dy: number, x: number, y: number) {
+    const g = this.g, c = g.cam; [x, y] = this.canvasXY(x, y); const p = scale(c.hit((x / this.vw) * 2 - 1, 1 - (y / this.vh) * 2, R, true) ?? c.focus, R), at = () => Camera.on(c.lay(c, c.aspect, c.back), p)[1], a = at(); g.dir.orbit(-dx * 0.006, dy * 0.004);
+    const by = clamp((-2 * dy) / this.vh - (at() - a), -0.3, 0.3), was = (this.stood ??= c.seat[1] + this.slid); this.stood = by > 0 ? Math.max(was, Math.min(0.8, was + by)) : Math.min(was, Math.max(-0.55, was + by)); this.turnT = 0;
+  }
+  private fresh = 0; private slid = 0; private stood: number | null = null; private turnT = 9;
+  /** How far up (in half-heights) the picture is slid just now: she stays where the hand has put her until she is sent somewhere, or something else asks for the view. Far out it is the globe that is looked at, and it goes back to the middle. */
+  slide(dt: number) {
+    const g = this.g, D = g.dir, c = g.cam, h = c.field(c.zoom), mine = this.stood !== null && g.inPlay && D['mine'] && !D['look'] && !D['asked'] && !D['closed'] && !D.override && !this.aside; this.turnT += dt; if (!mine) this.stood = null;
+    if (this.dragging || D['grip']) { this.slid = damp(this.slid, 0, 5, dt); if (mine) this.stood = clamp(c.seat[1] + this.slid, -0.55, 0.8); return this.slid; } // the director is making room for the moon, and counts on the picture being where he put it
+    const k = this.turnT < 0.3 ? 1 : 1 - smooth(6.5, 11, Math.min(h, h * c.aspect)), to = mine ? (this.stood! - c.seat[1]) * k : 0; return (this.slid = this.turnT < 0.1 ? to : damp(this.slid, to, mine ? 8 : 2.2, dt));
+  }
   zoom(f: number) { this.g.dir.zoomBy(f); this.g.finale?.zoomed(f); }
 
   // ------------------------------------------------------------ pointing
-  private ndc(x: number, y: number): [number, number] { const b = this.g.canvas.getBoundingClientRect(); return [((x - b.left) / b.width) * 2 - 1, 1 - ((y - b.top) / b.height) * 2]; }
-  /** What lies under a screen point: prefers things (projected distance) over ground. */
-  under(x: number, y: number): { id?: string; at: V3 | null } {
-    const w = this.g.world, cam = this.g.cam, [nx, ny] = this.ndc(x, y), px = this.vw / 2, py = this.vh / 2, touch = this.g.input.last === 'touch'; let best: { id: string; at: V3 } | null = null, bd = touch ? 40 : 26;
-    const t = (id: string, at: V3, h: number, k = 1) => { const c = scale(at, R + w.terrain.height(at) + h), p = project(cam.vp, c); if (p[2] <= 0) return; const v = norm([cam.eye[0] - c[0], cam.eye[1] - c[1], cam.eye[2] - c[2]]); if (dot(at, v) < -0.12) return; const d = Math.hypot((p[0] - nx) * px, (p[1] - ny) * py) / k; if (d < bd) { bd = d; best = { id, at }; } };
-    for (const l of w.lamps) t(l.id, l.at, 0.35, l.kind === 'light' ? 1.8 : 1.15); for (const b of w.boats) if (!b.rider) t(b.id, b.at, 0.15, 1.2); for (const h of w.whales) if (!h.rider) t(h.id, h.at, 0.4, 1.9); for (const s of w.sluices) t(s.id, s.at, 0.3); if (w.hearth) t('hearth', w.hearth, 0.25, 0.8); if (w.def.finish) t('finish', w.def.finish.at, 0.2, 0.7);
-    if (w.walkers.length > 1) for (const e of w.walkers) if (e !== w.walkers[w.active]) t('@' + e.id, e.pos, 0.3, 0.9);
-    if (best) return best; return { at: this.surface(nx, ny) };
+  private things(): Thing[] {
+    const w = this.g.world, e = w.walkers[w.active], T: Thing[] = [], at = (id: string, p: V3, lo: number, hi: number, half: number, last: number) => T.push({ id, at: p, lo, hi, half, last });
+    for (const l of w.lamps.slice(0, w.def.lamps.length)) at(l.id, l.at, l.ground, l.ground + (LAMP_TOP[l.kind] ?? LAMP_TOP.post), HALF[l.kind] ?? HALF.post, !l.lit ? 0 : e.flame ? 0.35 : 0.1);
+    for (const b of w.boats) if (!b.rider) at(b.id, b.at, b.alt, b.alt + 0.3, 0.42, 0.15); for (const h of w.whales) if (!h.rider) at(h.id, h.at, h.alt, h.alt + 0.35, 0.85, 0.15);
+    for (const s of w.sluices) { const h = w.terrain.height(s.at); at(s.id, s.at, h, h + 0.6, 0.25, 0.1); } if (w.hearth) { const h = w.terrain.height(w.hearth); at('hearth', w.hearth, h, h + 0.4, 0.2, e.flame ? 0.4 : 0); } if (w.def.finish) { const h = w.terrain.height(w.def.finish.at); at('finish', w.def.finish.at, h, h + 0.3, 0.25, 0.3); }
+    if (w.walkers.length > 1) for (const q of w.walkers) if (q !== e) at('@' + q.id, q.pos, q.alt, q.alt + 0.6, 0.16, 0.2); return T;
   }
-  /** March the view ray against land and sea so a tap lands where it looks like it lands. */
-  private surface(nx: number, ny: number): V3 | null {
-    const cam = this.g.cam, d = cam.ray(nx, ny), e = cam.eye, b = dot(e, d), hi = R + 2.6, c = dot(e, e) - hi * hi, q = b * b - c; if (q < 0) return null; let s = -b - Math.sqrt(q); const w = this.g.world;
-    for (let i = 0; i < 90; i++) { const p: V3 = [e[0] + d[0] * s, e[1] + d[1] * s, e[2] + d[2] * s], r = Math.hypot(...p), n: V3 = [p[0] / r, p[1] / r, p[2] / r], g = Math.max(w.terrain.height(n), w.water.surfaceAt(n)) + R, gap = r - g; if (gap < 0.02) return n; if (dot(p, d) > 0 && r > hi) return null; s += Math.max(0.03, gap * 0.45); }
+  /** Foot and head on the window, px, and whether the head can be seen at all: past the curve of the world a lamp is there as long as its light is. */
+  private stand(L: Lens, t: Thing) {
+    const h = scale(t.at, R + t.hi), a = place(L, scale(t.at, R + t.lo)), b = place(L, h), px = L.f / Math.max(0.1, b[2]), v = sub(h, L.eye), q = dot(v, v), s = -dot(v, L.eye) / q; const c = mad(L.eye, v, clamp(s, 0, 1));
+    return { a, b, px, seen: b[2] > 0.3 && !(s < 1 && Math.hypot(...c) < R - 0.12), v };
+  }
+  /** A hill between the eye and it: it can still be meant, but what stands in front comes first. */
+  private behindHill(t: Thing, v: V3) { const w = this.g.world, d = norm(v), p = scale(t.at, R + t.hi); for (let s = 0.3; s < 3.4; s += 0.3) { const q = mad(p, d, -s), r = Math.hypot(...q); if (w.terrain.height(scale(q, 1 / r)) + R > r) return true; } return false; }
+  /** The thing drawn at a point of the canvas: anywhere on it from foot to lantern, a little beside it, and never less than a fingertip's width. */
+  private thingAt(x: number, y: number): Thing | null {
+    const L = this.lens, slack = this.touch ? 27 : 14; let best: Thing | null = null, low = 1.2;
+    for (const t of this.things()) {
+      const { a, b, px, seen, v } = this.stand(L, t); if (!seen) continue; const ux = b[0] - a[0], uy = b[1] - a[1], k = clamp(((x - a[0]) * ux + (y - a[1]) * uy) / Math.max(1e-6, ux * ux + uy * uy), 0, 1), d = Math.hypot(a[0] + ux * k - x, a[1] + uy * k - y), wide = t.half * px, out = (d - wide) / slack; if (out > 1) continue;
+      const s = Math.max(0, out) * 0.7 + t.last * 0.6 + (0.2 * d) / (wide + slack) + (this.behindHill(t, v) ? 0.25 : 0); if (s < low) { low = s; best = t; }
+    }
+    return best;
+  }
+  /** March the view ray against land, decks and sea, so a tap lands where it looks as if it lands. */
+  private surface(x: number, y: number): V3 | null {
+    const cam = this.g.cam, d = cam.ray((x / this.vw) * 2 - 1, 1 - (y / this.vh) * 2), e = cam.eye, b = dot(e, d), hi = R + 2.6, c = dot(e, e) - hi * hi, q = b * b - c; if (q < 0) return null; let s = Math.max(0, -b - Math.sqrt(q)); const w = this.g.world;
+    for (let i = 0; i < 90; i++) { const p: V3 = [e[0] + d[0] * s, e[1] + d[1] * s, e[2] + d[2] * s], r = Math.hypot(...p), n: V3 = [p[0] / r, p[1] / r, p[2] / r], g = Math.max(w.terrain.height(n), w.footing(n), w.water.surfaceAt(n)) + R, gap = r - g; if (gap < 0.02) return n; if (dot(p, d) > 0 && r > hi) return null; s += Math.max(0.03, gap * 0.45); }
     return null;
   }
-  hover(x: number, y: number) { this.hoverAt = { x, y }; }
+  private raftAt(p: V3 | null) { const c = p ? cellAt(p) : -1; return c < 0 ? undefined : this.g.world.rafts.find((r) => r.cells.includes(c)); }
+  /** What lies under a point of the window: a thing before the ground, a raft before the water it rides on. */
+  under(x: number, y: number): { id?: string; at: V3 | null } { [x, y] = this.canvasXY(x, y); const t = this.thingAt(x, y); if (t) return { id: t.id, at: t.at }; const at = this.surface(x, y), r = this.raftAt(at); return r && at && angle(at, r.at) * R < 0.7 ? { id: r.id, at: r.at } : { at }; }
+  /** Would the lowest tide there is ever let her stand here? Generous: a wave trough, a boat or a whale might. */
+  private everDry(p: V3) {
+    const w = this.g.world, c = cellAt(p); if (w.boats.length || w.whales.length || w.def.ice || w.dyn[c] || w.water.open[c] === 0 || w.wetAt(c) <= 0.5) return true; /* a way across may float, flower or freeze */ const n = w.moon.range[1], amp = w.amp * (n < 0.5 ? 0.45 + 1.1 * n : 1 + 1.5 * (n - 0.5)); return w.floorAt(c) > w.sea - 0.95 * amp - 0.6 * (w.sun?.amp ?? 0) - 0.4;
+  }
+  hover(at: { x: number; y: number } | null) { this.at = at; if (!at) this.over = null; }
+  /** Four answers: ground she can go to (a ring on it), a thing (a ring closes round it), a lamp kept for later (the ring shakes its head), nothing (a small ring, and it is gone). */
   tap(x: number, y: number) {
-    const g = this.g; if (g.finale?.running) return;
-    const u = this.under(x, y); if (!u.at) return; if (u.id?.startsWith('@')) { g.selectWalker(u.id.slice(1)); g.audio.ui('tick'); return; }
-    g.world.call(u.id ?? u.at); this.cycleId = null;
+    const g = this.g, w = g.world, fx = g.r.fx; if (this.aside) return; this.choice = null; this.order = [];
+    const done = w.complete && g.mode === 'play', u = done ? { id: undefined, at: this.surface(...this.canvasXY(x, y)) } : this.under(x, y), at = u.at; if (!at) { this.marks.miss(...this.canvasXY(x, y)); g.audio.ui('miss'); return; }
+    if (u.id) return this.send(u.id); if (done || !this.everDry(at)) { fx.ripple(at, 'miss'); g.audio.ui('miss'); return; }
+    const l = this.besideDark(at); if (l) this.send(l.id); else w.call(at);
+  }
+  /** A dark lamp within a step of the place: whoever points there means the lamp, or she would stand beside it with her flame and do nothing. */
+  private besideDark(at: V3): Lamp | null { const w = this.g.world; let best: Lamp | null = null, d = 0.6 / R; for (const l of w.lamps) if (!l.lit && !w.saved(l)) { const a = angle(l.at, at); if (a < d) { d = a; best = l; } } return best; }
+  /** Send her to a thing, or say why not. */
+  private send(id: string) {
+    const g = this.g, w = g.world; if (id[0] === '@') { const q = w.walkers.find((e) => e.id === id.slice(1)); if (q) { g.selectWalker(q.id); g.r.fx.ripple(q.pos, 'hit', q.id); g.audio.ui('hit'); } return; }
+    const l = w.lamps.find((q) => q.id === id); if (l && !l.lit && w.saved(l)) g.r.fx.ripple(l.at, 'no', id); w.call(id); if (id === 'finish') this.choice = null; // (kept for the end: she shakes her head, and the world says why. Sent to the meeting place, they need no ring over them)
   }
 
-  // ------------------------------------------------------------ targets by key
-  private targets(): { id: string; at: V3 }[] { const w = this.g.world, e = w.walkers[w.active]; const T = [...w.lamps.filter((l) => !l.lit || !e.flame), ...w.boats.filter((b) => !b.rider), ...w.whales.filter((b) => !b.rider), ...w.sluices, ...(w.hearth && !e.flame ? [{ id: 'hearth', at: w.hearth }] : []), ...(w.def.finish ? [{ id: 'finish', at: w.def.finish.at }] : [])]; return T.sort((a, b) => angle(a.at, e.pos) - angle(b.at, e.pos)); }
-  cycle(d: number) { const g = this.g, T = this.targets(); if (!T.length) return; const i = T.findIndex((t) => t.id === this.cycleId); this.cycleId = T[(i < 0 ? (d > 0 ? 0 : T.length - 1) : i + d + T.length) % T.length].id; this.cycleT = 6; const at = g.world.entityAt(this.cycleId)!; g.dir.lookAt(at, Math.min(g.dir.zoom, 0.4), 1.6); g.audio.ui('move'); }
-  callCycled() { if (this.g.finale?.running) return; if (!this.cycleId || !this.targets().some((t) => t.id === this.cycleId)) this.cycleId = this.targets()[0]?.id ?? null; if (this.cycleId) { this.g.world.call(this.cycleId); this.cycleT = 3; } }
-  walker(i: number) { const w = this.g.world.walkers; if (w.length > 1) this.g.selectWalker(w[i < 0 ? (this.g.world.active + 1) % w.length : Math.min(i, w.length - 1)].id); }
-  private label(id: string) { const w = this.g.world, l = w.lamps.find((x) => x.id === id); if (l) return l.kind === 'light' ? 'The lighthouse' : l.lit ? 'Lit' : 'Lamp'; if (id === 'hearth') return 'Home fire'; if (id === 'finish') return 'Here'; if (id.startsWith('@')) return NAMES[id.slice(1)] ?? ''; if (w.boats.some((b) => b.id === id)) return 'Boat'; if (w.whales.some((b) => b.id === id)) return 'Whale'; if (w.sluices.some((b) => b.id === id)) return 'Wheel'; return ''; }
+  // ------------------------------------------------------------ from thing to thing by key
+  private targets(): Thing[] { const w = this.g.world, e = w.walkers[w.active], T = this.things().filter((t) => { if (t.id[0] === '@') return false; const l = w.lamps.find((q) => q.id === t.id); return l ? !l.lit || !e.flame : t.id !== 'hearth' || !e.flame; }); for (const r of w.rafts) T.push({ id: r.id, at: r.at, lo: r.alt, hi: r.alt + 0.1, half: 0.45, last: 0 }); return T; }
+  private inPicture(L: Lens, t: Thing) { const { b, seen } = this.stand(L, t), m = 34; /* room for its ring */ return seen && b[0] > m && b[0] < L.w - m && b[1] > m && b[1] < L.h - m ? b[0] : null; }
+  /** What can be seen first, left to right as it is read; then the rest of the world, nearest to her first. It begins with what is nearest to her, for that is most often what is meant, and goes on from there.
+   *  The order holds while somebody is going through it, though the picture turns. (Just after another has been called upon, the picture is still on its way to her: then it goes by nearness alone.) */
+  cycle(d: number) {
+    const g = this.g, w = g.world; if (this.aside || !g.inPlay || (w.complete && g.mode === 'play')) return; const T = this.targets(), L = this.lens; if (!T.length) return; const has = (id: string | null) => T.some((t) => t.id === id), e = w.walkers[w.active].pos, seen = (t: Thing) => (this.fresh > 0 ? null : this.inPicture(L, t));
+    if (this.orderT <= 0 || this.order.length !== T.length || !this.order.every(has)) { const key = (t: Thing) => seen(t) ?? 1e5 + angle(t.at, e) * 1e3; this.order = T.map((t) => [key(t), t.id] as const).sort((a, b) => a[0] - b[0]).map((t) => t[1]); }
+    this.orderT = 8; const n = this.order.length, i = this.choice && has(this.choice) ? this.order.indexOf(this.choice) : -1; if (i >= 0) this.choice = this.order[(i + d + n) % n]; else { const far = (t: Thing) => angle(t.at, e) + (seen(t) === null ? 9 : 0); this.choice = T.reduce((a, b) => (far(b) < far(a) ? b : a)).id; } g.audio.ui('move');
+    this.seekT = 2.4; this.seek(L, T);
+  }
+  /** The picture only turns if what was chosen is not in it, or is about to leave it with a move that had already begun. */
+  private seek(L: Lens, T: Thing[]) { const t = T.find((q) => q.id === this.choice); if (this.seekT > 0 && t && this.inPicture(L, t) === null) { this.seekT = 0; this.g.dir.find(this.g.world, t.at); } }
+  /** Enter: go there. With nothing chosen yet it only chooses, so nobody is ever sent somewhere unseen. */
+  callChosen() { const g = this.g; if (this.aside || (g.world.complete && g.mode === 'play')) return; if (!this.choice || !this.targets().some((t) => t.id === this.choice)) { this.choice = null; this.cycle(1); return; } this.send(this.choice); }
+  walker(i: number) { const w = this.g.world.walkers; if (w.length > 1 && !this.aside) this.g.selectWalker(w[i < 0 ? (this.g.world.active + 1) % w.length : Math.min(i, w.length - 1)].id); }
+  /** The chapter may have a name for it. If not, lamps are counted as they are along the top of the screen, and the rest only when there are several. */
+  private label(id: string): string {
+    const w = this.g.world, D = w.def, nth = (a: { id: string; name?: string }[] | undefined, word: string) => { const i = a?.findIndex((x) => x.id === id) ?? -1; return i < 0 ? '' : a![i].name ?? (a!.length > 1 ? `${NTH[i] ?? 'Next'} ${word}` : word[0].toUpperCase() + word.slice(1)); };
+    const l: Lamp | undefined = w.lamps.find((x) => x.id === id); if (l) { const d = D.lamps.find((x) => x.id === id), s = d?.name ?? (l.kind === 'light' && w.lamps.filter((x) => x.kind === 'light').length === 1 ? 'The lighthouse' : nth(D.lamps, 'lamp')); return s + (l.lit ? ', lit' : w.saved(l) ? ', kept for last' : ''); }
+    if (id === 'hearth') return 'Home fire'; if (id === 'finish') return 'Where they meet'; if (id[0] === '@') return NAMES[id.slice(1)] ?? ''; return nth(D.boats, 'boat') || nth(D.whales, 'whale') || nth(D.sluices, 'wheel') || nth(D.rafts, 'raft');
+  }
 
   // ------------------------------------------------------------ what the interface needs to know about all this
+  /** No part of her can be seen: which way she is, and, if it is the world that hides her, where on its rim she went down. */
   away(): HudState['moonAway'] {
-    const g = this.g, w = g.world, c = g.cam, mp = scale(w.moon.dir, w.moonR), p = project(c.vp, mp), out = Math.max(Math.abs(p[0]), Math.abs(p[1])); if (g.finale?.locked || !(p[2] <= 0 || out > 1.02)) return null;
-    const x = dot(mp, c.right), y = dot(mp, c.top), l = Math.hypot(x, y) || 1; return { x: x / l, y: -y / l, hidden: false };
+    const g = this.g, w = g.world; if (g.finale?.locked || this.aside || (w.complete && !g.finale && g.mode !== 'free')) return null; /* nothing left to do with her */ const L = this.lens, s = this.moonSight(L); if (!s.covered && s.outside < 0) return null;
+    const p = scale(w.moon.dir, w.moonR), v = sub(p, L.eye); let x = dot(v, L.right), y = -dot(v, L.top); if (s.z > 0.5) { x = s.x - L.w / 2; y = s.y - L.h / 2; } let at: { x: number; y: number } | undefined;
+    if (s.covered && s.z > 0.5 && s.x > 0 && s.x < L.w && s.y > 0 && s.y < L.h) {
+      // Where she went down: the rim of the world nearest to her, or the edge of the picture if that comes first; and from there it points to where she is, behind it all.
+      const D = Math.hypot(...L.eye), e = scale(L.eye, 1 / D), side = mad(w.moon.dir, e, -dot(w.moon.dir, e)); if (Math.hypot(...side) > 0.12) { // (straight behind there is no nearest)
+        const a = norm(side), k = R / D, q = place(L, [0, 1, 2].map((i) => R * (e[i] * k + a[i] * Math.sqrt(1 - k * k))) as V3), dx = q[0] - s.x, dy = q[1] - s.y, m = 26, t = Math.max(0, Math.min(1, dx > 0 ? (L.w - m - s.x) / dx : dx < 0 ? (m - s.x) / dx : 1, dy > 0 ? (L.h - m - s.y) / dy : dy < 0 ? (m - s.y) / dy : 1));
+        at = { x: s.x + dx * t, y: s.y + dy * t }; if (Math.hypot(dx, dy) * t > 4) { x = -dx; y = -dy; }
+      }
+    }
+    const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l, hidden: s.covered, at };
   }
-  hoverLabel(): HudState['hover'] {
-    const g = this.g, w = g.world, cyc = this.cycleT > 0 && this.cycleId ? w.entityAt(this.cycleId) : null; let hover: HudState['hover'] = null;
-    if (cyc && this.cycleId) { const q = project(g.cam.vp, scale(cyc, R + w.terrain.height(cyc) + 0.9)); hover = { x: ((q[0] + 1) / 2) * this.vw, y: ((1 - q[1]) / 2) * this.vh, text: this.label(this.cycleId) }; }
-    else if (this.hoverAt && g.input.last === 'mouse' && !this.dragging && !g.paused) { const u = this.under(this.hoverAt.x, this.hoverAt.y); if (u.id) hover = { x: this.hoverAt.x, y: this.hoverAt.y, text: this.label(u.id) }; g.canvas.style.cursor = u.id ? 'pointer' : 'grab'; }
-    if (this.dragging) g.canvas.style.cursor = 'grabbing'; return hover;
+  /** The name of what is pointed at, or chosen, hung on the thing itself; and the marks of the hand. Once per frame. */
+  point(dt: number): HudState['hover'] {
+    const g = this.g, w = g.world, c = g.canvas.style, keys = g.input.last === 'keys' || g.input.last === 'pad', off = this.aside || g.mode === 'ending', live = g.inPlay && !g.paused && !off; let cur = off || (live && keys) ? 'none' : this.dragging ? 'grabbing' : live ? 'grab' : 'default', name: HudState['hover'] = null; const L = this.lens; this.marks.calm = g.dir.calm;
+    if (this.choice && ((w.complete && g.mode !== 'free') || !this.targets().some((t) => t.id === this.choice))) this.choice = null; // (that lamp is lit: Enter must not send her back to it)
+    const hang = (t: Thing) => { const { b, px, seen } = this.stand(L, t); return seen ? { x: b[0], y: b[1] - Math.min(10, 0.1 * px), text: this.label(t.id) } : null; };
+    { const T = live && keys && this.choice ? this.targets() : null, t = T?.find((q) => q.id === this.choice); if (T && (this.seekT -= dt) > 0) this.seek(L, T); const s = t ? this.stand(L, t) : null; if (t && s?.seen) { name = hang(t); const m = 13; this.marks.choose({ id: t.id, x: (s.a[0] + s.b[0]) / 2, y: (s.a[1] + s.b[1]) / 2, rx: Math.max(17, t.half * s.px + m), ry: Math.max(17, Math.abs(s.a[1] - s.b[1]) / 2 + m) }); } else this.marks.choose(null); }
+    if (!live || g.input.last !== 'mouse' || this.dragging || !this.at || !w.walkers.length || (w.complete && g.mode === 'play')) this.over = null;
+    else { const [x, y] = this.canvasXY(this.at.x, this.at.y), t = this.thingAt(x, y); if (t) { this.over = t.id; name = hang(t); } else if (w.rafts.length && (this.raftT -= dt) <= 0) { this.raftT = 0.1; this.over = this.raftAt(this.surface(x, y))?.id ?? null; } else if (!w.rafts.length) this.over = null; if (!t && this.over) { const r = w.rafts.find((q) => q.id === this.over); if (r) name = hang({ id: r.id, at: r.at, lo: r.alt, hi: r.alt + 0.1, half: 0.45, last: 0 }); } if (this.over) cur = 'pointer'; }
+    if (c.cursor !== cur) c.cursor = cur; { const d = document.documentElement.style, v = off && !g.paused ? 'none' : ''; if (d.cursor !== v) d.cursor = v; } // the credits too are watched, not pointed at
+    // Some moons are slow by nature. When the hand has run ahead of her, the place she is making for is shown, or it would feel as if she had slipped out of it.
+    { let a = 0, s = null as ReturnType<Hands['moonSight']> | null; if (live && this.moving) { const h = this.moonSight(L), t = (s = this.moonSight(L, w.moon.target)); if (!t.covered && t.z > 0.5) a = smooth(26, 80, Math.hypot(h.x - t.x, h.y - t.y)) * 0.7; } this.led = damp(this.led, a, a > this.led ? 9 : 6, dt); if (s) this.marks.ahead(s.x, s.y, Math.max(8, s.disc), this.led); else this.marks.ahead(0, 0, 0, (this.led = 0)); }
+    return name;
   }
   walkers(): HudState['walkers'] { const w = this.g.world; return this.g.finale?.running ? [] : w.walkers.map((x, i) => ({ id: x.id, name: NAMES[x.id] ?? x.id, flame: x.flame, active: i === w.active })); }
 }
+

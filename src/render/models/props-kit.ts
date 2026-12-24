@@ -1,7 +1,7 @@
 // Joinery shared by every prop: the hamlet's roofs, walls and windows; chiselled stone; foliage; clinker hulls.
 // Colours are chosen a step lighter and warmer than the finished print: moonlight takes both away.
 import { TAU, V3, cross, fbm, lerp, norm, rng, sub } from '../../core/math.ts';
-import { Col, Mesh, Opt } from '../kit.ts';
+import { Col, Mesh, Opt, cut } from '../kit.ts';
 
 export type RGB = [number, number, number];
 export const rgb8 = (c: Col): RGB => { if (typeof c !== 'string') return c; const n = parseInt(c.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
@@ -79,22 +79,25 @@ export function planks(m: Mesh, f: Face, w: number, y: number, h: number, n: num
 export function boards(m: Mesh, f: Face, w: number, y: number, h: number, n: number, color: Col, seed = 1, off = 0.003) { const r = rng(seed); for (let i = 1; i < n; i++) { const a = r() * 0.3 * w, l = w - a * (0.6 + r()); rect(m, f, (r() < 0.5 ? -1 : 1) * (w - l) * 0.5, y + (h * i) / n, l, 0.007, off, color); } }
 
 // ------------------------------------------------------------------ roofs
-export interface RoofO { w: number; d: number; h: number; y: number; courses?: number; seg?: number; flare?: number; sag?: number; horn?: number; thick?: number; color?: Col; top?: Col; barge?: Col; ridge?: Col; seed?: number; ragged?: number; snow?: boolean; lap?: number }
+export interface RoofO { w: number; d: number; h: number; y: number; courses?: number; seg?: number; flare?: number; sag?: number; horn?: number; thick?: number; color?: Col; top?: Col; barge?: Col; ridge?: Col; seed?: number; ragged?: number; lap?: number }
 /** Height above the eave line at t (0 ridge … 1 eave): steep at the top, easing out at the eaves. */
 export const roofY = (t: number, h: number, flare: number) => h * ((1 - t) * (1 - flare) + flare * (1 - t) ** 2);
 /** Shingled roof, ridge along X, eave line at `y`. Courses lap like the real thing, so the light finds their edges. */
 export function roof(m: Mesh, o: RoofO) {
   const { w, d, h, y, courses = 6, seg = 4, flare = 0.45, sag = 0.02, horn = 0.03, thick = 0.035, color = C.roof, top = C.roofTop, barge = C.barge, seed = 1, ragged = 0.28, lap = 0.014 } = o, r = rng(seed * 77 + 5);
   const X = Array.from({ length: seg + 1 }, (_, j) => -w / 2 + (w * j) / seg);
+  const far = cut.eps > 0.008; // from there a course's shaded edge is thinner than the grain: the shingles carry its tone instead
   const P = (x: number, t: number, s: number, up = 0): V3 => { const q = (2 * x) / w; return [x * (1 + (1 - t) * -0.012), y + roofY(t, h, flare) - sag * (1 - q * q) + horn * q * q * (0.35 + t * 0.65) + up, (s * t * d) / 2]; };
   for (const s of [1, -1]) {
+    // battens and dark: laps are only laid on one another, and daylight must not find its way between them
+    { const n = far ? 2 : 4, X3 = [X[0], 0, X[seg]]; m.poly(Array.from({ length: n + 1 }, (_, i) => i / n).flatMap((t) => X3.map((x) => P(x * 0.995, t * 0.99, s, -0.012))), Array.from({ length: n * 2 }, (_, i) => { const a = (i >> 1) * 3 + (i & 1); return s > 0 ? [a + 3, a + 4, a + 1, a] : [a, a + 1, a + 4, a + 3]; }), { color: tone(color, 0.5) }); }
     for (let i = 0; i < courses; i++) {
       const t0 = i / courses, t1 = (i + 1) / courses, off = (i & 1) * 0.5;
       const xs = i & 1 ? [X[0], ...X.slice(0, -1).map((x) => x + (w / seg) * off), X[seg]] : X;
       for (let j = 0; j < xs.length - 1; j++) {
         const a = xs[j], b = xs[j + 1], e = t1 + (i === courses - 1 ? 0.012 : (r() * ragged) / courses), c = mixc(color, top, Math.max(0, (1 - t0) * 0.55 - 0.08 + (r() - 0.5) * 0.5));
         const q = [P(a, t0, s, 0.001), P(b, t0, s, 0.001), P(b, e, s, lap), P(a, e, s, lap)], u = [P(a, e, s, lap), P(b, e, s, lap), P(b, e, s, -0.004), P(a, e, s, -0.004)];
-        m.poly(q, [s > 0 ? [3, 2, 1, 0] : [0, 1, 2, 3]], { color: c }); m.poly(u, [s > 0 ? [3, 2, 1, 0] : [0, 1, 2, 3]], { color: tone(c, 0.55) });
+        m.poly(q, [s > 0 ? [3, 2, 1, 0] : [0, 1, 2, 3]], { color: far ? tone(c, 0.94) : c }); if (!far) m.poly(u, [s > 0 ? [3, 2, 1, 0] : [0, 1, 2, 3]], { color: tone(c, 0.55) });
       }
     }
     // soffit and fascia
@@ -171,12 +174,12 @@ export function pad(m: Mesh, at: V3, r: number, h: number, o: Opt & { seed?: num
   return m.poly(V, F, { color: C.leaf, top: C.leafTop, ...o, at, rot: o.tilt });
 }
 /** Leaf mass: a smooth dome over a torn lower edge, as if cut with one pass of the knife. r = [x radius, height, z radius]; `at` is the middle of its skirt. */
-export function puff(m: Mesh, at: V3, r: V3, o: Opt & { seed?: number; n?: number; jag?: number; round?: number; low?: number } = {}) {
+export function puff(m: Mesh, at: V3, r: V3, o: Opt & { seed?: number; n?: number; jag?: number; round?: number; low?: number; /** rooted in the ground: nobody will ever see under it */ open?: boolean } = {}) {
   const q = rng((o.seed ?? 1) * 83 + 5), n = (o.n ?? 7) * 2, jag = o.jag ?? 0.22, a0 = q() * 9, V: V3[] = [[0, r[1] * 0.02, 0]], F: number[][] = [], s0 = m.count, lob = Array.from({ length: n }, (_, i) => 0.9 + 0.12 * Math.sin((i / n) * TAU * 3 + a0) + (q() - 0.5) * 0.1);
   for (let i = 0; i < n; i++) { const a = a0 + (i / n) * TAU, k = (i & 1 ? 1 - jag : 1.04) * lob[i]; V.push([Math.sin(a) * k * r[0], r[1] * (i & 1 ? 0.12 : -0.1 - q() * 0.16) - r[1] * (o.low ?? 0), Math.cos(a) * k * r[2]]); }
   for (let i = 0; i < n; i++) { const a = a0 + (i / n) * TAU, k = 0.8 * (0.5 + lob[i] * 0.5); V.push([Math.sin(a) * k * r[0], r[1] * (0.56 + (q() - 0.5) * 0.08), Math.cos(a) * k * r[2]]); }
   const h = n / 2; for (let i = 0; i < h; i++) { const a = a0 + ((i * 2) / n) * TAU; V.push([Math.sin(a) * 0.4 * r[0], r[1] * (0.92 + (q() - 0.5) * 0.08), Math.cos(a) * 0.4 * r[2]]); }
-  for (let i = 0; i < n; i++) { const j = (i + 1) % n; F.push([0, 1 + j, 1 + i], [1 + i, 1 + j, 1 + n + j, 1 + n + i]); } for (let i = 0; i < h; i++) { const a = 1 + n + i * 2, b = a + 1, c = 1 + n + ((i * 2 + 2) % n), t = 1 + 2 * n + i, u = 1 + 2 * n + ((i + 1) % h); F.push([a, b, t], [b, c, u], [b, u, t]); } F.push(Array.from({ length: h }, (_, i) => 1 + 2 * n + i));
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; if (!o.open) F.push([0, 1 + j, 1 + i]); F.push([1 + i, 1 + j, 1 + n + j, 1 + n + i]); } for (let i = 0; i < h; i++) { const a = 1 + n + i * 2, b = a + 1, c = 1 + n + ((i * 2 + 2) % n), t = 1 + 2 * n + i, u = 1 + 2 * n + ((i + 1) % h); F.push([a, b, t], [b, c, u], [b, u, t]); } F.push(Array.from({ length: h }, (_, i) => 1 + 2 * n + i));
   m.poly(V, F, { color: C.leaf, top: C.leafTop, ...o, at }); return relight(m, s0, (v) => { const d: V3 = [(v[0] - at[0]) / r[0], ((v[1] - at[1]) / r[1]) * 0.9 + 0.12, (v[2] - at[2]) / r[2]]; return d; }, o.round ?? 0.86);
 }
 /** Leaf cloud: a soft lobed mass with a cut edge. */
@@ -205,7 +208,9 @@ export interface HullO { L: number; B: number; D: number; strakes?: number; st?:
 export function hull(m: Mesh, o: HullO) {
   const { L, B, D, strakes = 4, st = 8, rise = 0.11, color = C.wood, top = C.woodTop, seed = 1 } = o, r = rng(seed * 19 + 1);
   const wide = (u: number) => (B / 2) * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), 2.3)), 0.72), P = (u: number, v: number, s: number, out = 0): V3 => { const bw = wide(u), x = bw * Math.pow(Math.sin(Math.min(1, v) * 1.5708), 0.75), y = lerp(0.02 + 0.09 * u ** 4, D + rise * u * u, Math.pow(v, 1.35)); return [s * (x + out * (bw > 0.01 ? 1 : 0)), y, u * (L / 2) * (1 + 0.04 * v * (u > 0 ? 1 : 0.6))]; };
-  for (const s of [-1, 1]) for (let k = 0; k < strakes; k++) for (let i = 0; i < st; i++) { const u0 = -1 + (2 * i) / st, u1 = -1 + (2 * (i + 1)) / st; if (o.skip?.((u0 + u1) / 2, k, s)) continue; const v0 = k / strakes, v1 = (k + 1) / strakes, c = o.band && k === strakes - 1 ? rgb8(o.band) : mixc(color, top, (k / strakes) * 0.7 + r() * 0.22); m.poly([P(u0, v0, s, 0.012), P(u1, v0, s, 0.012), P(u1, v1, s), P(u0, v1, s)], [s > 0 ? [1, 0, 3, 2] : [0, 1, 2, 3]], { color: c, emit: o.paper ?? 0.03 }); }
+  const lap = cut.eps > 0.004 ? 0 : 0.012; for (const s of [-1, 1]) for (let k = 0; k < strakes; k++) for (let i = 0; i < st; i++) { const u0 = -1 + (2 * i) / st, u1 = -1 + (2 * (i + 1)) / st; if (o.skip?.((u0 + u1) / 2, k, s)) continue; const v0 = k / strakes, v1 = (k + 1) / strakes, c = o.band && k === strakes - 1 ? rgb8(o.band) : mixc(color, top, (k / strakes) * 0.7 + r() * 0.22); m.poly([P(u0, v0, s, lap), P(u1, v0, s, lap), P(u1, v1, s), P(u0, v1, s)], [s > 0 ? [1, 0, 3, 2] : [0, 1, 2, 3]], { color: c, emit: o.paper ?? 0.03 });
+    // the land where one plank lies on the next: turned over, this is all that keeps the ground from showing through her
+    if (lap && k < strakes - 1 && !o.skip?.((u0 + u1) / 2, k + 1, s)) m.poly([P(u0, v1, s), P(u1, v1, s), P(u1, v1, s, lap), P(u0, v1, s, lap)], [s > 0 ? [1, 0, 3, 2] : [0, 1, 2, 3]], { color: tone(c, 0.62) }); }
   // keel, stems
   const kc = tone(color, 0.72), stemUp = o.stem ?? 0.1; m.tube([[0, D + rise + stemUp, (-L / 2) * 1.05], [0, D * 0.55, (-L / 2) * 1.03], [0, 0.05, (-L / 2) * 0.86], [0, 0, (-L / 2) * 0.4], [0, 0, (L / 2) * 0.4], [0, 0.05, (L / 2) * 0.88], [0, D * 0.55, (L / 2) * 1.05], [0, D + rise + stemUp * 1.3, (L / 2) * 1.09]], 0.022, 4, { color: kc, top: tone(color, 1.1) });
   if (o.ribs) for (let i = 0; i < o.ribs; i++) { const u = -0.72 + (1.44 * i) / (o.ribs - 1); for (const s of [-1, 1]) { const vt = o.ribTop?.(u, s) ?? 0.95; if (vt <= 0.1) continue; m.tube([0.02, vt * 0.35, vt * 0.7, vt].map((v) => { const p = P(u, Math.min(1, v), s, -0.012); if (v > 1) p[1] += (v - 1) * D * 1.6; return p; }), o.ribR ?? 0.014, 4, { color: o.ribCol ?? C.woodDark, top: C.bleach }); } }

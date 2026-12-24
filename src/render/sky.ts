@@ -1,6 +1,7 @@
-// Backdrop, stars, limb glow, and the moon herself.
+// Backdrop, stars, limb glow, the moon herself, and the marks drawn in her likeness: her outline through the world, the hint, the sun at noon.
 import { R } from '../core/grid.ts';
-import { GL, Prog, bindTex, buffer, program } from './gl.ts';
+import { DEG, V3 } from '../core/math.ts';
+import { GL, Prog, program } from './gl.ts';
 import { FRAME, NOISE } from './glsl.ts';
 
 const FULL_VS = `out vec2 vUV; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); vUV=p*.5+.5; gl_Position=vec4(p,1.,1.); }`;
@@ -10,38 +11,88 @@ void main(){
   vec4 a=uInv*vec4(vUV*2.-1.,1.,1.); vec3 rd=normalize(a.xyz/a.w-uEye.xyz); vec3 ro=uEye.xyz;
   // printed gradation, wiped by hand: slight waver, wood grain
   float y=vUV.y+(vn2(vUV*vec2(3.,1.3))-.5)*.10; vec3 c=mix(cLow,cSky,smoothstep(-.05,.52,y)); c=mix(c,cTop,smoothstep(.38,1.05,y));
-  float asp=uRes.x*uRes.w; vec2 w=vUV*vec2(asp,1.); float gr=vn2(vec2(w.x*3.+vn2(w*2.)*1.4,w.y*170.+vn2(w*vec2(2.,5.))*9.)); c*=1.+(gr-.5)*.055;
+  float asp=uRes.x*uRes.w; vec2 w=vUV*vec2(asp,1.); float gr=vn2(vec2(w.x*3.+vn2(w*2.)*1.4,w.y*170.+vn2(w*vec2(2.,5.))*9.)); c*=1.+(gr-.5)*.045;
   // stars live in the world, not on the screen
   if(uStars>0.){ vec3 q=rd*42.; vec3 id=floor(q); float s=0.; for(int k=0;k<2;k++){ vec3 g=id+vec3(k); float h=h31(g); if(h>.968){ vec3 ctr=g+.5+.35*(vec3(h31(g+3.),h31(g+5.),h31(g+9.))-.5); float d=length(cross(rd,normalize(ctr)))*42.; float m=(h-.968)/.032; float tw=.75+.25*sin(T*(1.+m*2.)+h*90.); s+=smoothstep(.040+.055*m,.015+.02*m,d)*(.35+.65*m)*tw; } }
     float band=smoothstep(.35,.0,abs(dot(rd,normalize(vec3(.42,.71,-.55)))))*fbm3(rd*5.+2.); c+=uHalo.rgb*band*.10*uStars; c+=vec3(1.,.96,.88)*s*uStars*smoothstep(-.1,.6,vUV.y+.25); }
   // breath of air around the planet's edge
   float b=-dot(ro,rd); vec3 pc=ro+rd*b; float h=length(pc)-${R.toFixed(1)}; if(b>0.){ float lit=smoothstep(-.7,.6,dot(normalize(pc),uSun.w>.5?uSun.xyz:uMoon.xyz)); c+=uHalo.rgb*(exp(-max(h,0.)*1.15)*.40+exp(-max(h,0.)*.33)*.13)*(.22+.78*lit); }
-  if(uSun.w>.5){ float d=dot(rd,uSun.xyz); c+=uLightCol.rgb*(smoothstep(.9965,.9972,d)*1.6+pow(max(0.,d),90.)*.35); }
   o=vec4(c,0.); }`;
-const MOON_VS = `${FRAME} layout(location=0) in vec3 aPos; uniform vec4 uAt; out vec3 vN,vP; void main(){ vN=aPos; vP=uAt.xyz+aPos*uAt.w; gl_Position=uVP*vec4(vP,1.); }`;
+
+/** Where something round stands in the picture: normalised device x, y, z; radius as a fraction of half the picture's height; w the clip depth (≤ 0: behind the eye). */
+export interface Disc { x: number; y: number; z: number; w: number; r: number }
+// Every heavenly body is a flat disc laid on the paper, so it is round wherever it stands: a lens has no say in it.
+const DISC_VS = `${FRAME} uniform vec4 uC; uniform float uPad; out vec2 q; void main(){ q=(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.)*uPad; gl_Position=vec4(uC.xy+q*uC.w*vec2(uRes.y*uRes.z,1.),uC.z,1.); }`;
+// Her face: the seas as they really lie, cut as flat blocks in two impressions. lon° E, lat° N, size°.
+const SEAS: [number, number, number][] = [[-17, 34, 21], [18, 27, 14], [29, 9, 17], [59, 17, 9], [52, -6, 12], [35, -15, 8], [-16, -20, 14], [-39, -24, 9], [-28, 3, 14], [-55, 16, 21], [-49, -3, 14], [2, 13, 7], [-30, 56, 7], [-6, 58, 6], [18, 57, 6]];
+const PITS: [number, number, number][] = [[-11, -43, 6.5], [-20, 10, 5], [-38, 8, 3.6], [-47, 24, 3.4], [14, -56, 7], [-44, -50, 8]];
+const v = (a: number[]) => { const l = a[0] * DEG, b = a[1] * DEG; return `vec4(${[Math.sin(l) * Math.cos(b), Math.sin(b), Math.cos(l) * Math.cos(b), a[2] * DEG].map((x) => x.toFixed(4)).join()})`; };
 const MOON_FS = `${FRAME}${NOISE}
-in vec3 vN,vP; layout(location=0) out vec4 o; uniform float uFade,uPulse; uniform vec3 uCol;
-void main(){ vec3 n=normalize(vN), V=normalize(uEye.xyz-vP); float f=dot(n,V);
-  // she always turns the same face to the planet
-  vec3 z=-uMoon.xyz, x=normalize(cross(vec3(0,1,0),z)+vec3(1e-4)), y=cross(z,x); vec3 m=vec3(dot(n,x),dot(n,y),dot(n,z));
-  float sea=fbm3(m*2.1+vec3(4.2,1.,.3)); float mare=smoothstep(.50,.56,sea+(vn(m*13.)-.5)*.08); float cr=0.; for(int i=0;i<7;i++){ vec3 c=normalize(vec3(h21(vec2(i,1.))-.5,h21(vec2(i,2.))-.5,h21(vec2(i,3.))*.6)); float d=length(m-c), r=.07+.12*h21(vec2(i,7.)); cr+=smoothstep(r,r-.02,d)*.10-smoothstep(r+.03,r,d)*smoothstep(r-.05,r,d)*.16; }
-  float grain=vn(m*40.); vec3 c=uCol*(1.02-.20*mare-cr-.05*grain); c*=mix(.80,1.,smoothstep(.0,.55,f));
-  float rim=smoothstep(.42,.16,f); float a=mix(1.,rim*.85+.05,uFade); float hatch=step(.5,fract((gl_FragCoord.x+gl_FragCoord.y)*.16)); a=mix(a,max(a,.10*hatch),uFade);
-  o=vec4(c*(1.10+uPulse*.25),a); }`;
+in vec2 q; layout(location=0) out vec4 o; uniform float uGlass,uPulse,uPx,uDash,uA,uTint,uLine,uTwin; uniform vec3 uCol,uSea,uRim; uniform mat3 uFace; uniform vec4 uWane,uHole[8]; uniform int uHoles;
+const vec4 S[${SEAS.length}]=vec4[](${SEAS.map(v).join()}); const vec4 C[${PITS.length}]=vec4[](${PITS.map(v).join()});
+float band(float d,float at,float w){ return clamp(w*.5+.5-abs(d-at),0.,1.); }
+void main(){
+  float r=length(q), d=(r-1.)*uPx, in1=clamp(.5-d,0.,1.); if(d>uLine*3.+1.) discard; // d: pixels outside her limb
+  float z=sqrt(max(0.,1.-r*r)); vec3 m=uFace*vec3(q,z);
+  float wob=(vn(m*9.+3.)-.5)*.17+(vn(m*23.)-.5)*.10, f=0.; for(int i=0;i<${SEAS.length};i++){ vec3 e=m-S[i].xyz; f+=exp(-1.4*dot(e,e)/(S[i].w*S[i].w)); }
+  float aa=2.2/uPx, sea=smoothstep(-aa,aa,f+wob-.27), deep=smoothstep(-aa*1.5,aa*1.5,f+wob*1.6-.92);
+  float mott=smoothstep(.56-aa,.58+aa,fbm3(m*3.1+11.))*(1.-sea), spot=0., arc=0.;
+  vec3 tl=normalize(m-S[0].xyz); for(int i=0;i<${PITS.length};i++){ vec3 e=m-C[i].xyz; float l=length(e), R=C[i].w; float side=dot(e/max(l,1e-4),vec3(.62,-.74,.25)); // lit from her upper left, like everything on this block
+    spot+=smoothstep(R*.75+aa*.6,R*.55,l)*.5+smoothstep(R*2.4,R*.6,l)*.35*sea; arc=max(arc,clamp(1.1-abs(l-R*.92)*uPx*z-.25,0.,1.)*smoothstep(.05,.45,side)); }
+  // the long rays thrown out by Tycho
+  vec3 e=m-C[0].xyz; float ln=length(e), an=atan(dot(e,vec3(-.98,.13,.13)),dot(e,vec3(-.09,-.72,.69))); float ray=smoothstep(.60,.78,vn2(vec2(an*2.6+4.,ln*.7)))*smoothstep(1.15,.25,ln)*smoothstep(.10,.18,ln);
+  float big=smoothstep(20.,42.,uPx); sea*=1.-min(1.,spot+ray*.5);
+  vec3 c=mix(uCol,uSea,sea*.62+deep*sea*.30+mott*.13); c=mix(c,uInk.rgb,arc*.46*big);
+  // wiped toward one edge, so she is a ball and not a hole in the paper
+  float wipe=smoothstep(.25,1.02,dot(q,normalize(vec2(.55,-.83)))*.72+r*.34); c=mix(c,uSea*.82,wipe*.34); c*=1.08+uPulse*.22;
+  // solid: paper and ink. glass: a ring of ink, a hairline of paper inside it, and a breath of tint with her seas left out
+  float ink=max(band(d,uLine*.2,uLine*1.25),band(d,-uLine*2.2,uLine)*uTwin), hair=band(d,-uLine*1.05,uLine);
+  if(uDash>0.){ float s=fract(atan(q.y,q.x)*.1591549*uDash+.04), g=abs(s-.5)*2.; float cut=clamp((.60-g)*uPx*3.1416/uDash+.5,0.,1.); ink*=cut; hair*=cut; }
+  // where she is glass: inside the edge of the world, from the inner side out; and round whatever must stay in sight behind her
+  float glass=uGlass; if(uWane.z>0.) glass=smoothstep(uWane.w,uWane.w+.5,uWane.z-length(q-uWane.xy)+(vn(m*5.)-.5)*.12); for(int i=0;i<uHoles;i++){ vec4 h=uHole[i]; float l=length(q*uPx-h.xy); glass=max(glass,h.w*(h.z<0.?clamp(.5-h.z-l,0.,1.):smoothstep(h.z,h.z*.74,l))); }
+  float body=in1*uTint*(1.-.55*sea)*(uDash>0.?.35:1.); vec4 gl=vec4(uCol*body,body); gl=mix(gl,vec4(uInk.rgb,1.),ink*mix(.62,.94,uTwin)); gl=mix(gl,vec4(uRim*1.05,1.),hair*.86);
+  float rim=band(d,-.35,1.1)*.30; vec4 so=vec4(mix(c,uInk.rgb,rim),1.)*in1;
+  o=mix(so,gl,glass)*uA; }`;
 const GLOW_VS = `${FRAME} uniform vec4 uAt; uniform vec3 uX,uY; out vec2 q; void main(){ vec2 p=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; q=p; vec3 w=uAt.xyz+(uX*p.x+uY*p.y)*uAt.w; gl_Position=uVP*vec4(w,1.); }`;
 const GLOW_FS = `${FRAME}${NOISE} in vec2 q; layout(location=0) out vec4 o; uniform vec4 uCol; uniform float uInner; void main(){ float r=length(q); if(r>1.) discard; float g=pow(1.-r,2.4); float ring=smoothstep(.012,.0,abs(r-.62))*.05; o=vec4(uCol.rgb*(g*smoothstep(uInner*.7,uInner,r)+ring)*uCol.a,0.); }`;
+// The same soft light round a disc on the paper: r = 1 at uC.w × uPad.
+const AURA_FS = `${FRAME}${NOISE} in vec2 q; layout(location=0) out vec4 o; uniform vec4 uCol; uniform float uPad,uInner,uHalo2; void main(){ float r=length(q)/uPad; if(r>1.) discard; float g=pow(1.-r,2.4)*smoothstep(uInner*.7,uInner,r); float ring=smoothstep(.012,.0,abs(r-.62))*uHalo2; o=vec4(uCol.rgb*(g+ring)*uCol.a,0.); }`;
+// Noon's sun: a flat red seal with cut rays. She has nothing red about her, so nobody can take the one for the other.
+const SUN_FS = `${FRAME}${NOISE} in vec2 q; layout(location=0) out vec4 o; uniform float uGlass,uPx,uLine; uniform vec3 uCol,uPaper;
+float band(float d,float at,float w){ return clamp(w*.5+.5-abs(d-at),0.,1.); }
+void main(){ float r=length(q), d=(r-1.)*uPx, in1=clamp(.5-d,0.,1.); float a=atan(q.y,q.x)*2.5464791+T*.05, k=floor(a+.5), s=abs(a-k), odd=mod(k,2.); // sixteen wedges, long and short
+  float L=mix(1.62,1.95,odd), t=clamp((r-1.3)/(L-1.3),0.,1.), wd=mix(.24,.03,t)*(.9+.2*vn2(vec2(k*3.7,r*5.))); float ray=clamp((wd-s)*r*.3926991*uPx+.5,0.,1.)*clamp((r-1.3)*uPx+.5,0.,1.)*clamp((L-r)*uPx+.5,0.,1.);
+  float body=mix(1.,.16,uGlass)*in1, ln=max(ray*.92,band(d,-uLine*.5,uLine*1.4)*uGlass), hair=band(d,uLine*.9,uLine*1.1)*.8; vec4 c=vec4(uCol*body,body); c=mix(c,vec4(uPaper,1.),hair); c=mix(c,vec4(uCol,1.),ln); o=c; }`;
+// Beads along the way from her to where she ought to be, always the same size on the paper.
+const BEAD_VS = `${FRAME} uniform vec4 uP0,uP1,uD0,uD1; /* dir + distance, twice; the discs at both ends */ uniform vec3 uN; /* count, march, px */ out vec2 q; out float vA;
+void main(){ vec2 k=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; float t=(float(gl_InstanceID)+uN.y)/uN.x, w=acos(clamp(dot(uP0.xyz,uP1.xyz),-1.,1.)), s=max(sin(w),1e-3); vec3 p=(uP0.xyz*sin((1.-t)*w)+uP1.xyz*sin(t*w))/s*mix(uP0.w,uP1.w,t);
+  vec4 c=uVP*vec4(p,1.); float asp=uRes.x*uRes.w; vec2 n=c.xy/c.w*vec2(asp,1.); float r=uN.z*mix(.8,1.25,t); vec2 e0=n-uD0.xy*vec2(asp,1.), e1=n-uD1.xy*vec2(asp,1.); vA=c.w<=0.?0.:clamp((length(e0)-uD0.w*1.06)*uRes.y*.25/uN.z,0.,1.)*clamp((length(e1)-uD1.w*1.06)*uRes.y*.25/uN.z,0.,1.)*smoothstep(0.,.03,t)*smoothstep(1.,.97,t);
+  q=k*(r+2.5); gl_Position=c; gl_Position.xy+=q*2.*uRes.zw*c.w; q/=r; }`;
+const BEAD_FS = `${FRAME} in vec2 q; in float vA; layout(location=0) out vec4 o; uniform vec4 uCol; uniform vec3 uN; void main(){ float d=(length(q)-1.)*uN.z; float core=clamp(.5-d,0.,1.), ink=clamp(2.-d,0.,1.); if(ink<=0.||vA<=0.) discard; o=vec4(mix(uInk.rgb,uCol.rgb,core),max(core,ink*.7))*vA*uCol.a; o.rgb*=max(core,ink*.7); }`;
 
+const NONE = [0, 0, 0, 0];
 export class Sky {
-  private sp: Prog; private mp: Prog; private gp: Prog; private vao: WebGLVertexArrayObject; private empty: WebGLVertexArrayObject; private n: number;
+  private sp: Prog; private mp: Prog; private gp: Prog; private hp: Prog; private up: Prog; private bp: Prog; private empty: WebGLVertexArrayObject;
   constructor(private gl: GL) {
-    this.sp = program(gl, FULL_VS, SKY_FS, 'sky'); this.mp = program(gl, MOON_VS, MOON_FS, 'moon'); this.gp = program(gl, GLOW_VS, GLOW_FS, 'glow');
-    const S = 48, H = 24, v: number[] = [], ix: number[] = []; for (let j = 0; j <= H; j++) for (let i = 0; i <= S; i++) { const t = (j / H) * Math.PI, a = (i / S) * Math.PI * 2; v.push(Math.sin(t) * Math.sin(a), Math.cos(t), Math.sin(t) * Math.cos(a)); } for (let j = 0; j < H; j++) for (let i = 0; i < S; i++) { const a = j * (S + 1) + i, b = a + S + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); }
-    this.vao = gl.createVertexArray()!; gl.bindVertexArray(this.vao); buffer(gl, new Float32Array(v)); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); buffer(gl, new Uint16Array(ix), gl.ELEMENT_ARRAY_BUFFER); gl.bindVertexArray(null); this.n = ix.length; this.empty = gl.createVertexArray()!;
+    this.sp = program(gl, FULL_VS, SKY_FS, 'sky'); this.mp = program(gl, DISC_VS, MOON_FS, 'moon'); this.gp = program(gl, GLOW_VS, GLOW_FS, 'glow');
+    this.hp = program(gl, DISC_VS, AURA_FS, 'halo'); this.up = program(gl, DISC_VS, SUN_FS, 'sun'); this.bp = program(gl, BEAD_VS, BEAD_FS, 'beads'); this.empty = gl.createVertexArray()!;
   }
-  programs() { return [this.sp, this.mp, this.gp]; }
+  programs() { return [this.sp, this.mp, this.gp, this.hp, this.up, this.bp]; }
   draw(inv: Float32Array, c: Record<string, number[]>, stars: number) { const gl = this.gl, p = this.sp; p.use(); gl.uniformMatrix4fv(p.u('uInv'), false, inv); gl.uniform3fv(p.u('cTop'), c.skyTop); gl.uniform3fv(p.u('cSky'), c.sky); gl.uniform3fv(p.u('cLow'), c.skyLow); gl.uniform1f(p.u('uStars'), stars); gl.bindVertexArray(this.empty); gl.depthMask(false); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthMask(true); }
-  moon(at: number[], r: number, fade: number, pulse: number, col: number[]) { const gl = this.gl, p = this.mp; p.use(); gl.uniform4f(p.u('uAt'), at[0], at[1], at[2], r); gl.uniform1f(p.u('uFade'), fade); gl.uniform1f(p.u('uPulse'), pulse); gl.uniform3fv(p.u('uCol'), col); gl.bindVertexArray(this.vao); gl.drawElements(gl.TRIANGLES, this.n, gl.UNSIGNED_SHORT, 0); }
+  private quad(p: Prog, d: Disc, pad: number) { const gl = this.gl; p.use(); gl.uniform4f(p.u('uC'), d.x, d.y, d.z, d.r); gl.uniform1f(p.u('uPad'), pad); gl.bindVertexArray(this.empty); }
+  /** The moon. `glass` 0 is paper, 1 is a ring you can see through; `dash` breaks the ring into that many strokes; `face` turns her seas. Premultiplied. */
+  moon(d: Disc, px: number, o: { glass: number; pulse?: number; col: number[]; sea: number[]; rim: number[]; face: Float32Array; line: number; dash?: number; a?: number; tint?: number; /** 1: a second line of ink inside the ring, to carry it over a bright sky */ twin?: number; /** where her paper is wiped thin: how many places, and x, y, reach (px from her middle; below zero: cut with a clean edge), strength of each */ holes?: number; hole?: Float32Array; /** the planet in her own measure (x, y, radius) and the depth inside its edge at which paper turns to glass; radius 0: `glass` alone decides */ wane?: number[] }) {
+    const gl = this.gl, p = this.mp; this.quad(p, d, 1 + (o.line * 3 + 2) / Math.max(4, px)); gl.uniform1f(p.u('uGlass'), o.glass); gl.uniform1f(p.u('uPulse'), o.pulse ?? 0); gl.uniform1f(p.u('uPx'), px); gl.uniform1f(p.u('uDash'), o.dash ?? 0); gl.uniform1f(p.u('uA'), o.a ?? 1); gl.uniform1f(p.u('uTint'), o.tint ?? 0.12); gl.uniform1f(p.u('uLine'), o.line); gl.uniform1f(p.u('uTwin'), o.twin ?? 0); gl.uniform1i(p.u('uHoles'), o.holes ?? 0); if (o.holes && o.hole) gl.uniform4fv(p.u('uHole'), o.hole); gl.uniform4fv(p.u('uWane'), o.wane ?? NONE);
+    gl.uniform3fv(p.u('uCol'), o.col); gl.uniform3fv(p.u('uSea'), o.sea); gl.uniform3fv(p.u('uRim'), o.rim); gl.uniformMatrix3fv(p.u('uFace'), false, o.face); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  sun(d: Disc, px: number, glass: number, col: number[], paper: number[], line: number) { const gl = this.gl, p = this.up; this.quad(p, d, 2.1); gl.uniform1f(p.u('uGlass'), glass); gl.uniform1f(p.u('uPx'), px); gl.uniform1f(p.u('uLine'), line); gl.uniform3fv(p.u('uCol'), col); gl.uniform3fv(p.u('uPaper'), paper); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+  /** Additive light round a disc, `pad` radii wide. `ring`: strength of the thin lunar halo in it. */
+  halo(d: Disc, pad: number, col: ArrayLike<number>, a: number, inner: number, ring: number) { const gl = this.gl, p = this.hp; this.quad(p, d, pad); gl.uniform4f(p.u('uCol'), col[0], col[1], col[2], a); gl.uniform1f(p.u('uInner'), inner); gl.uniform1f(p.u('uHalo2'), ring); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+  /** A dotted way through the sky between two moons. `march` 0..1 carries the beads one step along. */
+  beads(a: V3, ra: number, da: Disc, b: V3, rb: number, db: Disc, n: number, march: number, px: number, col: ArrayLike<number>, alpha: number) {
+    const gl = this.gl, p = this.bp; p.use(); gl.uniform4f(p.u('uP0'), a[0], a[1], a[2], ra); gl.uniform4f(p.u('uP1'), b[0], b[1], b[2], rb); gl.uniform4f(p.u('uD0'), da.x, da.y, da.z, da.w > 0 ? da.r : 0); gl.uniform4f(p.u('uD1'), db.x, db.y, db.z, db.w > 0 ? db.r : 0); gl.uniform3f(p.u('uN'), n, march, px); gl.uniform4f(p.u('uCol'), col[0], col[1], col[2], alpha); gl.bindVertexArray(this.empty); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+  }
   /** Additive camera-facing glow. */
-  glow(at: number[], r: number, col: number[], a: number, x: number[], y: number[], inner = 0) { const gl = this.gl, p = this.gp; p.use(); gl.uniform4f(p.u('uAt'), at[0], at[1], at[2], r); gl.uniform4f(p.u('uCol'), col[0], col[1], col[2], a); gl.uniform3fv(p.u('uX'), x); gl.uniform3fv(p.u('uY'), y); gl.uniform1f(p.u('uInner'), inner); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+  glow(at: ArrayLike<number>, r: number, col: ArrayLike<number>, a: number, x: ArrayLike<number>, y: ArrayLike<number>, inner = 0) { const gl = this.gl, p = this.gp; p.use(); gl.uniform4f(p.u('uAt'), at[0], at[1], at[2], r); gl.uniform4f(p.u('uCol'), col[0], col[1], col[2], a); gl.uniform3fv(p.u('uX'), x as number[]); gl.uniform3fv(p.u('uY'), y as number[]); gl.uniform1f(p.u('uInner'), inner); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
 }
-export { FULL_VS }; void bindTex;
+export { FULL_VS };

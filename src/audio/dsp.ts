@@ -27,6 +27,20 @@ export const peakOf = (c: Clip) => { let p = 0; for (const b of c.ch) for (let i
 export function finish(c: Clip, peak: number, fade = 0.02): Clip { const p = peakOf(c) || 1, k = peak / p; for (const b of c.ch) { const n = b.length, f = Math.floor(fade * c.sr); for (let i = 0; i < n; i++) b[i] *= k * (i > n - f ? (n - i) / f : 1); } return c; }
 /** Seamless loop: the tail is crossfaded (equal power) into the head and cut off. */
 export function loop(c: Clip, secs: number): Clip { const f = Math.floor(secs * c.sr); return { sr: c.sr, ch: c.ch.map((b) => { const n = b.length - f, o = b.slice(0, n); for (let i = 0; i < f; i++) { const x = i / f; o[i] = b[i] * Math.sin(x * Math.PI / 2) + b[n + i] * Math.cos(x * Math.PI / 2); } return o; }) }; }
+/** Most notes have nothing in them above a few kilohertz and need not be kept at a rate that could hold a cymbal. Halve the rate for as long as the note, read back the way the
+ *  sound card will read it (straight lines between the samples), stays the same: what differs is 42 dB under the ringing of it, and 36 under the whole with the blow of the hammer. */
+export function* thin(c: Clip, ring = -42, blow = -36): Job {
+  const T = 15, h = new Float32Array(T + 1); { let s = 0; for (let k = 0; k <= T; k++) { h[k] = k === 0 ? 0.5 : k & 1 ? Math.sin((Math.PI * k) / 2) / (Math.PI * k) * (0.5 + 0.5 * Math.cos((Math.PI * k) / (T + 1))) : 0; s += k ? 2 * h[k] : h[k]; } for (let k = 0; k <= T; k++) h[k] /= s; }
+  while (c.sr >= 16000) {
+    let E = 0, X = 0, e = 0, x2 = 0; const n = c.ch[0].length, m = (n + 1) >> 1, ch: Float32Array[] = [], after = c.sr * 0.015;
+    for (const x of c.ch) {
+      const y = new Float32Array(m); for (let i = 0; i < m; i++) { const j = i * 2; let s = h[0] * x[j]; for (let k = 1; k <= T; k += 2) s += h[k] * ((j >= k ? x[j - k] : 0) + (j + k < n ? x[j + k] : 0)); y[i] = s; if ((i & 16383) === 16383) yield; }
+      for (let i = 0; i + 1 < m; i++) { const p = x[i * 2], q = x[i * 2 + 1], a = p - y[i], b = q - (y[i] + y[i + 1]) / 2, d = a * a + b * b, g = p * p + q * q; E += d; X += g; if (i > after) { e += d; x2 += g; } } ch.push(y); yield;
+    }
+    if (E > X * Math.pow(10, blow / 10) || e > x2 * Math.pow(10, ring / 10)) break; c = { sr: c.sr / 2, ch };
+  }
+  return c;
+}
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 // ================================================================= instruments
@@ -109,27 +123,29 @@ export function* foghorn(m: number): Job {
 }
 
 // ================================================================= rooms and bodies
-/** The reverb: a long dark bay. Highs go first, the low middle hangs over the water; a slow onset so it stays behind the notes. */
-export function* bay(sr: number, secs = 3.9): Job {
+/** The reverb: a long dark bay. Highs go first, the low middle hangs over the water; a slow onset so it stays behind the notes. It is let go at `secs`, some 45 dB down and under the sea:
+ *  every second of it costs as much as ten players. */
+export function* bay(sr: number, secs = 3): Job {
   const c = clip(sr, secs), n = c.ch[0].length;
   for (let k = 0; k < 2; k++) {
     const b = c.ch[k], R = rng(991 + k * 57), a1 = 1 - Math.exp(-TAU * 260 / sr), a2 = 1 - Math.exp(-TAU * 1900 / sr), a3 = 1 - Math.exp(-TAU * 6500 / sr), hp = 1 - Math.exp(-TAU * 95 / sr), pre = Math.floor((0.014 + k * 0.003) * sr);
     const r1 = Math.pow(0.001, 1 / (3.0 * sr)), r2 = Math.pow(0.001, 1 / (3.9 * sr)), r3 = Math.pow(0.001, 1 / (1.6 * sr)), on = Math.exp(-1 / (0.045 * sr)); let l1 = 0, l2 = 0, l3 = 0, h = 0, e1 = 1, e2 = 1, e3 = 1, o = 1;
     for (let i = pre; i < n; i++) { const w = R() * 2 - 1; l1 += (w - l1) * a1; l2 += (w - l2) * a2; l3 += (w - l3) * a3; e1 *= r1; e2 *= r2; e3 *= r3; o *= on; const x = (l1 * 0.9 * e1 + (l2 - l1) * e2 + (l3 - l2) * 0.42 * e3) * (1 - 0.86 * o); h += (x - h) * hp; b[i] = x - h; if ((i & 8191) === 8191) yield; }
     // a few cliffs
-    for (let q = 0; q < 11; q++) { const at = Math.floor((0.017 + q * 0.0105 + R() * 0.009) * sr), g = (R() < 0.5 ? -1 : 1) * 0.32 * Math.exp(-q * 0.2); for (let j = 0; j < 40 && at + j < n; j++) b[at + j] += g * Math.exp(-j / 9) * 0.22; }
+    for (let q = 0; q < 11; q++) { const at = Math.floor((0.017 + q * 0.0105 + R() * 0.009) * sr), g = (R() < 0.5 ? -1 : 1) * 0.32 * Math.exp(-q * 0.2); const w = sr / 48000; for (let j = 0; j < 40 * w && at + j < n; j++) b[at + j] += g * Math.exp(-j / 9 / w) * 0.22 / Math.sqrt(w); }
   }
-  yield; let e = 0; for (const b of c.ch) for (let i = 0; i < n; i++) e += b[i] * b[i]; yield; const k = 1 / Math.sqrt(e / 2); const f = Math.floor(0.4 * sr); for (const b of c.ch) for (let i = 0; i < n; i++) b[i] *= k * (i > n - f ? (n - i) / f : 1);
+  yield; let e = 0; for (const b of c.ch) for (let i = 0; i < n; i++) e += b[i] * b[i]; yield; const k = Math.sqrt(48000 / sr) / Math.sqrt(e / 2); const f = Math.floor(0.4 * sr); // (fewer samples a second add up to less: the room must be as loud at any rate)
+  for (const b of c.ch) for (let i = 0; i < n; i++) b[i] *= k * (i > n - f ? (n - i) / f : 1);
   return c;
 }
 /** A fiddle's body: a forest of narrow resonances. Vibrato pushed through these shimmers the way wood does. `big` 1 = violin, 2 = cello. Unit energy. */
 export function* body(sr: number, big: number, seed: number, ring = 0): Job {
-  const R = rng(seed), c = clip(sr, ring ? 1.6 : 0.09, 1), b = c.ch[0], q = 1 / big; b[0] = 0.35;
+  const R = rng(seed), c = clip(sr, ring ? 1.1 : 0.09, 1), b = c.ch[0], q = 1 / big, up = 48000 / sr; b[0] = 0.35; // (`up`: the wood answers as loud beside the string at any rate)
   const M: [number, number, number][] = [[278, 1, 0.05], [452, 0.95, 0.045], [548, 0.8, 0.04]]; for (let i = 0; i < 34; i++) { const f = 640 * Math.pow(6.6, i / 33) * (0.96 + 0.08 * R()), hill = Math.exp(-Math.pow(Math.log(f / 2300) / 0.42, 2)); M.push([f, (0.3 + 0.5 * R()) * (0.35 + 0.65 * hill) * (f > 3600 ? 0.4 : 1), 0.028 * Math.pow(640 / f, 0.35)]); }
-  for (const [f, a, t] of M) mode(b, sr, f * q, a * 0.07 * (R() < 0.5 ? -1 : 1), t * 1.6 * Math.sqrt(big), 0.0002 * R()); yield;
+  for (const [f, a, t] of M) mode(b, sr, f * q, a * 0.07 * up * (R() < 0.5 ? -1 : 1), t * 1.6 * Math.sqrt(big), 0.0002 * R()); yield;
   // nyckelharpa: the strings nobody bows, answering
-  if (ring) for (const m of [50, 57, 62, 64, 66, 69, 71, 72, 74, 76, 78, 81]) for (let h = 1; h <= 3; h++) { mode(b, sr, hz(m) * h * Math.pow(2, (R() - 0.5) / 300) * Math.pow(2, ring / 12), 0.0045 / h, 1.5 / Math.sqrt(h), 0.004 + 0.01 * R(), R() * 6); if (h === 3) yield; }
-  let e = 0; for (let i = 0; i < b.length; i++) e += b[i] * b[i]; const k = 1 / Math.sqrt(e), f = Math.floor(b.length * 0.2); for (let i = 0; i < b.length; i++) b[i] *= k * (i > b.length - f ? (b.length - i) / f : 1);
+  if (ring) for (const m of [50, 57, 62, 64, 66, 69, 71, 72, 74, 76, 78, 81]) for (let h = 1; h <= 3; h++) { mode(b, sr, hz(m) * h * Math.pow(2, (R() - 0.5) / 300) * Math.pow(2, ring / 12), 0.0045 * up / h, 1.5 / Math.sqrt(h), 0.004 + 0.01 * R(), R() * 6); if (h === 3) yield; }
+  let e = b[0] * b[0]; for (let i = 1; i < b.length; i++) e += b[i] * b[i] / up; const k = 1 / Math.sqrt(e), f = Math.floor(b.length * 0.2); for (let i = 0; i < b.length; i++) b[i] *= k * (i > b.length - f ? (b.length - i) / f : 1);
   return c;
 }
 
@@ -203,6 +219,17 @@ export function* hiss(): Job {
   const sr = 24000, R = rng(1701), c = clip(sr, 1.9); for (const b of c.ch) { let l = 0, l2 = 0, h = 0, g = 1; for (let i = 0; i < b.length; i++) { const t = i / sr, fc = 5200 * Math.exp(-t * 1.5) + 900, k = 1 - Math.exp(-TAU * fc / sr); if ((i & 255) === 0) g = 0.55 + 0.45 * R(); const w = R() * 2 - 1; l += (w - l) * k; l2 += (l - l2) * k; h += (l2 - h) * 0.16; b[i] = (l2 - h) * g * Math.min(1, t / 0.008) * (Math.exp(-t * 2.7) + 0.5 * Math.exp(-t * 14)); if ((i & 8191) === 8191) yield; } yield; }
   for (let i = 0; i < 16; i++) { const f = 260 + 700 * R(); chirp(c.ch[i & 1], sr, f, f * 1.6, 0.03, 0.18 * R(), 0.08, 0.03 + 0.5 * R(), 0.002); } return finish(c, 0.45, 0.2);
 }
+/** The sea closing over a lamp: a gulp, a short hiss that goes dark under it, and what air there was coming up. */
+export function* quench(): Job {
+  const sr = 24000, R = rng(613), c = clip(sr, 1.7); for (const b of c.ch) { chirp(b, sr, 330, 88, 0.05, 0.85, 0.34, 0.012, 0.006); puff(b, sr, R, { a: 0.5, lo: 120, hi: 900, rise: 0.02, t60: 0.22 }); let l = 0, l2 = 0, h = 0; for (let i = 0; i < b.length; i++) { const t = i / sr, k = 1 - Math.exp(-TAU * (4600 * Math.exp(-t * 6) + 380) / sr); l += (R() * 2 - 1 - l) * k; l2 += (l - l2) * k; h += (l2 - h) * 0.1; b[i] += (l2 - h) * 1.5 * Math.min(1, t / 0.01) * Math.exp(-t * 6.5); } yield; }
+  for (let i = 0; i < 15; i++) { const f = 210 + 420 * R(), t = 0.16 + 1.1 * Math.pow(R(), 1.3); chirp(c.ch[i & 1], sr, f, f * 1.7, 0.04, 0.34 * (1 - t / 1.5), 0.1, t, 0.003); chirp(c.ch[1 - (i & 1)], sr, f, f * 1.68, 0.04, 0.16 * (1 - t / 1.5), 0.1, t + 0.0006, 0.003); } yield; return finish(c, 0.5, 0.2);
+}
+/** One drop into a lot of water: there was nothing there. */
+export function* drop(): Job { const sr = 24000, R = rng(17), c = clip(sr, 0.22); for (const b of c.ch) { chirp(b, sr, 610, 395, 0.018, 1, 0.1, 0, 0.003); chirp(b, sr, 470, 700, 0.02, 0.22, 0.05, 0.055, 0.002); puff(b, sr, R, { a: 0.12, lo: 200, hi: 1100, t60: 0.02 }); } yield; return finish(c, 0.4, 0.05); }
+/** Knuckles on an empty boat that is standing on sand. */
+export function* hull(): Job { const sr = 24000, R = rng(211), c = clip(sr, 0.7); for (const [i, b] of c.ch.entries()) { for (const [f, a, t] of [[148, 0.8, 0.34], [233, 0.7, 0.26], [371, 0.4, 0.16], [588, 0.2, 0.09], [902, 0.08, 0.05]]) mode(b, sr, f * (1 + i * 0.006), a, t); puff(b, sr, R, { a: 0.35, lo: 250, hi: 1500, rise: 0.001, t60: 0.022 }); puff(b, sr, R, { at: 0.09, a: 0.05, lo: 700, hi: 2600, rise: 0.08, t60: 0.2 }); } yield; return finish(c, 0.5, 0.08); }
+/** Somebody sitting down: skirts, then weight, then the last of the breath. */
+export function* settle(): Job { const sr = 24000, R = rng(809), c = clip(sr, 1.3); for (const [i, b] of c.ch.entries()) { puff(b, sr, R, { a: 0.42, lo: 500, hi: 2300, rise: 0.13, t60: 0.16, curve: 1.6 }); puff(b, sr, R, { at: 0.17, a: 0.28, lo: 260, hi: 1100, rise: 0.05, t60: 0.12 }); chirp(b, sr, 112, 78, 0.03, 0.55, 0.15, 0.27, 0.006); puff(b, sr, R, { at: 0.27, a: 0.34, lo: 90, hi: 520, rise: 0.008, t60: 0.1 }); puff(b, sr, R, { at: 0.55 + i * 0.004, a: 0.1, lo: 420, hi: 1500, rise: 0.16, t60: 0.38, curve: 1.4 }); yield; } return finish(c, 0.45, 0.1); }
 /** Taking light: a soft push of air. */
 export function* flare(): Job { const sr = 24000, R = rng(909), c = clip(sr, 1); for (const b of c.ch) { puff(b, sr, R, { a: 0.8, lo: 70, hi: 520, rise: 0.09, t60: 0.42, curve: 2 }); puff(b, sr, R, { at: 0.02, a: 0.16, lo: 900, hi: 2800, rise: 0.05, t60: 0.2 }); yield; for (let i = 0; i < 7; i++) puff(b, sr, R, { at: 0.12 + 0.6 * R(), a: 0.3 * R(), lo: 700, hi: 2600, rise: 0.0005, t60: 0.008 }); } yield; return finish(c, 0.5, 0.2); }
 export function* fire(secs = 6): Job {

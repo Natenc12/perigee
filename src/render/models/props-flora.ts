@@ -1,6 +1,6 @@
 // Growing things. Crowns are few big shapes lit as one mass; the wind has been at all of them.
 import { TAU, V3, lerp, norm, rng } from '../../core/math.ts';
-import { Col, Mesh } from '../kit.ts';
+import { Col, Mesh, cut } from '../kit.ts';
 import { C, UPN, blade, blossom, boulder, cloud, cobble, mixc, pad, post, puff, relight, ribbon, roundFrom, swayUp, tone, warp } from './props-kit.ts';
 
 type Pt = [x: number, y: number, z: number, r: number];
@@ -60,11 +60,20 @@ function birch(v = 0) {
   for (const [X, Z, h] of st.map((s) => [s[2], s[3], s[4]])) { const n = h > 1.1 ? 3 : 2; for (let i = 0; i < n; i++) puff(m, [X * (0.9 + i * 0.05) + (r() - 0.5) * 0.13, h - 0.1 - i * 0.18, Z + (r() - 0.5) * 0.13], [0.115 + i * 0.04, 0.19, 0.115 + i * 0.035], { seed: i + h * 10, n: 4, jag: 0.34, low: 0.15, color: '#83985a', top: '#d3cc7c', sway: swayUp(0.4, 1.2, 0.6) }); }
   return m;
 }
+/** A shrub: a few dark domes grown into one another, and all over them leaves in two greens laid like shingles, each lit as the dome under it is. The variant flowers. */
 function bush(v = 0) {
-  const m = new Mesh(), B: [V3, V3][] = v ? [[[0, 0.03, 0], [0.21, 0.24, 0.19]], [[0.18, 0.02, 0.05], [0.14, 0.15, 0.14]]] : [[[-0.05, 0.03, 0], [0.2, 0.28, 0.19]], [[0.15, 0.02, 0.06], [0.16, 0.2, 0.15]], [[-0.2, 0.02, 0.08], [0.13, 0.15, 0.13]]]; B.forEach(([at, q], i) => puff(m, at, q, { seed: 31 + i + v * 9, n: i ? 4 : 6, jag: 0.25, color: '#4c6f54', top: '#8fae74', sway: swayUp(0, 0.4, 0.2) }));
-  if (v) { const r = rng(5); for (let i = 0; i < 11; i++) { const a = r() * TAU, e = 0.3 + r() * 1.1, p: V3 = [Math.sin(a) * Math.cos(e) * 0.2, 0.05 + Math.sin(e) * 0.22, Math.cos(a) * Math.cos(e) * 0.19]; blossom(m, p, 0.027, 4, { dir: sub1(p), color: '#efd9cf', cup: 0.2, sway: 0.1 }); } } return m;
+  const m = new Mesh(), r = rng(31 + v * 9), n = v ? 3 : 4, rad = v ? 0.1 : 0.125, a0 = r() * TAU, B: [V3, V3][] = [[[0, 0, 0], v ? [0.155, 0.22, 0.145] : [0.175, 0.265, 0.165]]], far = cut.eps > 0.008, mid = cut.eps > 0.003;
+  for (let i = 0; i < n; i++) { const a = a0 + ((i + (r() - 0.5) * 0.4) / n) * TAU, k = 0.86 + r() * 0.34; B.push([[Math.sin(a) * rad, 0, Math.cos(a) * rad], [0.115 * k, 0.16 * k + (i & 1 ? 0.035 : 0), 0.11 * k]]); }
+  B.forEach(([at, q], i) => puff(m, at, q, { seed: 31 + i + v * 9, n: (i ? 4 : 5) - +far, jag: 0.1, low: 0.34, round: 0.8, open: true, color: '#42674d', top: i & 1 ? '#76a064' : '#6c945f', sway: swayUp(0, 0.4, 0.2) }));
+  /** the outermost skin of all the domes, seen from the root this way */ const skin = (d: V3) => B.reduce((t, [c, q]) => { const u = [0, 1, 2].map((k) => d[k] / q[k]), w = [0, 1, 2].map((k) => -c[k] / q[k]), A = u[0] * u[0] + u[1] * u[1] + u[2] * u[2], H = u[0] * w[0] + u[1] * w[1] + u[2] * w[2], D = H * H - A * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2] - 1); return D > 0 ? Math.max(t, (Math.sqrt(D) - H) / A) : t; }, 0);
+  const N = far ? 18 : mid ? 44 : 72, big = (72 / N) ** 0.4, every = far ? 3 : mid ? 5 : 7;
+  for (let i = 0; i < N; i++) {
+    const h = 0.97 - 1.12 * ((i + 0.5) / N), a = a0 + i * 2.39996 + (r() - 0.5) * 0.3, c = Math.sqrt(1 - h * h), d: V3 = [Math.sin(a) * c, h, Math.cos(a) * c], t = skin(d) * 0.985, P: V3 = [d[0] * t, d[1] * t, d[2] * t];
+    if (v && i % every === 1) { blossom(m, [P[0] * 1.06, P[1] * 1.04, P[2] * 1.06], far ? 0.036 : 0.03, 4, { dir: [d[0], d[1] + 0.35, d[2]], color: '#f0ddd2', cup: 0.2, leaf: true, sway: 0.1, heart: far ? undefined : '#d9a25c' }); continue; }
+    const o = lerp(0.42, 0.5, h), q = 0.9 - 0.62 * h, g = norm([d[0] * (o - h * q + 0.5 * h) + (r() - 0.5) * 0.75, d[1] * o + c * q, d[2] * (o - h * q + 0.5 * h) + (r() - 0.5) * 0.75]), x = norm([g[2] * d[1] - g[1] * d[2], g[0] * d[2] - g[2] * d[0], g[1] * d[0] - g[0] * d[1]]), L = (0.084 + r() * 0.026) * big, W = 0.031 * big, s0 = m.count, Q = (l: number, w: number): V3 => [P[0] + g[0] * l + x[0] * w, P[1] + g[1] * l + x[1] * w, P[2] + g[2] * l + x[2] * w];
+    m.poly([Q(-0.016, 0), Q(L * 0.42, W), Q(L, 0), Q(L * 0.42, -W)], [[0, 1, 2, 3]], { color: i % 3 ? '#5b8656' : '#719b60', top: i % 3 ? '#8bb06b' : '#a9c582', leaf: true, sway: 0.12 }); relight(m, s0, () => [d[0], d[1] + 0.12, d[2]], 0.8);
+  } return m;
 }
-const sub1 = (p: V3): V3 => norm([p[0], p[1] + 0.05, p[2]]);
 function reeds() {
   const m = new Mesh(), r = rng(13); for (let i = 0; i < 7; i++) { const a = r() * TAU, k = r() * 0.1; blade(m, [Math.sin(a) * k, -0.05, Math.cos(a) * k], [Math.sin(a) * 0.22, 1, Math.cos(a) * 0.22], 0.34 + r() * 0.2, 0.028, { color: '#6f8355', top: '#c0be7c', sway: swayUp(0, 0.5, 0.6), bend: i === 3 ? 0.6 : 0 }); }
   for (let i = 0; i < 3; i++) { const x = (i - 1) * 0.06, z = (r() - 0.5) * 0.08, h = 0.46 + r() * 0.12, l = (i - 1) * 0.04; blade(m, [x, -0.05, z], [l, 0.5, 0], h, 0.012, { color: '#7f8558', top: '#b3a870', sway: swayUp(0, 0.5, 0.5) }); m.tube([[x + (l / 0.5) * (h - 0.12), h - 0.15, z], [x + (l / 0.5) * (h - 0.03), h - 0.05, z]], 0.024, 4, { color: '#6d4a3a', top: '#93684c', sway: swayUp(0, 0.5, 0.5) }); } return relight(m, 0, UPN, 0.6);
@@ -117,8 +126,23 @@ function iceSpike() {
   const m = new Mesh(), r = rng(83); ([[0, 0, 0.62, 0.095, 0.02, 0.05], [0.13, 0.05, 0.4, 0.07, 0.3, 0.1], [-0.12, 0.05, 0.34, 0.065, -0.34, 0.12], [0.03, -0.12, 0.3, 0.06, 0.05, -0.35], [0.06, 0.15, 0.2, 0.05, 0.12, 0.4]] as number[][]).forEach(([x, z, h, w, lx, lz], i) => { const S = 5, a0 = r() * 3, V: V3[] = [], F: number[][] = []; for (const [y, k] of [[-0.08, 0.9], [h * 0.72, 1]]) for (let j = 0; j < S; j++) { const a = a0 + (j / S) * TAU; V.push([x + lx * Math.max(0, y) + Math.sin(a) * w * k, y, z + lz * Math.max(0, y) + Math.cos(a) * w * k * 0.85]); } V.push([x + lx * h + w * 0.3, h, z + lz * h]); for (let j = 0; j < S; j++) { const k = (j + 1) % S; F.push([j, k, S + k, S + j], [S + j, S + k, 2 * S]); } m.poly(V, F, { color: i ? '#8fb4cc' : '#82aac8', top: '#eef6f7' }); });
   m.ball([0.24, 0.06, 0.22], { seg: 7, noise: 0.3, seed: 4, color: '#c5d5e0', top: '#f7f9f8' }); return m;
 }
-function fern() { const m = new Mesh(), r = rng(91); for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + r() * 0.4, X = Math.sin(a), Z = Math.cos(a), l = 0.17 + r() * 0.06, P = (t: number): V3 => [X * l * t, 0.01 + 0.15 * Math.sin(t * 2.3), Z * l * t]; ribbon(m, [P(0.05), P(0.4), P(0.75), P(1.05)], (t) => 0.046 * Math.sin(0.4 + t * 2.6) + 0.002, [Z, 0, -X], { color: '#466b4d', top: '#8aab6c', sway: 0.15 }); } return relight(m, 0, UPN, 0.5, true); }
-function heather() { const m = new Mesh(), r = rng(95); cloud(m, [0, 0.015, 0], [0.15, 0.065, 0.13], { seed: 6, seg: 6, noise: 0.4, color: '#5f6a5c', top: '#8b7d92' }); for (let i = 0; i < 9; i++) { const a = r() * TAU, k = r() * 0.12; blade(m, [Math.sin(a) * k, 0.03, Math.cos(a) * k], [Math.sin(a) * 0.5, 1, Math.cos(a) * 0.5], 0.08 + r() * 0.05, 0.016, { color: '#8b6c96', top: '#cfa6c2', sway: 0.2 }); } return relight(m, 0, UPN, 0.6); }
+/** A crown of arching fronds, feathered with the knife and folded along the rib: one side of every fold prints lighter than the other. */
+function fern() {
+  const m = new Mesh(), r = rng(91), n = 9, K = cut.eps > 0.008 ? 3 : cut.eps > 0.003 ? 6 : 8;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU + (r() - 0.5) * 0.4, young = i % 3 === 2, l = (young ? 0.12 : 0.2) + r() * 0.045, h = (young ? 0.19 : 0.125) + r() * 0.03, curl = (r() - 0.5) * 0.9, at = (t: number) => a + curl * t * t, P = (t: number): V3 => [Math.sin(at(t)) * l * t, -0.01 + h * Math.sin(t * 2.45), Math.cos(at(t)) * l * t], w = (t: number) => (young ? 0.042 : 0.056) * Math.sin(0.55 + t * 2.35);
+    for (const s of [1, -1]) { const V: V3[] = Array.from({ length: K + 1 }, (_, j) => P(0.1 + (0.9 * j) / K)), F: number[][] = [], s0 = m.count; for (let j = 0; j < K; j++) { const t = 0.1 + (0.9 * (j + 1.15)) / K, q = P(Math.min(1.04, t)), b = at(t), k = w(0.1 + (0.9 * j) / K); V.push([q[0] + Math.cos(b) * s * k, q[1] - 0.012, q[2] - Math.sin(b) * s * k]); F.push([j, j + 1, K + 1 + j]); }
+      m.poly(V, F, { color: s > 0 ? '#5d8759' : '#3f6549', top: s > 0 ? '#a0bf7b' : '#6d9361', sway: 0.15, leaf: true }); relight(m, s0, () => [Math.cos(a) * s * 0.45, 1, -Math.sin(a) * s * 0.45], 0.85); }
+  } return m;
+}
+/** Heather: a low green cushion under many short upright strokes of purple. From further off the strokes are fewer and broader. */
+function heather() {
+  const m = new Mesh(), r = rng(95), n = cut.eps > 0.008 ? 11 : cut.eps > 0.003 ? 22 : 38, W = 0.0155 * (38 / n) ** 0.45, hi = (k: number) => 0.056 * (1 - 0.8 * k * k);
+  puff(m, [0, 0, 0], [0.168, 0.056, 0.144], { seed: 6, n: 7, jag: 0.16, low: 0.5, open: true, color: '#46614a', top: '#7a8463' });
+  for (let i = 0; i < n; i++) { const k = Math.sqrt((i + 0.5) / n), a = i * 2.39996 + r() * 0.5, X = Math.sin(a) * k, Z = Math.cos(a) * k, L = (0.074 + r() * 0.042) * (1 - 0.3 * k), y = hi(k) - 0.014, d = norm([X * 0.7 + (r() - 0.5) * 0.3, 1, Z * 0.7 + (r() - 0.5) * 0.3]), x = norm([d[1], -d[0], 0]), z: V3 = [x[1] * d[2] - x[2] * d[1], x[2] * d[0] - x[0] * d[2], x[0] * d[1] - x[1] * d[0]], P = (t: number, q: number, b: number): V3 => [X * 0.15 + d[0] * L * t + (x[0] * Math.cos(b) + z[0] * Math.sin(b)) * q, y + d[1] * L * t + (x[1] * Math.cos(b) + z[1] * Math.sin(b)) * q, Z * 0.128 + d[2] * L * t + (x[2] * Math.cos(b) + z[2] * Math.sin(b)) * q], b0 = r() * 2;
+    const lo: Col = i % 3 ? '#8a5f9b' : '#765a8f', top: Col = i % 4 ? '#c79ac8' : '#e0b6cf'; m.poly([P(0, 0, 0), P(0.42, W, b0), P(0.42, W, b0 + 2.094), P(0.42, W, b0 + 4.189), P(1, 0, 0)], [[2, 1, 4], [3, 2, 4], [1, 3, 4], ...(n > 30 ? [[0, 1, 2], [0, 2, 3], [0, 3, 1]] : [])], { color: lo, top, sway: 0.2 }); }
+  return relight(m, 0, UPN, 0.45);
+}
 function leafLitter() { const m = new Mesh(), r = rng(97); for (let i = 0; i < 14; i++) { const a = r() * TAU, k = 0.02 + r() * 0.24, s = 0.022 + r() * 0.016, b = r() * TAU, y = 0.03 + r() * 0.012, c: V3 = [Math.sin(a) * k, y, Math.cos(a) * k]; m.poly([0, 1, 2, 3].map((j) => [c[0] + Math.sin(b + j * 1.571) * s * (j & 1 ? 0.6 : 1.2), y + (j & 1 ? 0.012 : 0), c[2] + Math.cos(b + j * 1.571) * s * (j & 1 ? 0.6 : 1.2)] as V3), [[0, 1, 2, 3]], { color: mixc('#a4432f', '#e6a04c', r()) }); } return relight(m, 0, UPN, 0.7, true); }
 function wrack() { const m = new Mesh(), r = rng(99); for (let i = 0; i < 5; i++) { const a = r() * TAU, l = 0.14 + r() * 0.12, x = (r() - 0.5) * 0.2, z = (r() - 0.5) * 0.12, P = (t: number): V3 => [x + Math.sin(a + t * 1.6) * l * t, 0.03 + 0.012 * Math.sin(t * 9), z + Math.cos(a + t * 1.6) * l * t]; ribbon(m, [P(0), P(0.35), P(0.7), P(1)], (t) => 0.02 * Math.sin(0.5 + t * 2.4), [Math.cos(a + 1), 0, -Math.sin(a + 1)], { color: mixc('#5c5c3c', '#8a7a4a', r()) }); } return relight(m, 0, UPN, 0.7, true); }
 void boulder; void post; void tone; void warp;

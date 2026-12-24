@@ -7,7 +7,6 @@ import { paperTile, trim } from './print.ts';
 
 const AGES: Age[] = ['child', 'youth', 'woman', 'elder', 'old'];
 export const ageAt = (index: number): Age => (index < 3 ? 'child' : index < 6 ? 'youth' : index < 9 ? 'woman' : index < 11 ? 'elder' : 'old');
-/** Trim "Ebba is sixty. Flora is thirty." for a narrow column. */
 export class Almanac implements Panel {
   el = h('section', 'screen modal alm night', '', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Chapters' }); cur: HTMLElement | null = null;
   private scroll = h('div', 'scroll'); private strip = h('div', 'strip'); private walker = h('div', 'walker', AGES.map((a) => figure(a, 'a-' + a)).join('')); private arrows = [h('button', 'ar l', ARROW('l'), { 'aria-label': 'Earlier', tabindex: '-1' }), h('button', 'ar r', ARROW('r'), { 'aria-label': 'Later', tabindex: '-1' })]; private backB = h('button', 'quiet', '<span>Back</span>', { 'data-f': '' }); private start = 0; private row = 'go';
@@ -25,7 +24,7 @@ export class Almanac implements Panel {
     this.row = wander && this.c.host.progress.finished ? 'wander' : 'go';
     const { levels, progress } = this.c.host; this.start = at; this.strip.replaceChildren(); const n = levels.length;
     levels.forEach((l, i) => {
-      const open = i <= progress.unlocked, done = !!progress.done[l.id], col = h('div', 'ch' + (open ? '' : ' no')), go = h('button', 'go', `<span class="num">${words(i + 1)}</span>${moon(phaseOf(i, n))}` + (open ? `<span class="t"><span>${esc(l.title)}</span></span><span class="y">${esc(yearLine(l.year))}</span>` : ''), { 'aria-label': open ? `Chapter ${words(i + 1)}. ${l.title}. ${l.year}${done ? '. Finished' : ''}` : `Chapter ${words(i + 1)}, not reached yet` }); // locked: only the number and an empty disc
+      const open = i <= progress.unlocked, done = !!progress.done[l.id], col = h('div', 'ch' + (open ? '' : ' no')), go = h('button', 'go', `<span class="num">${words(i + 1)}</span>${moon(phaseOf(i, n))}` + (open ? `<span class="t"><span>${esc(l.title)}</span></span><span class="y">${yearLine(l.year)}</span>` : ''), { 'aria-label': open ? `Chapter ${words(i + 1)}. ${l.title}. ${l.year}${done ? '. Finished' : ''}` : `Chapter ${words(i + 1)}, not reached yet` }); // locked: only the number and an empty disc
       col.dataset.i = go.dataset.i = String(i); go.disabled = !open; if (open) { go.dataset.f = ''; go.onclick = () => { this.c.host.sound('press'); this.c.host.begin(i); }; } col.append(go);
       if (open && progress.finished) { const w = h('button', 'wander', '<span>Wander</span>', { 'data-f': '', 'data-i': String(i), 'aria-label': `Wander: ${l.title}, with nothing to do` }); w.onclick = () => { this.c.host.sound('press'); this.c.host.freePlay(i); this.left(); }; col.append(w); }
       this.strip.append(col);

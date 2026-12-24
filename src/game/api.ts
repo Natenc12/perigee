@@ -2,6 +2,7 @@
 import type { V3 } from '../core/math.ts';
 import type { GameEvent, LevelDef } from '../sim/types.ts';
 import type { World } from '../sim/world.ts';
+import type { Camera } from '../render/camera.ts';
 
 export interface Settings {
   music: number; sound: number;            // 0..1
@@ -25,9 +26,11 @@ export interface Host {
   /** What the player last used: prompts are worded and drawn for it. */ readonly device: 'mouse' | 'touch' | 'keys' | 'pad';
   freePlay(index: number): void;           // after finishing: any planet, no goals
   erase(): void;
+  /** The credits count how far away the moon has got; 0..1, as they count, so that the one in the sky goes with it. */ distance?(u: number): void;
   sound(kind: UiSound): void;
+  /** The scene itself, for reading only: captions look where Ebba, the moon and the dark lamps are before they choose a corner, and what a menu calls itself comes from `index`. */ readonly world?: World; readonly cam?: Camera; readonly index?: number;
 }
-export type UiSound = 'move' | 'press' | 'back' | 'open' | 'page' | 'tick';
+export type UiSound = 'move' | 'press' | 'back' | 'open' | 'page' | 'tick' | /** a tap on nothing */ 'miss' | /** a tap that took hold of something */ 'hit' | /** not that one, not now */ 'refuse' | /** the answer to a question sets out… */ 'help' | /** …and has come to its place */ 'ghost';
 
 export interface HudState {
   lamps: { id: string; lit: boolean; /** must be left till last, and it is not time yet */ saved?: boolean }[]; walkers: { id: string; name: string; flame: boolean; active: boolean }[];
@@ -67,6 +70,7 @@ export interface AudioFrame {
   tide: number;                    // equilibrium tide at the focus, −1..1 (relative to pull)
   surf: number;                    // 0..~4 mean water speed near the focus: how loud the sea should be
   ending: number;                  // 0..1 progress of letting go in chapter 13
+  /** Something is being said just now (the music and the chimes make room for it). Left out, the sound judges by the `say` events alone, which the last act does not send. */ talking?: boolean;
 }
 export interface Audio {
   /** Must be called from a user gesture. Safe to call repeatedly. */
@@ -75,6 +79,6 @@ export interface Audio {
   scene(s: 'title' | 'chapter' | 'between' | 'ending', def?: LevelDef): void;
   frame(f: AudioFrame): void;
   event(e: GameEvent, w: World, focus: V3): void;
-  ui(kind: UiSound): void;
+  ui(kind: UiSound, /** where, if it has a place: it is heard from that side */ at?: V3): void;
   pause(on: boolean): void;        // duck & filter while a menu is open; full silence when the tab hides
 }

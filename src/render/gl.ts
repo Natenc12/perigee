@@ -1,12 +1,23 @@
 // Thin WebGL2 helpers. Nothing clever: programs with cached uniforms, buffers, textures, framebuffers.
 export type GL = WebGL2RenderingContext;
-export interface Prog { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null; use(): void }
+export interface Prog { p: WebGLProgram; name: string; u: (n: string) => WebGLUniformLocation | null; use(): void }
+
+/** Every program handed over so far, per context, so that somebody can ask for all of them before the curtain goes up. */
+const made = new WeakMap<GL, Prog[]>();
+/** Look at every program now, in place of at its first use in the middle of a frame. Returns what the driver said about the ones it refused, or null when all are sound. A lost context is not a shader's fault: ask `isContextLost` about that. */
+export function checkPrograms(gl: GL): string | null {
+  const bad: string[] = []; if (gl.isContextLost()) return null;
+  for (const p of made.get(gl) ?? []) try { p.use(); } catch (e) { bad.push(String((e as Error)?.message ?? e)); }
+  gl.useProgram(null); return bad.length ? bad.join('\n') : null;
+}
+/** How many programs the driver is still building, without waiting for it (0 also where it cannot say). */
+export function buildingPrograms(gl: GL): number { const x = gl.getExtension('KHR_parallel_shader_compile'); let n = 0; if (x && !gl.isContextLost()) for (const p of made.get(gl) ?? []) if (!gl.getProgramParameter(p.p, x.COMPLETION_STATUS_KHR)) n++; return n; }
 
 /** Shaders are handed over all at once and only looked at when first used, so drivers that can will build them side by side. */
 export function program(gl: GL, vs: string, fs: string, name = '', attribs: Record<string, number> = {}): Prog {
   const head = '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2DArray;precision highp sampler3D;precision highp sampler2DShadow;\n';
-  const mk = (type: number, src: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, head + src); gl.compileShader(s); return s; };
-  const p = gl.createProgram()!, a = mk(gl.VERTEX_SHADER, vs), b = mk(gl.FRAGMENT_SHADER, fs);
+  const mk = (type: number, src: string) => { const s = gl.createShader(type); if (!s) throw new Error('webgl2 context lost'); gl.shaderSource(s, head + src); gl.compileShader(s); return s; };
+  const p = gl.createProgram(); if (!p) throw new Error('webgl2 context lost'); const a = mk(gl.VERTEX_SHADER, vs), b = mk(gl.FRAGMENT_SHADER, fs);
   gl.attachShader(p, a); gl.attachShader(p, b); for (const k in attribs) gl.bindAttribLocation(p, attribs[k], k); gl.linkProgram(p);
   const c = new Map<string, WebGLUniformLocation | null>(); let fresh = true;
   const check = () => {
@@ -18,7 +29,8 @@ export function program(gl: GL, vs: string, fs: string, name = '', attribs: Reco
     gl.deleteShader(a); gl.deleteShader(b); gl.useProgram(p);
     const i = gl.getUniformBlockIndex(p, 'Frame'); if (i !== gl.INVALID_INDEX) gl.uniformBlockBinding(p, i, 0); const z = gl.getUniformLocation(p, 'uNoise'); if (z) gl.uniform1i(z, NOISE_UNIT);
   };
-  return { p, use: () => { if (fresh) check(); else gl.useProgram(p); }, u: (n) => { let l = c.get(n); if (l === undefined) { if (fresh) check(); c.set(n, (l = gl.getUniformLocation(p, n))); } return l; } };
+  const g: Prog = { p, name, use: () => { if (fresh) check(); else gl.useProgram(p); }, u: (n) => { let l = c.get(n); if (l === undefined) { if (fresh) check(); c.set(n, (l = gl.getUniformLocation(p, n))); } return l; } };
+  let all = made.get(gl); if (!all) made.set(gl, (all = [])); all.push(g); return g;
 }
 /** Where the noise lives for good. */
 export const NOISE_UNIT = 7;

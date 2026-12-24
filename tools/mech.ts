@@ -1,6 +1,13 @@
 // Proving grounds: one tiny planet per mechanic, played by bots. Run: node tools/mech.mjs [name]
-import { go, ll } from '../src/core/math.ts';
-import type { LevelDef } from '../src/sim/types.ts';
+// RULES: what the people on it may and may not do, one by one. node tools/mech.mjs rules
+// errands(): anybody, set down anywhere and sent anywhere, in every chapter: does she ever walk on the spot? node tools/mech.mjs --errands [chapter ...] [--moons=4 --per=30 --seed=1]
+// swing(): every chapter's sea under a hand that throws the moon about for two minutes. node tools/mech.mjs --sea [chapter ...] [--js] [--part=0/4]
+import { CELLS, R, cellAt, cellDir, grid } from '../src/core/grid.ts';
+import { angle, dot, go, ll, norm, rng, scale } from '../src/core/math.ts';
+import type { V3 } from '../src/core/math.ts';
+import type { GameEvent, LevelDef } from '../src/sim/types.ts';
+import { World } from '../src/sim/world.ts';
+export { LEVELS } from '../src/levels/index.ts';
 export { play } from '../src/sim/bot.ts'; export { initOcean } from '../src/sim/water.ts'; export * as M from '../src/core/math.ts';
 const A = ll(0, 0), B = go(A, 90, 34);
 const base = (o: Partial<LevelDef>): LevelDef => ({ id: 'x', n: 0, title: '', year: '', palette: 'prussian', seed: 3, terrain: (t) => { t.land(A, 11, 1.1, { wobble: 0.5 }).land(B, 11, 1.1, { wobble: 0.5 }); }, moon: { at: go(A, 0, 89) }, hearth: go(A, 200, 2), walkers: [{ id: 'ebba', at: A, age: 'woman' }], lamps: [{ id: 'b', at: go(B, 90, 2) }], beats: [], solution: [], ...o });
@@ -15,4 +22,105 @@ export const MECH: Record<string, LevelDef> = {
   noon: base({ palette: 'noon', terrain: (t) => { t.land(A, 30, 1.4, { wobble: 1, top: 0.8 }); }, moon: { at: go(A, 0, 60) }, sun: { at: A, scorch: true, amp: 0.3, shade: [{ at: go(A, 270, 14), r: 3 }, { at: go(A, 90, 14), r: 3 }] }, walkers: [{ id: 'ebba', at: go(A, 270, 14), age: 'elder' }], hearth: undefined, lamps: [{ id: 'b', at: go(A, 90, 14) }],
     solution: [{ call: 'b' }, { wait: 3 }, { moon: go(A, 270, 8), settle: 1 }, { wait: 1 }, ...[6, 4, 2, 0, -2, -4, -6, -8].flatMap((x) => [{ moon: go(A, 270, x), settle: 0.9 }]), { until: 'lit:b', max: 20 }] }),
   near: base({ moon: { at: go(A, 0, 89), range: [0, 1] }, terrain: (t) => { t.land(A, 11, 1.1, { wobble: 0.5 }).land(B, 11, 1.1, { wobble: 0.5 }).bar([go(A, 90, 9), go(B, 270, 9)], 4, -0.52); }, solution: [{ call: 'b' }, { wait: 6 }, { near: 1, settle: 3 }, { until: 'lit:b', max: 30 }] }),
+};
+
+/** The open sea, how rough: the worst step from a cell to the mean of its four neighbours, all of them open water; highest surface, deepest water, fastest. */
+export function rough(w: World) {
+  const { d, bed, open, speed } = w.water, nb = grid().nb; let worst = 0, hi = -9, deep = 0, fast = 0, sum = 0;
+  for (let c = 0; c < CELLS; c++) {
+    sum += d[c]; if (!open[c] || d[c] < 0.05) continue; const z = bed[c] + d[c]; if (z > hi) hi = z; if (d[c] > deep) deep = d[c]; if (speed[c] > fast) fast = speed[c];
+    let q = 0, k = 0; for (; k < 4; k++) { const x = nb[c * 4 + k]; if (!open[x] || d[x] < 0.05) break; q += bed[x] + d[x]; } if (k === 4) worst = Math.max(worst, Math.abs(q / 4 - z));
+  }
+  return { worst, hi, deep, fast, sound: Number.isFinite(sum) };
+}
+/** Two minutes of a hand that throws the moon about, then twenty seconds of peace. A sea that heaps itself up feeds on its own height and never lies down again: a step of more than about 1.2 between neighbours is the beginning of that. */
+export function swing(def: LevelDef, secs = 120, seed = 1): { ok: boolean; said: string } {
+  const w = new World(def), r = rng(seed * 991 + def.n), v0 = w.water.measure(); let next = 0, worst = 0, hi = -9, deep = 0, sound = true;
+  const any = (): V3 => { const y = r() * 2 - 1, a = r() * 6.283, q = Math.sqrt(1 - y * y); return [q * Math.cos(a), y, q * Math.sin(a)]; }, run = () => { w.step(); w.events.length = 0; };
+  for (let i = 0; i < secs * 60; i++) {
+    if (w.t >= next) { const k = r(); w.steer(k < 0.6 ? any() : k < 0.8 ? go(w.moon.dir, r() * 360, 20 + r() * 40) : scale(w.moon.dir, -1)); if (def.moon.range) w.setNear(r() < 0.6 ? 1 : r()); next = w.t + (r() < 0.5 ? 0.3 + r() * 1.5 : 2 + r() * 8); }
+    run(); if (i % 15 === 0) { const q = rough(w); worst = Math.max(worst, q.worst); hi = Math.max(hi, q.hi); deep = Math.max(deep, q.deep); sound &&= q.sound; }
+  }
+  // And one that has been heaped up already, house-high, from cell to cell, has to lie down by itself.
+  const { d, open } = w.water; for (let c = 0; c < CELLS; c++) if (open[c] && d[c] > 1) d[c] *= r() < 0.5 ? 0.2 : 1.8; const heaped = rough(w).worst; w.steer(w.moon.dir); const v1 = w.water.measure(); for (let i = 0; i < 20 * 60; i++) run(); const q = rough(w), lost = Math.abs(w.water.measure() - v1) / v1; w.dispose();
+  const ok = sound && q.sound && worst < 1.2 && hi < 3 && deep < 5.5 && q.worst < 0.03 && q.fast < 0.12 && lost < 1e-3;
+  return { ok, said: `swinging: step ${worst.toFixed(2)}, surface ${hi.toFixed(2)}, depth ${deep.toFixed(2)} | heaped to ${heaped.toFixed(1)}, 20 s later: step ${q.worst.toFixed(4)}, speed ${q.fast.toFixed(3)} | water lost ${(lost * 100).toFixed(3)}% of ${v0.toFixed(0)}` };
+}
+
+/** Under some moon, with the gates and lamps in any state and the sea brought to a stand, she is put down on dry ground and sent to a thing or to bare ground, again and again. Waiting is an answer; walking for four seconds within half a pace of one spot is not. */
+export function errands(def: LevelDef, moons = 4, per = 30, seed = 1): { ok: boolean; said: string } {
+  const q = rng(seed * 131 + def.n), bad: string[] = []; let tries = 0, done = 0, wait = 0, longest = 0; const any = (): V3 => { const y = q() * 2 - 1, a = q() * 6.283, s = Math.sqrt(1 - y * y); return [s * Math.cos(a), y, s * Math.sin(a)]; };
+  for (let m = 0; m < moons; m++) {
+    const w = new World({ ...def, beats: [] }), r = w.moon.range, step = () => { w.step(); w.events.length = 0; }, go1 = (s: number) => { for (let i = 0; i < s * 60; i++) step(); }; w.moon.near = w.moon.nearTarget = r[0] + q() * (r[1] - r[0]);
+    if (q() < 0.5) { w.steer(any()); go1(12); } for (const x of w.sluices) if (q() < 0.5) x.open = !x.open; w.steer(any()); go1(24); w.water.step = () => {};
+    const ids = [...w.lamps, ...w.sluices, ...w.boats].map((x) => x.id).concat(w.hearth ? 'hearth' : []), dry = (p: V3) => { for (let z = 0; z < 400; z++) { const k = 0.06 + q() * 1.8, c = cellAt(norm([p[0] + (q() - 0.5) * k, p[1] + (q() - 0.5) * k, p[2] + (q() - 0.5) * k])); if (!w.block[c] && w.wetAt(c) < 0.02 && !w.sunlit(cellDir(c))) return c; } return -1; };
+    for (let i = 0; i < per; i++) {
+      const e = w.walkers[Math.floor(q() * w.walkers.length)], id = ids[Math.floor(q() * ids.length)], c = dry(w.entityAt(id)!), g = q() < 0.3 ? dry(w.entityAt(id)!) : -1; if (c < 0) continue; const to = g < 0 ? id : cellDir(g);
+      for (const l of w.lamps) l.lit = q() < 0.4; for (const v of [...w.boats, ...w.whales]) v.rider = null; w.complete = false; for (const o of w.walkers) Object.assign(o, { vessel: null, goal: null, doing: null, path: [], pi: 0, state: 'idle', t: 0, on: -1 }); e.pos = cellDir(c); e.alt = w.floorAt(c); e.flame = q() < 0.8; w.active = w.walkers.indexOf(e);
+      w.call(to, e.id); if (!e.goal) continue; tries++; let at = e.pos, t = w.t, worst = 0, spot = at; const t0 = w.t; while (e.goal && w.t - t0 < 45 && !(e.state === 'wait' && e.t > 8)) { step(); if (e.state !== 'walk' || far(at, e.pos) > 0.6) { at = e.pos; t = w.t; } if (w.t - t > worst) { worst = w.t - t; spot = at; } }
+      const L = (p: V3) => [Math.asin(p[1]) * 57.296, Math.atan2(p[0], p[2]) * 57.296].map((x) => x.toFixed(1)).join(); longest = Math.max(longest, worst); if (!e.goal) done++; else if (e.state === 'wait') wait++; if (worst > 4) bad.push(`${e.id} from ${L(cellDir(c))} to ${g < 0 ? id : L(cellDir(g))}: ${worst.toFixed(0)} s on the spot at ${L(spot)} (moon ${L(w.moon.dir)})`);
+    }
+    w.dispose();
+  }
+  return { ok: !bad.length, said: `${tries} errands: ${done} done, ${wait} waiting for the sea, ${tries - done - wait} under way after 45 s; longest on one spot ${longest.toFixed(1)} s` + bad.map((b) => '\n       ' + b).join('') };
+}
+
+const run = (w: World, secs: number, each?: () => void) => { const ev: GameEvent[] = []; for (let i = 0; i < secs * 60; i++) { w.step(); each?.(); ev.push(...w.events); w.events.length = 0; } return ev; };
+const said = (ev: GameEvent[]) => ev.flatMap((e) => (e.type === 'say' ? e.lines : [])), far = (a: V3, b: V3) => angle(a, b) * R, two: LevelDef['walkers'] = [{ id: 'ebba', at: go(A, 90, 3), age: 'woman' }, { id: 'flora', at: go(A, 270, 3), age: 'child' }];
+/** Each returns what is wrong, or nothing. */
+export const RULES: Record<string, () => string | false> = {
+  'a lamp kept for the end is refused at once, and she stays': () => {
+    const w = new World(base({ lamps: [{ id: 'x', at: go(A, 0, 5), h: 3 }, { id: 'end', at: go(A, 180, 5), last: true, h: 3 }] })); run(w, 1); w.call('end'); const e = w.events.find((q) => q.type === 'refuse'); if (!e || w.walkers[0].goal) return 'no refusal, or she set out';
+    if (!w.has('event:saving') || !w.has('event:refuse')) return 'no trigger'; w.call('x'); run(w, 8); w.call('end'); run(w, 8); return !w.complete && 'the end was never lit';
+  },
+  'another tap during the gesture lights nothing from afar': () => {
+    const w = new World(base({ lamps: [{ id: 'x', at: go(A, 0, 5), h: 3 }, { id: 'y', at: go(A, 180, 5), h: 3 }, { id: 'end', at: go(A, 90, 6), h: 3, last: true }] })); let d = 0; w.call('x'); run(w, 9, () => { if (w.lamps[1].lit && !d) d = far(w.walkers[0].pos, w.lamps[1].at); if (w.walkers[0].state === 'light' && w.walkers[0].t > 0.3 && !w.has('call:y')) w.call('y'); if (w.walkers[0].state === 'light') w.call('end'); });
+    const [x, y, z] = w.lamps; return z.lit ? 'the last one is lit' : !x.lit ? 'the first is not lit' : !y.lit ? 'she forgot the second' : d > 0.7 && 'the second was lit from ' + d.toFixed(1);
+  },
+  'without fire she fetches it, and takes the first flame that comes in reach': () => {
+    const w = new World(base({ walkers: two, lamps: [{ id: 'x', at: go(A, 180, 6), h: 3 }] })); w.call('x', 'flora'); run(w, 12); if (!w.has('event:fetch')) return 'no trigger'; if (!w.lamps[0].lit) return 'never lit';
+    const v = new World(base({ walkers: two, hearth: undefined, lamps: [{ id: 'x', at: go(A, 180, 6), h: 3 }] })), [e, f] = v.walkers; e.flame = false; v.call('x', 'flora'); run(v, 10); if (!f.goal) return 'with no fire anywhere she gave the errand up'; e.flame = true; run(v, 12); return !v.lamps[0].lit && 'she did not go on when there was fire again';
+  },
+  'a wick under water is not lit': () => { const w = new World(base({ moon: { at: go(A, 90, 9.5) }, lamps: [{ id: 'x', at: go(A, 90, 10.6), h: 0.05 }] })); run(w, 4); w.call('x'); const ev = run(w, 12); return ev.some((e) => e.type === 'light') && w.lamps[0].t > 0 && !w.lamps[0].lit ? 'it was lit under water' : false; },
+  'a dry boat says so, not more often than every twelve seconds': () => { const w = new World(base({ boats: [{ id: 'boat', at: go(A, 90, 8) }] })); run(w, 1); let n = 0; for (let k = 0; k < 10; k++) { w.call(k < 2 ? 'boat' : go(A, 90, 60)); n += w.events.concat(run(w, 2)).filter((e) => e.type === 'aground').length; } return !w.has('event:aground') ? 'never said' : n !== 2 && `said ${n} times in 20 s`; },
+  'beats: a|b, unless, every, call:id': () => {
+    const w = new World(base({ lamps: [{ id: 'x', at: go(A, 0, 5), h: 3 }, { id: 'y', at: go(A, 180, 5), h: 3 }], beats: [{ on: 'lamp:nobody|call:x', say: 'one' }, { on: 'call:x', after: 9, unless: 'nothing|lamp:x', say: 'late' }, { on: 'call:x', after: 0.2, unless: 'lamp:x', say: 'early' }, { on: 'idle:4', every: 5, say: 'again' }, { on: 'call:y', every: 3, say: 'y' }] }));
+    w.call('x'); const a = said(run(w, 12)).sort().join(); if (a !== 'again,again,early,one') return 'heard ' + a; w.call('y'); w.call('y'); const b = said(run(w, 2)); return b.join() !== 'y' && 'then heard ' + b.join();
+  },
+  'at the foot of a wall she is not beside the lamp on top of it: she goes round, or waits': () => {
+    // A shelf that ends in a cliff right under the lamp, and a road up to it at the far side; or that road with a pit across it, and a raft lying deep in the pit; or no road.
+    const top = go(A, 0, 7), foot = go(top, 40, 10), head = go(top, 40, 3), pit = go(top, 40, 6);
+    for (const how of ['road', 'pit', 'none']) {
+      const w = new World(base({ terrain: (t) => { t.land(A, 22, 0.5, { wobble: 0 }).pad(go(top, 0, 2.2), 3.2, 1.7, { edge: 0.6 }); if (how !== 'none') t.road([foot, head], 2.4, [0.5, 1.7], { edge: 0.8 }); if (how === 'pit') t.trench([go(pit, 130, 2.4), go(pit, 310, 2.4)], 2, -0.3, { edge: 0.5 }); }, rafts: how === 'pit' ? [{ id: 'raft', at: pit, r: 0.7 }] : [], walkers: [{ id: 'ebba', at: go(top, 180, 6), age: 'woman' }], lamps: [{ id: 'x', at: top, h: 9 }] })), e = w.walkers[0];
+      w.call('x'); let at = e.pos, t = 0, worst = 0; run(w, 40, () => { if (e.state !== 'walk' || far(at, e.pos) > 0.6) { at = e.pos; t = w.t; } worst = Math.max(worst, w.t - t); }); if (worst > 3) return `${how}: ${worst.toFixed(0)} s on the spot`; if (w.lamps[0].lit !== (how === 'road')) return how + (how === 'road' ? ': she never got up there' : ': she lit it from below'); if (how !== 'road' && e.state !== 'wait') return `${how}: she is in state ${e.state}`;
+    }
+    return false;
+  },
+  'when it is over they walk off, sit down and look at the water': () => {
+    const seat = go(A, 45, 7), sea = go(A, 45, 30), w = new World(base({ lamps: [{ id: 'x', at: go(A, 0, 5), h: 3 }], after: [{ to: seat, sit: true, face: sea }] })); w.call('x'); const ev = run(w, 16), e = w.walkers[0]; if (e.state !== 'sit' || !ev.some((q) => q.type === 'sit') || !w.has('event:sit')) return 'she is ' + e.state;
+    return far(e.pos, seat) > 0.35 ? 'not there' : angle(e.dir, sea) > 1.57 && 'looks the other way';
+  },
+  'there is a bench: they sit down before it, each at her end': () => {
+    const seat = go(A, 45, 7), sea = go(A, 45, 30); for (const [off, rot] of [[0, sea], [6, go(A, 225, 20)]] as [number, V3][]) {
+      const w = new World(base({ walkers: two, props: [{ kind: 'bench', at: seat, rot, solid: 0.7 }], lamps: [{ id: 'x', at: go(A, 0, 5), h: 3 }], after: [{ to: go(seat, 100, off), sit: true, face: sea }, { who: 'flora', to: seat, sit: true }] })); w.call('x'); run(w, 18);
+      for (const e of w.walkers) { const d = far(e.pos, seat), f = dot(e.dir, norm(rot.map((x, k) => x - seat[k]) as V3)); if (e.state !== 'sit') return `${e.id} is ${e.state}`; if (e.id === 'ebba' && off) continue; if (d > 0.9) return `${e.id} sits ${d.toFixed(2)} from the bench`; if (f < 0.8) return `${e.id} looks the wrong way`; }
+    }
+    return false;
+  },
+  'close under a wall, or on top of one, nobody trembles': () => {
+    // A wall lower than she can climb down from, all round the compass so that the grid lies across it in every way; and a cliff beside it.
+    const w = new World(base({ terrain: (t) => { t.land(A, 18, 0.8, { wobble: 0 }); for (let b = 0; b < 360; b += 45) t.wall([go(A, b, 4), go(A, b + 20, 9)], 0.5, 1.45); } })), e = w.walkers[0]; run(w, 0.1); w.water.step = () => {};
+    for (let k = 0; k < 160; k++) { const b = Math.floor(k / 20) * 45, f = ((k % 20) + 0.5) / 20, c = cellAt(go(go(A, b + 20 * f, 4 + 5 * f), k * 90, 0.12 * (k % 4))); e.pos = go(cellDir(c), k * 47, 0.4 + 0.3 * (k % 3)); e.alt = w.floorAt(cellAt(e.pos)); run(w, 1); let p = e.pos, way = 0; run(w, 1, () => { way += far(p, e.pos); p = e.pos; }); if (way > 0.12) return `she moved ${way.toFixed(2)} in a second, standing still (${k})`; }
+    return false;
+  },
+  'in the hand she is brisker, sent she is as she was; and a lamp kept back says so at once': () => {
+    const t = (held: boolean) => { const w = new World(base({})); w.moon.held = held; w.steer(go(w.moon.dir, 90, 10)); let n = 0; while (angle(w.moon.dir, w.moon.target) > 0.01 && n < 600) { w.step(); n++; } return n; }, [a, b] = [t(true), t(false)]; if (a > b * 0.8) return `${a} steps held, ${b} sent`;
+    const w = new World(base({ lamps: [{ id: 'x', at: go(A, 0, 5) }, { id: 'end', at: go(A, 180, 5), last: true }] })); return w.refuse('x') ? 'refused one that is free' : !w.refuse('end') || !w.events.some((e) => e.type === 'refuse' && e.target === 'end') ? 'no refusal' : !!w.walkers[0].goal && 'she set out';
+  },
+  'two of them do not stand in one another': () => { const w = new World(base({ walkers: two })); w.call(go(A, 0, 5), 'ebba'); w.call(go(A, 0, 5), 'flora'); run(w, 10); const d = far(w.walkers[0].pos, w.walkers[1].pos); return d < 0.3 && 'only ' + d.toFixed(2) + ' apart'; },
+  'nobody stands in a boulder, or over the edge of a cliff': () => {
+    const rock = go(A, 0, 6), w = new World(base({ terrain: (t) => { t.mesa(A, 12, 1.6, { cliff: 0.6 }); }, props: [{ kind: 'boulder', at: rock, solid: 2 }] })); w.call(rock); run(w, 8); const e = w.walkers[0]; if (w.block[cellAt(e.pos)]) return 'she is in the boulder'; if (e.goal) return 'she never got there';
+    for (const b of [90, 135, 180, 225, 270]) for (const d of [11.6, 12]) { w.call(go(A, b, d)); run(w, 7); const c = cellAt(e.pos), nb = grid().nb8; if (e.alt - w.floorAt(c) > 0.3) return `in the air at ${b}, ${d}`; for (let k = 0; k < 8; k++) { const q = nb[c * 8 + k]; if (q >= 0 && e.alt - w.floorAt(q) > 0.45 && far(e.pos, cellDir(q)) < 0.2) return `on the very edge at ${b}, ${d}`; } }
+    return false;
+  },
 };

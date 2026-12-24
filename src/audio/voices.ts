@@ -1,6 +1,6 @@
 // Things that sustain: bows, reeds, a horn, wet glass. Live oscillators, so a slur really slides and a long note really swells.
 import type { Bank } from './bank.ts';
-import { dB, toBuffer } from './desk.ts';
+import { dB, filter, osc, toBuffer } from './desk.ts';
 import type { Ev } from './notation.ts';
 import type { InstName } from './score.ts';
 
@@ -19,7 +19,7 @@ function wave(ctx: BaseAudioContext, name: string): PeriodicWave {
 export interface Kit { bank: Bank; bodies: Map<string, AudioBuffer>; shelf: Map<string, ConvolverNode[]>; warmed: number; lite?: boolean }
 // Loading a body into a convolver costs a few milliseconds of the main thread, so they are made ahead of time, one per idle moment, and handed on from player to player.
 const WANT: [string, number][] = [['viola', 2], ['cello', 3], ['keyed', 2]], WAVES = ['glass', 'reed', 'bow', 'horn'];
-function build(kit: Kit, ctx: BaseAudioContext, k: string) { let b = kit.bodies.get(k); if (!b) { const c = kit.bank.clip('@' + k); if (!c) return null; kit.bodies.set(k, (b = toBuffer(c, ctx))); } const v = ctx.createConvolver(); v.normalize = false; v.buffer = b; return v; }
+function build(kit: Kit, ctx: BaseAudioContext, k: string) { let b = kit.bodies.get(k); if (!b) { const c = kit.bank.clip('@' + k); if (!c) return null; kit.bodies.set(k, (b = toBuffer(c, ctx))); kit.bank.done('@' + k); } const v = ctx.createConvolver(); v.normalize = false; v.buffer = b; return v; }
 const rent = (kit: Kit, ctx: BaseAudioContext, k: string) => kit.shelf.get(k)?.pop() ?? build(kit, ctx, k);
 const giveBack = (kit: Kit, k: string, v: ConvolverNode | null) => { if (!v) return; v.disconnect(); const l = kit.shelf.get(k); if (l) l.push(v); else kit.shelf.set(k, [v]); };
 /** Do one small piece of getting ready. False when there is nothing left to do. */
@@ -42,12 +42,12 @@ export class Bow {
   private osc: OscillatorNode[] = []; private src: AudioBufferSourceNode[] = []; private amp: GainNode; private lp: BiquadFilterNode; private vib: GainNode; private lfo: OscillatorNode; private b: Bowing; private ends = 0; private gone: () => void;
   constructor(private ctx: BaseAudioContext, kit: Kit, inst: InstName, out: AudioNode, t: number, seed: number) {
     const b = (this.b = BOW[inst]!), g = (v: number) => { const n = ctx.createGain(); n.gain.value = v; return n; };
-    this.amp = g(0); this.lp = ctx.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = b.lp[0]; this.lp.Q.value = 0.3; this.vib = g(0);
-    const W = wave(ctx, b.wave), mk = (cents: number, v: number) => { const o = ctx.createOscillator(), k = g(v); o.setPeriodicWave(W); o.detune.value = cents; this.vib.connect(o.detune); o.connect(k); k.connect(this.lp); o.start(t); this.osc.push(o); };
+    this.amp = g(0); this.lp = filter(ctx, 'lowpass', b.lp[0], 0.3); this.vib = g(0);
+    const W = wave(ctx, b.wave), mk = (cents: number, v: number) => { const o = osc(ctx, 220, W), k = g(v); o.detune.value = cents; this.vib.connect(o.detune); o.connect(k); k.connect(this.lp); o.start(t); this.osc.push(o); };
     mk(-b.second * 0.3, 0.7); mk(b.second * 0.7, 0.3);
-    this.lfo = ctx.createOscillator(); this.lfo.frequency.value = b.vib[0] * (0.96 + 0.08 * ((seed * 0.37) % 1)); this.lfo.connect(this.vib); this.lfo.start(t);
+    this.lfo = osc(ctx, b.vib[0] * (0.96 + 0.08 * ((seed * 0.37) % 1))); this.lfo.connect(this.vib); this.lfo.start(t);
     const dr = kit.bank.sound('drift'); if (dr) { const s = ctx.createBufferSource(), k = g(3.2), a = g(0.07); s.buffer = dr; s.loop = true; s.connect(k); for (const o of this.osc) k.connect(o.detune); s.connect(a); s.start(t, (seed * 1.7) % 12); this.src.push(s); const am = g(1); a.connect(am.gain); this.lp.connect(am); am.connect(this.amp); } else this.lp.connect(this.amp);
-    const nz = kit.bank.sound('pink'); if (nz) { const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), k = g(b.noise); s.buffer = nz; s.loop = true; f.type = 'bandpass'; f.frequency.value = b.nf; f.Q.value = 0.5; s.connect(f); f.connect(k); k.connect(this.amp); s.start(t, (seed * 2.3) % 8); this.src.push(s); }
+    const nz = kit.bank.sound('pink'); if (nz) { const s = ctx.createBufferSource(), f = filter(ctx, 'bandpass', b.nf, 0.5), k = g(b.noise); s.buffer = nz; s.loop = true; s.connect(f); f.connect(k); k.connect(this.amp); s.start(t, (seed * 2.3) % 8); this.src.push(s); }
     const lev = g(dB(b.level)), c = b.body ? rent(kit, ctx, b.body) : null; if (c) { this.amp.connect(c); c.connect(lev); } else this.amp.connect(lev); lev.connect(out); this.gone = () => { lev.disconnect(); this.amp.disconnect(); if (c) giveBack(kit, b.body!, c); };
   }
   /** d in seconds; tied: slurred out of the last note; onward: slurs into the next */
@@ -77,8 +77,8 @@ interface Held { o: OscillatorNode[]; g: GainNode; until: number }
 export class Pad {
   private on = new Map<number, Held>(); private ranks: Reeding['ranks']; private bus: BiquadFilterNode; private r: Reeding; private trem: OscillatorNode; private gone: () => void;
   constructor(private ctx: BaseAudioContext, kit: Kit, inst: InstName, out: AudioNode, t: number, seed: number) {
-    const r = (this.r = PAD[inst]!); this.ranks = kit.lite ? r.ranks.slice(0, 2) : r.ranks; const lev = ctx.createGain(); lev.gain.value = dB(r.level); this.bus = ctx.createBiquadFilter(); this.bus.type = 'lowpass'; this.bus.frequency.value = r.lp; this.bus.Q.value = 0.2;
-    const am = ctx.createGain(), k = ctx.createGain(); this.trem = ctx.createOscillator(); this.trem.frequency.value = inst === 'halo' ? 0.9 + (seed % 3) * 0.17 : 0.23 + (seed % 5) * 0.03; k.gain.value = r.trem; this.trem.connect(k); k.connect(am.gain); this.trem.start(t); this.bus.connect(am);
+    const r = (this.r = PAD[inst]!); this.ranks = kit.lite ? r.ranks.slice(0, 2) : r.ranks; const lev = ctx.createGain(); lev.gain.value = dB(r.level); this.bus = filter(ctx, 'lowpass', r.lp, 0.2);
+    const am = ctx.createGain(), k = ctx.createGain(); this.trem = osc(ctx, inst === 'halo' ? 0.9 + (seed % 3) * 0.17 : 0.23 + (seed % 5) * 0.03); k.gain.value = r.trem; this.trem.connect(k); k.connect(am.gain); this.trem.start(t); this.bus.connect(am);
     const c = r.body ? rent(kit, ctx, r.body) : null; if (c) { am.connect(c); c.connect(lev); } else am.connect(lev); lev.connect(out); this.gone = () => { lev.disconnect(); am.disconnect(); if (c) giveBack(kit, r.body!, c); };
   }
   private release(m: number, t: number) { const h = this.on.get(m); if (!h) return; this.on.delete(m); const at = Math.max(t, this.ctx.currentTime); h.g.gain.setTargetAtTime(0, at, this.r.rel); for (const o of h.o) o.stop(at + this.r.rel * 7); const g = h.g; h.o[0].onended = () => g.disconnect(); }
@@ -89,11 +89,13 @@ export class Pad {
       const t = t0 + e.t * spb, until = t + e.d * spb, ms = e.m.map((m) => m + up); for (const [m, h] of [...this.on]) if (!ms.includes(m) && h.until < until - 0.02) this.release(m, Math.min(h.until, t));
       for (const m of ms) {
         const lv = Math.pow(v * e.v, 1.2) * 0.5 * (m < 50 ? 1.15 : m > 74 ? 0.72 : 1), h = this.on.get(m); if (h) { h.until = until; h.g.gain.setTargetAtTime(lv, t, 0.5); continue; }
-        const g = this.ctx.createGain(); g.gain.value = 0; g.connect(this.bus); const o = this.ranks.map(([c, oc, l]) => { const x = this.ctx.createOscillator(); x.setPeriodicWave(wave(this.ctx, this.r.wave)); x.frequency.value = hz(m + 12 * oc); x.detune.value = c * (1 + 0.2 * Math.sin(m * 3.7)); if (l === this.r.ranks[0][2]) x.connect(g); else { const k = this.ctx.createGain(); k.gain.value = l / this.r.ranks[0][2]; x.connect(k); k.connect(g); } x.start(t); return x; });
+        const g = this.ctx.createGain(); g.gain.value = 0; g.connect(this.bus); const o = this.ranks.map(([c, oc, l]) => { const x = osc(this.ctx, hz(m + 12 * oc), wave(this.ctx, this.r.wave)); x.detune.value = c * (1 + 0.2 * Math.sin(m * 3.7)); if (l === this.r.ranks[0][2]) x.connect(g); else { const k = this.ctx.createGain(); k.gain.value = l / this.r.ranks[0][2]; x.connect(k); k.connect(g); } x.start(t); return x; });
         g.gain.setValueAtTime(0, t); g.gain.setTargetAtTime(lv, t, this.r.att); this.on.set(m, { o, g, until });
       }
     }
   }
+  /** These notes from now on, until told otherwise. */
+  hold(ms: number[], t: number, v: number) { this.bar([{ t: 0, d: 99, m: ms, v: 1, slur: false, short: false }], t, 1, 0, v); }
   end(t: number) { for (const m of [...this.on.keys()]) this.release(m, t); this.trem.stop(t + 4); this.trem.onended = this.gone; }
   get size() { return this.on.size; }
 }
@@ -102,10 +104,10 @@ export class Pad {
 export class Rim {
   private g: GainNode; private o: OscillatorNode[]; private f: GainNode; private nz: AudioBufferSourceNode | null = null; until = Infinity;
   constructor(private ctx: BaseAudioContext, bank: Bank, readonly m: number, dry: AudioNode, wet: AudioNode, pan: number, t: number) {
-    const f0 = hz(m), g = (this.g = ctx.createGain()), p = ctx.createStereoPanner(), W = wave(ctx, 'glass'), lf = ctx.createOscillator(), ld = ctx.createGain(), am = ctx.createGain(); g.gain.value = 0; p.pan.value = pan;
-    this.o = [1, 1.0016, 2.32].map((r, i) => { const o = ctx.createOscillator(), k = ctx.createGain(); if (i < 2) o.setPeriodicWave(W); o.frequency.value = f0 * r; k.gain.value = [0.6, 0.4, 0.025][i]; o.connect(k); k.connect(am); o.start(t); return o; });
-    lf.frequency.value = 4.1 + (m % 5) * 0.13; ld.gain.value = 0.12; lf.connect(ld); ld.connect(am.gain); lf.start(t); this.o.push(lf);
-    this.f = ctx.createGain(); this.f.gain.value = 0; const pk = bank.sound('pink'); if (pk) { const s = (this.nz = ctx.createBufferSource()), b = ctx.createBiquadFilter(); s.buffer = pk; s.loop = true; b.type = 'bandpass'; b.frequency.value = f0 * 1.5; b.Q.value = 3; s.connect(b); b.connect(this.f); this.f.connect(g); s.start(t, (m * 0.7) % 8); }
+    const f0 = hz(m), g = (this.g = ctx.createGain()), p = ctx.createStereoPanner(), W = wave(ctx, 'glass'), lf = osc(ctx, 4.1 + (m % 5) * 0.13), ld = ctx.createGain(), am = ctx.createGain(); g.gain.value = 0; p.pan.value = pan;
+    this.o = [1, 1.0016, 2.32].map((r, i) => { const o = osc(ctx, f0 * r, i < 2 ? W : undefined), k = ctx.createGain(); k.gain.value = [0.6, 0.4, 0.025][i]; o.connect(k); k.connect(am); o.start(t); return o; });
+    ld.gain.value = 0.12; lf.connect(ld); ld.connect(am.gain); lf.start(t); this.o.push(lf);
+    this.f = ctx.createGain(); this.f.gain.value = 0; const pk = bank.sound('pink'); if (pk) { const s = (this.nz = ctx.createBufferSource()), b = filter(ctx, 'bandpass', f0 * 1.5, 3); s.buffer = pk; s.loop = true; s.connect(b); b.connect(this.f); this.f.connect(g); s.start(t, (m * 0.7) % 8); }
     am.connect(g); g.connect(p); const d = ctx.createGain(), w = ctx.createGain(); d.gain.value = 0.42; w.gain.value = 0.85; p.connect(d); p.connect(w); d.connect(dry); w.connect(wet);
     this.o[0].onended = () => { d.disconnect(); w.disconnect(); };
   }

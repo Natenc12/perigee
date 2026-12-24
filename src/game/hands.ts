@@ -69,7 +69,7 @@ export class Hands {
   private fresh = 0; private slid = 0; private stood: number | null = null; private turnT = 9;
   /** How far up (in half-heights) the picture is slid just now: she stays where the hand has put her until she is sent somewhere, or something else asks for the view. Far out it is the globe that is looked at, and it goes back to the middle. */
   slide(dt: number) {
-    const g = this.g, D = g.dir, c = g.cam, h = c.field(c.zoom), mine = this.stood !== null && g.inPlay && D['mine'] && !D['look'] && !D['asked'] && !D['closed'] && !D.override && !this.aside; this.turnT += dt; if (!mine) this.stood = null;
+    const g = this.g, D = g.dir, c = g.cam, h = c.field(c.zoom), mine = this.stood !== null && g.inPlay && D.own && !this.aside; this.turnT += dt; if (!mine) this.stood = null;
     if (this.dragging || D['grip']) { this.slid = damp(this.slid, 0, 5, dt); if (mine) this.stood = clamp(c.seat[1] + this.slid, -0.55, 0.8); return this.slid; } // the director is making room for the moon, and counts on the picture being where he put it
     const k = this.turnT < 0.3 ? 1 : 1 - smooth(6.5, 11, Math.min(h, h * c.aspect)), to = mine ? (this.stood! - c.seat[1]) * k : 0; return (this.slid = this.turnT < 0.1 ? to : damp(this.slid, to, mine ? 8 : 2.2, dt));
   }

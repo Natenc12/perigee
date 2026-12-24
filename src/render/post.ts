@@ -53,7 +53,7 @@ void main(){
     ink=max(ink/float(N),rim(iu,e))*uInkK; ink*=.80+.20*pap.g;
     c=mix(c,uInk,ink*.86);
   }
-  c+=glow.rgb*uBloom;
+  c+=glow.rgb*uBloom*mix(1.,.4,smoothstep(1.2,1.8,t.a)); // (people keep their own colour beside a fire)
   // soft shoulder so lamps bloom to paper-white without hue shift
   float mx=max(c.r,max(c.g,c.b)); if(mx>.82){ float n=.82+(1.-exp(-(mx-.82)*1.35))*.20; c*=n/mx; c=mix(c,vec3(n),smoothstep(1.2,4.5,mx)*.55); }
   float l=dot(c,vec3(.2126,.7152,.0722)); c=mix(vec3(l),c,uSat);

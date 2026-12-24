@@ -149,7 +149,7 @@ export class Renderer {
     }
     if (!o.hideMoon && m.w > 0) {
       const px = m.r * half, face = this.face(cam, m), g = this.glass;
-      if (!m.front && m.over > 0) { over(); gl.depthFunc(gl.GREATER); S.moon(m, px, { glass: 1, col: C.moon, sea: C.mare, rim: C.moon, face, line, dash: 26, a: lerp(0.48, 0.72, day) * smooth(0, 0.25, m.over) }); gl.depthFunc(gl.LESS); } // behind the world: the place where she is, in a broken line
+      if (!m.front && m.over > 0 && !w.complete) { over(); gl.depthFunc(gl.GREATER); S.moon(m, px, { glass: 1, col: C.moon, sea: C.mare, rim: C.moon, face, line, dash: 26, a: lerp(0.48, 0.72, day) * smooth(0, 0.25, m.over) }); gl.depthFunc(gl.LESS); } // behind the world: the place where she is, in a broken line
       add(); S.halo(m, 3.4, C.moon, lerp(0.34, 0.13, day) * (1 - g * 0.75) * (1 + (o.pulse ?? 0) * 0.5) * close, 0.2, 0.05 * (1 - day)); over();
       const own = { pulse: o.pulse ?? 0, col: dark ? C.moon.map((c, i) => lerp(c, C.shade[i] * 1.6, 0.72 * dark)) : C.moon, sea: dark ? C.mare.map((c, i) => lerp(c, C.shade[i], 0.8 * dark)) : C.mare, rim: C.moon, face, line, a: close };
       // Paper wherever only the sky is behind her. Where the world is, she may be glass, or wiped thin round somebody: that part first, then the rest over it (at a depth only the sky lies beyond).

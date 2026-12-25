@@ -135,7 +135,7 @@ export const L10: LevelDef = {
     { on: by(P(93, 5.4), 3), after: 1, look: { at: P(60, 7), zoom: 0, secs: 45 }, say: ['The road round the edge of the day is never hot.', 'The sun pulls too. When we stand in one line, the sea gets it from both of us.'] }, // (said where it is of use: the ford lies in front of her, and is dry only then)
     { on: 'event:saving', after: 0.3, every: 40, say: 'Not that one yet. She keeps it for noon.' },
     // (She has walked all the way in behind it: whoever is still at a loss by now, and not on the way there.)
-    { on: 'time:20', every: 40, unless: 'lamp:noon', when: lasting(12, (w) => angle(w.walkers[0].pos, P(4.6, 7)) < 2 * DEG && w.still > 4 && angle(w.moon.target, S) > 5.5 * DEG), hint: 'Drag the moon right in front of the sun.', until: 'lamp:noon' },
+    { on: 'time:20', every: 40, unless: 'lamp:noon', when: lasting(12, (w) => angle(w.walkers[0].pos, P(4.6, 7)) < 2 * DEG && w.still > 4 && !w.blooms[0].solid), hint: 'Drag the moon right in front of the sun.', until: 'lamp:noon' },
     { on: 'complete', after: 1.4, say: 'All the birds stopped at once.' },
     { on: 'complete', after: 8.6, say: 'She laughed at me. I saw her do it.' }, // (when the picture has come round to her face)
   ],

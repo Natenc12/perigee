@@ -248,6 +248,8 @@ export class World {
     const m = this.moon, max = (this.def.moon.speed ?? 1.5), a = angle(m.dir, m.target);
     // Critically damped chase with a speed limit, so the sea always has a chance to follow.
     m.av = damp(m.av, Math.min(max, a * 7), 9, STEP); if (m.held) m.av = Math.max(m.av, Math.min(max, a * 13));
+    // Let go of all but before the sun, while somebody stands at the flower that opens there, she slides the last bit of the way by herself.
+    if (this.sun?.scorch && !m.held && this.still > 0.3) { const f = this.blooms.find((b) => !b.solid && angle(b.mid, this.sun!.dir) < 1 * DEG), q = angle(m.target, this.sun.dir), full = f ? f.angle * DEG : 0; if (f && q > 0.9 * full && q < 1.35 * full && this.walkers.some((w) => w.state === 'wait' && angle(w.pos, f.mid) < 12 * DEG)) m.target = slerp(this.sun.dir, m.target, (0.8 * full) / q); }
     const prev = m.dir; m.dir = turnToward(m.dir, m.target, Math.min(a, m.av * STEP)); m.vel = scale(sub(m.dir, prev), 1 / STEP);
     m.near = damp(m.near, m.nearTarget, 2.2, STEP);
     if (this.sun?.drift) this.sun.dir = norm(rotY(this.sun.dir, this.sun.drift * DEG * STEP));
@@ -297,7 +299,7 @@ export class World {
       for (const c of r.cells) this.deck[c] = r.alt;
     }
     for (const b of this.blooms) {
-      const a = angle(this.moon.dir, b.mid) / DEG, on = this.walkers.some((q) => !q.vessel && b.solid && b.cells.some((x) => x.c === cellAt(q.pos)));
+      const a = angle(this.moon.seen ?? this.moon.dir, b.mid) / DEG /* (where she is seen, as with the shadow) */, on = this.walkers.some((q) => !q.vessel && b.solid && b.cells.some((x) => x.c === cellAt(q.pos)));
       const want = a < b.angle || on ? 1 : 0; b.open = clamp(b.open + Math.sign(want - b.open) * STEP / 1.3, 0, 1);
       const solid = b.open > 0.75; if (solid !== b.solid) { b.solid = solid; for (const x of b.cells) this.deck[x.c] = solid ? x.h : NODECK; this.events.push({ type: solid ? 'bloom' : 'wilt', id: b.id, at: b.mid }); this.fire('event:' + (solid ? 'bloom' : 'wilt')); }
     }

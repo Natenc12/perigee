@@ -15,7 +15,7 @@ import type { GameEvent } from '../sim/types.ts';
 import { P2 } from '../sim/water.ts';
 import type { Walker, World } from '../sim/world.ts';
 import { Part, type Rect, moonAt } from './director.ts';
-import { lens, spot } from './drag.ts';
+import { beyond, lens, onWorld, spot } from './drag.ts';
 import { type First, first, heard } from './firsts.ts';
 import type { Game } from './game.ts';
 import { Answer, Planner, THERE, lampName } from './plan.ts';
@@ -269,13 +269,18 @@ export class Guide {
     const tide = this.tide(b.pos, m.dir, m.near), good = kind === 'down' ? -tide : tide, same = (q: Guide['want'] | undefined) => (q && q.who === i && q.goal === b.goal && q.kind === kind ? q : null), old = w.walkers.length > 1 ? same(this.kept[i + kind]) : null /* (it is looked at the one and at the other by turns) */, W = same(this.want) ?? (this.want = old && w.t - old.last < 8 ? old : { who: i, goal: b.goal, kind, t: i !== w.active && this.vain === this.told(mine) ? DULL - 4 : 0, best: good, near: this.before && this.before.who === i && this.before.kind === kind && w.t - this.before.last < 25 ? Math.min(this.before.near, m.nearTarget) : m.nearTarget, last: w.t }); this.before = this.kept[i + kind] = W; W.last = w.t; if (!g.hands.dragging) W.t += 0.25; if (good > W.best + 0.08) { W.best = good; W.t = Math.min(W.t, 3); } W.near = Math.min(W.near, m.nearTarget);
     if (this.prompt || this.words) W.t = Math.min(W.t, DULL - 6); /* (what the chapter has just said has its time to work) */ if (this.prompt || this.queue || this.words || this.talking || g.hands.dragging || this.asking) return; /** the scale has been pulled near, and that has made it worse */ const worse = m.nearTarget > W.near + 0.12 && good < -0.1 && (kind === 'up' || kind === 'down') && W.t > 1 && w.still > 1, id = b.id + errand(b) + kind + (w.walkers.length > 1 ? b.pos.map((x) => Math.round(x * 3)).join() : '') /* (a long road may take two tides) */; if (!worse && (W.t < (this.long > 30 ? 5 : DULL) || w.still < 2)) return; if (this.long > 40) this.nudged.delete(id); /* (she may not have read it) */ if (this.nudged.has(worse ? 'near' : id)) return; const said = [id, ...(worse ? ['near'] : [])];
     const V = [...w.boats, ...w.whales].find((x) => x.id === b.vessel); if (V) { if (w.lacks(b) === 'lift' && ('freed' in V ? V.stranded : !V.afloat)) this.advise({ kind: 'moon', who: i, at: V.at, ...(angle(m.dir, V.at) < THERE && m.range[1] > m.nearTarget + 0.1 ? { near: m.range[1] } : { moon: V.at }) }, W, said, 'freed' in V ? 'him' : 'the boat'); else W.t = 0; return; } // (it lies dry: that is no matter of roads)
-    this.asking = { run: w.walkers.length > 1 ? this.planner().spare(i, b.goal.target ?? b.goal.at, (at) => this.clear(at), kind === 'up') : this.planner().opens(i, b.goal.target ?? b.goal.at), W, said, moon: m.target };
+    this.asking = { run: w.walkers.length > 1 ? this.planner().spare(i, b.goal.target ?? b.goal.at, (at) => this.clear(at), kind === 'up', undefined, (at) => this.across(at)) : this.planner().opens(i, b.goal.target ?? b.goal.at), W, said, moon: m.target };
   }
   /** s somebody has waited, first the one and then the other, since anything was won: then it need not first stand still for so long */ private long = 0; private lately = ''; private kept: Record<string, Guide['want']> = {};
   /** Can that place on the globe be seen just now? */
   private sees(at: V3) { const q = this.g.r.disc(this.g.world, this.g.cam, at); return q.w > 0.5 && (!!q.front || q.over < 0.5) && Math.max(Math.abs(q.x), Math.abs(q.y)) < 1; }
   /** …and with nothing printed over it, neither now nor when the words are up? */
   private clear(at: V3) { const g = this.g, q = g.r.disc(g.world, g.cam, at), wide = g.canvas.clientWidth > g.canvas.clientHeight; return this.sees(at) && Math.abs(q.x) < 0.9 && q.y < 0.9 && q.y > (wide ? -0.42 : -0.66) && !g.dir.taken.some((b) => q.x > b[0] && q.x < b[1] && q.y > b[2] && q.y < b[3]); }
+  /** Where a hand takes the moon through that brings her there straight across the window: over the world she is before it, whatever has gone before (drag.ts). */
+  private across(at: V3): V3[] {
+    const g = this.g, w = g.world, W = g.canvas.clientWidth || innerWidth, H = g.canvas.clientHeight || innerHeight, L = lens(g.cam, W, H), [a, b] = [w.moon.target, at].map((v) => g.r.disc(w, g.cam, v)); if (a.w < 0.5 || b.w < 0.5) return [0.2, 0.35, 0.5, 0.65, 0.8].map((k) => norm(slerp(w.moon.dir, at, k))); let far = beyond(L, w.moonR, w.moon.target);
+    return [0.15, 0.3, 0.45, 0.6, 0.75, 0.9].map((k) => { const x = ((a.x + (b.x - a.x) * k + 1) * W) / 2, y = ((1 - a.y - (b.y - a.y) * k) * H) / 2; if (onWorld(L, R, x, y)) far = false; return spot(L, w.moonR, x, y, far).n; });
+  }
   /** How far the moon alone lifts the sea there. */
   private tide(at: V3, moon: V3, near: number) { return (near < 0.5 ? 0.45 + 1.1 * near : 1 + 1.5 * (near - 0.5)) * P2(dot(at, moon)); }
   /** what no moon alone could do anything for: then the other one is spoken of, if she waits, too */ private vain = '';
@@ -295,7 +300,7 @@ export class Guide {
     this.long = 0; for (const x of said) this.nudged.add(x); const text = (worse ? 'Nearer makes the high water higher, and the low water lower. ' : still) + way; this.put({ e: { type: 'hint', text, until: 'moved|near|seconds:14' }, text, until: 'moved|near|seconds:14', seen: 0, late: 0, moon: m.target, near: m.nearTarget, lit: w.litCount, goals: w.walkers.map((x) => x.goal), turned: this.g.dir.turned, zoomed: this.g.dir.zoomed, who: W.who });
   }
   private stepPrompt(dt: number) {
-    const A = this.asking; if (A) { const t0 = performance.now(); let s = A.run.next(); while (!s.done && performance.now() - t0 < 4) s = A.run.next(); if (s.done) { this.asking = null; if (angle(A.moon, this.g.world.moon.target) < 0.1) this.advise(s.value, A.W, A.said); else if (s.value?.kind === 'moon' && s.value.moon && A.W === this.want && A.W.goal === this.g.world.walkers[A.W.who].goal) { const b = this.g.world.walkers[A.W.who]; this.asking = { ...A, run: this.planner().spare(A.W.who, b.goal!.target ?? b.goal!.at, (at) => this.clear(at), A.W.kind === 'up', s.value.moon), moon: this.g.world.moon.target }; } else A.W.t = Math.min(A.W.t, DULL - 3); /* (she has been moved meanwhile: the place is as good as it was, but the way there is another) */ } }
+    const A = this.asking; if (A) { const t0 = performance.now(); let s = A.run.next(); while (!s.done && performance.now() - t0 < 4) s = A.run.next(); if (s.done) { this.asking = null; if (angle(A.moon, this.g.world.moon.target) < 0.1) this.advise(s.value, A.W, A.said); else if (s.value?.kind === 'moon' && s.value.moon && A.W === this.want && A.W.goal === this.g.world.walkers[A.W.who].goal) { const b = this.g.world.walkers[A.W.who]; this.asking = { ...A, run: this.planner().spare(A.W.who, b.goal!.target ?? b.goal!.at, (at) => this.clear(at), A.W.kind === 'up', s.value.moon, (at) => this.across(at)), moon: this.g.world.moon.target }; } else A.W.t = Math.min(A.W.t, DULL - 3); /* (she has been moved meanwhile: the place is as good as it was, but the way there is another) */ } }
     const Q = this.queue; if (Q && ((Q.late += dt) > 25 || Q.until.split('|').some((u) => !/^seconds/.test(u) && this.obeyed(Q, u)))) this.queue = null; // (done before it was said, or too long ago)
     const p = this.prompt; if (p) {
       if (p.first && !p.seen) { p.late += dt; if (p.past && p.text !== p.past && this.g.world.walkers.every((x) => x.flame || !!x.vessel)) { p.text = p.past; if (!this.words) this.show(p.text); } }

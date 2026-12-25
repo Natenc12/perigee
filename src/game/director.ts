@@ -1,9 +1,11 @@
-// The camera's manners. There is one picture that stands, and it lies still under the hand: nobody can lay the moon where she is wanted if the paper is pulled about meanwhile. She may walk about in the middle of it as she likes;
-// near its edge it goes along with her, by just so much. Another is made only for a reason (`owe`): she has been sent to a place that is not in it, she has stopped at the water and the moon is not, she cannot be seen, the lamp that is next
+// The camera's manners. The world hangs in the middle of the window, like a globe on a desk, and only ever turns: it is never pushed into a corner to make room for something, and never cut off on one side while there is bare sky on the other (`compose`).
+// There is one picture that stands, and it lies still under the hand: nobody can lay the moon where she is wanted if the paper is pulled about meanwhile. She may walk about in the middle of it as she likes;
+// near its edge the globe turns along with her, by just so much. And if the hand pulls the moon on past the rim, it goes on turning under her (`onward`), so that there is no end to her way. Another is made only for a reason (`owe`): she has been sent to a place that is not in it, she has stopped at the water and the moon is not, she cannot be seen, the lamp that is next
 // lies round the corner. Then there is one move to a picture with all of that in it, and of all such pictures it is the one that turns the world least and leaves the moon nearest to where she lies on the screen.
 //
 // Every frame there is one Shot (where to look, from what angle, how close, and where in the frame the subject stands) and the camera eases into it.
-// `fit` is the heart of it: given things that must be in the picture, it steps back and slides the plate by as little as it can. `seek` stands on it, and looks from anywhere at all; it takes some frames, and until it is done the picture stands.
+// `compose` is the heart of it: given things that must be in the picture, it steps back until they are, with the world in its place. `seek` stands on it, and looks from anywhere at all; it takes some frames, and until it is done the picture stands.
+// (`fit` is the same for the pictures close beside somebody, where there is no globe to be seen: it slides the plate by as little as it can.)
 //
 // What the player has set up with their own hands is the picture that stands, like any other. A look of the story's takes its place for a moment and gives it back; it waits while there is something else in hand, and where there is enough to be seen already it is not taken.
 import { R, cellAt } from '../core/grid.ts';
@@ -15,7 +17,7 @@ import { Sight, figure } from './sight.ts';
 /** Something that ought to be in the picture: its middle, and how much room it wants round it, in world units; `px`: and never less than that on the screen (the ring round what the help is about keeps its size). */
 export interface Thing { p: V3; r: number; px?: number; /** it is she herself: where the hand has just left her, there she should stay */ moon?: boolean }
 /** …and what it costs to do without it. `hand`: a moon, or the place for one, where a hand has to be able to take her: on the near side, well inside the outline of her sphere. */
-export interface Part extends Thing { k: number; hand?: boolean; /** somebody: seen from the feet up, and not over a wall */ who?: V3[] }
+export interface Part extends Thing { k: number; hand?: boolean; /** what the picture is for: it belongs near the middle */ mid?: boolean; /** somebody: seen from the feet up, and not over a wall */ who?: V3[] }
 export type Rect = [l: number, r: number, b: number, t: number];
 interface Look { focus: V3; zoom: number; until: number; secs?: number; tall: number; tilt?: number; shot?: Shot; /** the player asked for it: it keeps its place until they do something else */ keep?: boolean; /** the moon stays in the picture, if there is room: she has only just been put where she is */ sky?: boolean; /** how it is turned */ yaw?: number }
 interface Lens { w: number; vmax: number }
@@ -27,6 +29,7 @@ const TOWER = 2.5; // the lighthouse, with a little sky over it
 const KEEP = 40;   // s a view the player asked for stands when they do nothing at all
 const SLICE = 0.14; // of a frame may go into looking for a better picture (2 to 6 ms)
 const SOON = 0.35; // s after the hand has done something before the picture may
+const WORLD = 7.5; // a picture of more than this half-height is one of the world, and that hangs in its place; one of less, of somebody
 const FREE: Rect = [-0.7, 0.7, -0.5, 0.64]; // where she may walk about without its moving; and so far round the world:
 const ROUND = 68 * DEG;
 /** Why another picture may be wanted. */
@@ -48,17 +51,17 @@ export class Director {
   /** s since a mouse was last moved: nothing sets out while somebody is taking aim. The shell keeps it. */ pointed = 9;
   private t = 0; private look: Look | null = null; private later: Look | null = null; /** a look that waits until the hand is done, and until when it is worth having */ private pend: { L: Look; till: number } | null = null; private asked: Shot | null = null; /** s the opening picture still stands, and has stood */ private held = 0; private openT = 0; private first: V3 = [0, 0, 1]; private openZoom = 0;
   /** the picture that stands */ private stand: Shot | null = null; /** why it may have to give way, and since when */ private owe = new Map<Reason, number>(); private search: { g: Generator<void, Shot>; why: Reason } | null = null; /** how far out she may go in it before it goes with her, and how far round: no further than she was when it was made */ private room: Rect = [...FREE]; private round = ROUND;
-  /** it is as the player has turned or zoomed it */ private mine = false; /** s since they last did; since the last new picture; since she was let go */ private turnT = 99; private newT = 99; private loose = 99; /** she has just been let go: is she whole in the picture? */ private slack = false; /** s that the moon has been pressed against the edge of the window */ private press = 0; /** s that nothing can be seen of the girl */ private goneT = 0;
+  /** it is as the player has turned or zoomed it */ private mine = false; /** s since they last did; since the last new picture; since she was let go */ private turnT = 99; private newT = 99; private loose = 99; /** she has just been let go: is she whole in the picture? */ private slack = false; /** s that nothing can be seen of the girl */ private goneT = 0;
   private order: object | null = null; private wasHer = ''; private halt = false; private aboard = false; private lit = -1; private seen = 0; private closed: Shot | null = null; private last: Vista | null = null; /** how high the last words have stood; and how low, where they stand along the top */ private sill = -1; private lid = 1; /** s the moon has been missing from the last picture though she was meant to be in it */ private lost = 0; private lostT = 0;
   private fv: V3 = [0, 0, 0]; private v = { zoom: 0, tilt: 0, x: 0, y: 0, rise: 0 }; private house: V3 | null = null; private bulk: { at: V3; h: number; r: number }[] = [];
-  private her_: V3 = [0, 0, 1]; private done = false; /** the tilt they have chosen, if they have */ private keepTilt = 0; private tilted = false; /** the distance the moon was last sent to, and s since */ private near = 0; private nearT = 99;
+  private her_: V3 = [0, 0, 1]; private done = false; /** the tilt it had when they took it over */ private keepTilt = 0; /** the distance the moon was last sent to, and s since */ private near = 0; private nearT = 99;
   /** what is being looked for, a slice at a time: a picture for somebody who has asked, and one for the end */ private job: { g: Generator<void, Shot>; put: (s: Shot) => void } | null = null; private vista: { key: string; g: Generator<void, Vista> } | null = null;
   /** the boat each of them has stepped out of */ private rode = new Map<string, string>(); /** the picture shows something the player has asked for, and she need not be in it */ private apart = false; /** s that nothing has been seen of her */ private strayT = 0; /** s since the player last moved the moon */ private handT = 1e9; /** they have done something in this chapter */ private used = false;
   constructor(private cam: Camera) {}
 
   reset(w: World) {
     const c = w.def.camera, C = this.cam; this.first = norm(c?.at ?? w.walkers[0].pos); this.yaw = (c?.yaw ?? 0) * DEG; this.tilt = 0; this.zoom = 0.36 + 0.06 * (1 - smooth(360, 640, C.px)); this.openZoom = authored(c?.zoom ?? 0);
-    C.focus = this.first; C.up = this.want(C.focus); C.reach = w.moonR + 4.5; this.override = this.look = this.later = this.pend = this.asked = this.stand = this.closed = this.order = this.glance = this.last = this.aim = this.what = this.search = this.job = this.vista = null; this.drop = 0; this.held = 4.5; this.openT = 0; this.mode = 'loading'; this.mine = this.tilted = this.done = this.halt = this.aboard = this.used = false; this.lit = w.litCount; this.calmDown(); this.owe.clear(); this.owe.set('first', 0); this.rode.clear(); this.apart = false; this.room = [...FREE]; this.round = ROUND; this.turnT = this.newT = this.loose = this.pointed = 99; this.press = this.goneT = this.strayT = 0;
+    C.focus = this.first; C.up = this.want(C.focus); C.reach = w.moonR + 4.5; this.override = this.look = this.later = this.pend = this.asked = this.stand = this.closed = this.order = this.glance = this.last = this.aim = this.what = this.search = this.job = this.vista = null; this.drop = 0; this.held = 4.5; this.openT = 0; this.mode = 'loading'; this.mine = this.done = this.halt = this.aboard = this.used = false; this.lit = w.litCount; this.calmDown(); this.owe.clear(); this.owe.set('first', 0); this.rode.clear(); this.apart = false; this.room = [...FREE]; this.round = ROUND; this.turnT = this.newT = this.loose = this.pointed = 99; this.goneT = this.strayT = this.aheadT = 0;
     this.near = w.moon.nearTarget; this.nearT = 99; this.scale = w.moon.range[1] - w.moon.range[0] > 0.01 ? 0.84 : 1; this.taken = []; this.words = []; this.sight = null; this.sill = -1; this.lid = 1; this.lost = 0; this.her_ = w.walkers[w.active].pos; this.wasHer = w.walkers[w.active].id; this.handT = 1e9;
     this.house = (w.def.props ?? []).find((p) => p.kind === 'lighthouse')?.at ?? null; const solid = (at: V3, [h, r]: [number, number], s = 1, up = 0) => ({ at, h: w.terrain.height(at) + h * s + up, r: r * s });
     this.bulk = [...(w.def.props ?? []).filter((p) => BULK[p.kind]).map((p) => solid(p.at, BULK[p.kind], p.s, p.up)), ...w.lamps.filter((l) => STOUT[l.kind]).map((l) => solid(l.at, STOUT[l.kind]))];
@@ -83,7 +86,7 @@ export class Director {
   /** Turn the world until this place can be seen, with her in the picture too if she is near, and stay there. */
   find(w: World, at: V3) {
     const near = angle(at, this.her_) < 60 * DEG, L: Look = { focus: norm(at), zoom: near ? 0 : Math.max(0.2, Math.min(this.zoom, 0.4)), until: this.t + KEEP, tall: 1, keep: true }; this.sought++; this.what = at; this.job = null;
-    if (near) L.shot = this.hunt(w, [{ ...this.tall(w, at), k: 9 }, { ...this.her(w), k: 4 }], 9.5 / Math.min(1, 1.1 * this.cam.aspect), (s) => { L.shot = s; }); this.look = L; this.asked = this.pend = null; this.held = 0;
+    if (near) L.shot = this.hunt(w, [{ ...this.tall(w, at), k: 9, mid: true }, { ...this.her(w), k: 4 }], this.far(1), (s) => { L.shot = s; }, 9, [0.8 * this.far(1), this.far(1)]); this.look = L; this.asked = this.pend = null; this.held = 0;
   }
   /** Turn the view until the moon is in it, and her with it: from somewhere both can always be seen. */
   findMoon(w: World) { this.sought++; this.what = 'moon'; this.toMoon(w); }
@@ -96,11 +99,19 @@ export class Director {
   findHer(w: World) { this.sought++; this.what = null; this.touched(); this.asked = this.job = null; this.mine = false; this.owe.clear(); this.stand = this.now(); this.search = { g: this.another(w, 'first'), why: 'first' }; }
   /** Nothing can be seen of the one the player is with, and will not be until they do something about it: which way she is, from the middle of the picture (x right, y down, unit length), whether the world hides her, and if so
    *  the nearest place on its rim, CSS px. Null while she is in the picture, or on her way back into it. */
-  strayed(w: World): { x: number; y: number; hidden: boolean; at?: { x: number; y: number }; id: string } | null {
-    if (this.strayT < 0.5) return null; const c = this.cam, a = w.walkers[w.active], q = c.see(scale(a.pos, R + a.alt + 0.35)), hidden = sunkBelow(a, c.eye), H = c.px, W = H * c.aspect, D = Math.hypot(...c.eye), o = c.see([0, 0, 0]);
-    const from = hidden ? o : [0, 0], k = q[2] > 0 ? 1 : -1, x = (q[0] - from[0]) * k * c.aspect, y = (from[1] - q[1]) * k, l = Math.hypot(x, y) || 1, rim = (R * c.proj[5]) / Math.sqrt(Math.max(1, D * D - R * R)), X = ((o[0] + 1) * W) / 2 + (x / l) * rim * (H / 2), Y = ((1 - o[1]) * H) / 2 + (y / l) * rim * (H / 2);
-    return { x: x / l, y: y / l, hidden, id: a.id, at: hidden && X > 0 && X < W && Y > 0 && Y < H ? { x: X, y: Y } : undefined };
+  strayed(w: World, /** s that it has been so */ after = 0.5): { x: number; y: number; hidden: boolean; at?: { x: number; y: number }; id: string } | null {
+    if (this.strayT < after) return null; const a = w.walkers[w.active]; return this.mark(scale(a.pos, R + a.alt + 0.35), sunkBelow(a, this.cam.eye), a.id);
   }
+  private mark(p: V3, hidden: boolean, id: string) {
+    const c = this.cam, q = c.see(p), H = c.px, W = H * c.aspect, D = Math.hypot(...c.eye), o = c.see([0, 0, 0]);
+    const from = hidden ? o : [0, 0], k = q[2] > 0 ? 1 : -1, x = (q[0] - from[0]) * k * c.aspect, y = (from[1] - q[1]) * k, l = Math.hypot(x, y) || 1, rim = (R * c.proj[5]) / Math.sqrt(Math.max(1, D * D - R * R)), X = ((o[0] + 1) * W) / 2 + (x / l) * rim * (H / 2), Y = ((1 - o[1]) * H) / 2 + (y / l) * rim * (H / 2);
+    return { x: x / l, y: y / l, hidden, id, at: hidden && X > 0 && X < W && Y > 0 && Y < H ? { x: X, y: Y } : undefined };
+  }
+  /** None of the lamps still to be lit can be seen, and nobody is on the way to one: which way the next one is. */
+  ahead(w: World): ReturnType<Director['strayed']> {
+    const N = this.next(w); if (this.aheadT < 2 || !N) return null; const p = this.tall(w, N.at).p, e = this.cam.eye; return this.mark(p, dot(norm(p), norm(e)) < R / Math.hypot(...e), N.id);
+  }
+  /** s that this has been so */ private aheadT = 0;
   /** Hold a picture with all of these in it (the help button's answer), until `present(w, null)`. `stay`: the moon has been put where she is in this very picture, so it goes on as one that a drag has left. */
   present(w: World, parts: Part[] | null, stay = false) {
     void stay; if (!parts) { if (this.asked) { this.take(w, this.asked); this.asked = this.job = null; } return; } // (what the help has shown is the picture that stands, and the moon is where she was put in it)
@@ -108,14 +119,23 @@ export class Director {
   }
   /** The chapter is over: come down beside her. (It happens by itself once a chapter is complete; this is for whoever wants it sooner.) */
   close() { this.closed ??= { ...this.now() }; }
-  /** The player's own turn: the land goes with the hand, both ways. */
-  orbit(dx: number, dy: number) {
-    const P = this.claim(), c = this.cam; this.turned += Math.hypot(dx, dy); c.orbit(dx, 0); const t = clamp(c.tilt - dy, -62 * DEG, 76 * DEG); if (Math.abs(dy) > 1e-4) this.tilted = true; this.keepTilt = P.tilt = c.tilt = t; P.focus = c.focus; P.up = c.up; this.fv = [0, 0, 0]; this.yaw = this.facing(this.her_);
+  /** The player's own turn, radians: the land goes x to the right and y up. The world stays where it hangs. */
+  orbit(x: number, y: number) { this.claim(); this.turned += Math.hypot(x, y); const c = this.cam; this.spin(c.top, -x); this.spin(c.lay(c).right, y); this.fv = [0, 0, 0]; this.yaw = this.facing(this.her_); }
+  /** Turn it so that this place on the sphere comes to lie at (X, Y) in the window: what is under a finger stays under it. (Towards the rim, where a little of the window is a long way round, the hand is given less.) */
+  grab(p: V3, X: number, Y: number, own = true) {
+    this.claim(); const c = this.cam; for (let i = 0; i < 3; i++) { const l = c.lay(c, c.aspect, c.back), q = Camera.on(l, p), k = q[2] / (R * Math.max(0.5, dot(norm(p), l.dir))), x = clamp((X - q[0]) * l.tx * k, -0.6, 0.6), y = clamp((Y - q[1]) * l.ty * k, -0.6, 0.6); if (own) this.turned += Math.hypot(x, y); this.spin(l.top, -x); this.spin(l.right, y); if (Math.hypot(x, y) < 1e-3) break; } this.fv = [0, 0, 0]; this.yaw = this.facing(this.her_);
+  }
+  /** The eye goes round the world, and with it the picture that stands: nothing moves in the window but the land. */
+  private spin(ax: V3, a: number) { if (Math.abs(a) > 1e-7) for (const s of this.stand ? [this.cam, this.stand] : [this.cam]) { const f = norm(rotate(s.focus, ax, a)); s.up = tangent(rotate(s.up, ax, a), f); s.focus = f; } }
+  /** The hand has the moon, and wants her further that way (x right, y up, unit length) than she can go in this picture: the world goes on turning under her, by `a` radians, until that would take the girl out of sight. How much of it was done. */
+  onward(w: World, x: number, y: number, a: number): number {
+    const c = this.cam, l = c.lay(c), ax = norm(cross(l.dir, add(scale(l.right, x), scale(l.top, y)))), at = w.walkers[w.active].pos, k = dot(at, l.dir); if (k > 0.1 && dot(at, rotate(l.dir, ax, 0.02)) < k) a *= smooth(0.36, 0.56, k); if (a < 1e-5) return 0; this.stand ??= this.now(); this.spin(ax, a); this.yaw = this.facing(this.her_); return a;
   }
   /** …and their own closeness: 1:1 with a pinch, and the picture stays with whatever they are looking at. A wheel comes in lumps, and those are smoothed. */
   zoomBy(f: number) {
-    const P = this.claim(), c = this.cam; this.zoomed += Math.log(f); this.zoom = P.zoom = clamp(c.zoomFor(c.field(P.zoom) / f), -0.2, 1); this.v.zoom = 0; c.zoom = lerp(c.zoom, P.zoom, lerp(1, 0.35, smooth(0.06, 0.14, Math.abs(Math.log(f)))));
-    if (!this.tilted) P.tilt = lerp(this.keepTilt, Math.max(this.keepTilt, 60 * DEG), smooth(0.62, 1, P.zoom)); // (right down beside her one looks along the ground, and not onto her hat)
+    const P = this.claim(), c = this.cam; this.zoomed += Math.log(f); this.zoom = P.zoom = clamp(c.zoomFor(c.field(P.zoom) / f), c.zoomFor(this.far(1.28)), 1); this.v.zoom = 0; c.zoom = lerp(c.zoom, P.zoom, lerp(1, 0.35, smooth(0.06, 0.14, Math.abs(Math.log(f)))));
+    P.tilt = lerp(this.keepTilt, Math.max(this.keepTilt, 60 * DEG), smooth(0.62, 1, P.zoom)); // (right down beside her one looks along the ground, and not onto her hat)
+    const h = c.field(P.zoom); P.seat = this.compose(P, [], h, h).shot.seat; // (the further off, the more of the world is in the picture, and it goes back to its place)
   }
   /** Something of the player's stops every move the camera was making of its own accord. */
   private touched() { this.look = this.later = null; this.held = 0; this.glance = null; }
@@ -123,7 +143,7 @@ export class Director {
   private calmDown() { this.fv = [0, 0, 0]; this.v = { zoom: 0, tilt: 0, x: 0, y: 0, rise: 0 }; }
   /** From here the picture is the player's: it goes on from where it is. */
   private claim(): Shot {
-    if (!this.mine || !this.stand || this.look || this.asked || this.search) { this.stand = this.now(); this.calmDown(); this.mine = true; this.tilted = false; this.keepTilt = this.cam.tilt; this.search = null; this.owe.clear(); }
+    if (!this.mine || !this.stand || this.look || this.asked || this.search) { this.stand = this.now(); this.calmDown(); this.mine = true; this.keepTilt = this.cam.tilt; this.search = null; this.owe.clear(); }
     this.touched(); this.asked = this.pend = this.job = null; this.turnT = 0; this.goneT = 0; this.outer(); return this.stand;
   }
   /** This is the picture now, and she may be in it wherever she is. */
@@ -171,6 +191,32 @@ export class Director {
     }
     return { shot: q, ok, lay: l };
   }
+  /** The globe in a picture: its middle, and half its size across and up, −1..1. */
+  private globe(l: Lay): [x: number, y: number, rx: number, ry: number] { const o = Camera.on(l, [0, 0, 0]), r = R / Math.sqrt(Math.max(1, o[2] * o[2] - R * R)); return [o[0], o[1], r / l.tx, r / l.ty]; }
+  /** …and where its middle belongs. */
+  private get home(): [number, number] { return this.tallWindow ? [0, 0.07] : [0, 0]; }
+  /** How far from there it may lie, along one side of the window; `r`: half its size there. A globe that is all in the picture hangs in the middle, within a little; one that is larger than the window fills it, but for the sky over the shoulder of the world when we are close. Only for the moon
+   *  beside it (she reaches from `lo` to `hi`, seen from its middle) does it move over, by as much as she needs and no more than leaves it four fifths of itself. */
+  private berth(r: number, at: number, lo: number, hi: number): [number, number] {
+    const free = r < 1 ? Math.min(0.1, Math.max(0.03, 1 - r)) : r - 0.97 + 0.3 * smooth(1.15, 1.9, r), most = Math.max(free, Math.min(1 - 0.6 * r, r - 0.16)); return [Math.min(at - free, Math.max(0.97 - hi, -most)), Math.max(at + free, Math.min(-0.97 - lo, most))];
+  }
+  /** The world in its place, seen the way `s0` sees it: no nearer than a half-height of `h`, and from there back until all the things are in the picture, but no further than `max`. */
+  private compose(s0: Shot, things: Thing[], h: number, max: number): { shot: Shot; ok: boolean; lay: Lay } {
+    const c = this.cam, S = this.safe, at = this.home, s: Shot = { ...s0, seat: [...s0.seat], zoom: c.zoomFor(Math.min(h, max)) }; let l = c.lay(s), ok = false;
+    for (let n = 0; n < 14; n++) {
+      const G = this.globe(l), lo = [-9, -9], hi = [9, 9], m0 = [0, 0], m1 = [0, 0]; for (const g of things) { const p = Camera.on(l, g.p); if (p[2] <= 0.5) continue; const y = this.girth(l, g, p[2]), e = [(y * l.ty) / l.tx, y], sky = Math.hypot(...g.p) > R + 4; for (const i of [0, 1]) { const d = p[i] - G[i]; lo[i] = Math.max(lo[i], (sky ? -0.97 : S[2 * i]) + e[i] - d); hi[i] = Math.min(hi[i], (sky ? 0.97 : S[2 * i + 1]) - e[i] - d); if (sky) { m0[i] = Math.min(m0[i], d - e[i]); m1[i] = Math.max(m1[i], d + e[i]); } } }
+      let k = 1, by = 0; ok = true; for (const i of [0, 1]) { const [a, b] = this.berth(G[2 + i], at[i], m0[i], m1[i]), A = Math.max(a, lo[i]), B = Math.min(b, hi[i]); if (A > B + 0.004) { ok = false; k = Math.max(k, 1 + 0.6 * (A - B)); } const to = clamp(A > B ? (A + B) / 2 : clamp(at[i], A, B), a, b); s.seat[i] += to - G[i]; by = Math.max(by, Math.abs(to - G[i])); }
+      if (ok && by < 0.012) break; if (!ok) { if (l.h > max * 0.998) { l = c.lay(s); break; } s.zoom = c.zoomFor(Math.min(max, l.h * clamp(k, 1.025, 1.3))); } l = c.lay(s);
+    }
+    return { shot: s, ok, lay: l };
+  }
+  /** The same picture, said of another place in it: the one that stays put when it comes closer or tips. */
+  private refocus(s: Shot, p: V3): Shot {
+    const c = this.cam, l = c.lay(s), n = norm(p), foot = norm(mad(n, l.right, -dot(n, l.right))), a = Math.cos(s.tilt), t = Math.atan2(dot(foot, l.top), dot(foot, l.dir)); if (Math.cos(t) < 0.3) return s; const G = this.globe(l), q: Shot = { focus: foot, up: tangent(add(scale(l.top, Math.cos(t)), scale(l.dir, -Math.sin(t))), foot), tilt: t, zoom: c.zoomFor(l.h + l.ty * (R + s.rise) * (a - Math.cos(t))), seat: [...s.seat], rise: s.rise };
+    for (let i = 0; i < 2; i++) { const g = this.globe(c.lay(q)); q.seat = [q.seat[0] + G[0] - g[0], q.seat[1] + G[1] - g[1]]; } return q;
+  }
+  /** Whoever comes closer comes closer to this. */
+  toward(p: V3) { this.claim(); const s = this.refocus(this.stand!, p); if (s === this.stand) return; const q = this.refocus(this.now(), p); this.stand = s; this.keepTilt = s.tilt; Object.assign(this.cam, { focus: q.focus, up: q.up, tilt: q.tilt, zoom: q.zoom, seat: q.seat }); this.calmDown(); }
   /** How much of it lies under something printed: 0 clear, 1 its middle. */
   private covered(l: Lay, g: Thing) { const p = Camera.on(l, g.p), ry = this.girth(l, g, p[2]), rx = (ry * l.ty) / l.tx; let most = 0; for (const [L, Q, B, T] of this.taken) { const x = Math.min(p[0] + rx - L, Q - p[0] + rx) / rx, y = Math.min(p[1] + ry - B, T - p[1] + ry) / ry; if (x > 0.15 && y > 0.15) most = Math.max(most, Math.min(1, x) * Math.min(1, y)); } return most; }
   /** How badly placed a moon is for a hand: 0 well inside the outline of her sphere as seen from this eye, 1 at the outline and beyond, where a finger's breadth is a quarter of the sky. */
@@ -182,7 +228,7 @@ export class Director {
   /** Find the picture in which all the parts can be seen and none is behind the world, or do without the cheapest. The last one is what the picture stands on. For looking round corners: a thousand tries, a slice of them a frame, the smallest turns first.
    *  Of those that will do it takes the one that turns the world least (every turn costs whoever is looking at it their bearings) and leaves the moon nearest to where she lies on the screen, with room beside her to be moved on; and it comes no closer and goes no further than it must. */
   private *seek(w: World, parts: Part[], max: number, /** how far it may turn the picture, all in all */ most = 9, /** half-heights to begin with */ hs?: number[]): Generator<void, Shot> {
-    const c = this.cam, A = c.aspect, n0 = c.lay(c), subj = norm(parts[parts.length - 1].p), M = parts.find((g) => g.moon), tall = this.tallWindow, h0 = hs?.[0] ?? clamp(n0.h, c.field(0.45), c.field(0.1)); hs ??= [h0]; let best: Shot = this.now(), low = 1e9, from: [V3, V3] = [n0.dir, n0.top];
+    const c = this.cam, A = c.aspect, n0 = c.lay(c), subj = norm(parts[parts.length - 1].p), M = parts.find((g) => g.moon), at = this.home, h0 = hs?.[0] ?? clamp(n0.h, c.field(0.45), c.field(0.1)); hs ??= [h0]; let best: Shot = this.now(), low = 1e9, from: [V3, V3] = [n0.dir, n0.top];
     // What is to stay where it is on the screen: the moon, if she can be seen; and if there is none in this picture, the one it stands on.
     const spot = (g: Part): [number, number] | null => { const q = c.see(g.p), r = g.r / (q[2] * n0.ty); return q[2] < 0.5 || Math.abs(q[0]) - r / A > 1 || Math.abs(q[1]) - r > 1 || (Math.hypot(...g.p) > R + 4 ? sunk(g.p, n0.dir) > 0.6 : dot(norm(g.p), n0.dir) < 0.1) ? null : [clamp(q[0], -0.9, 0.9), clamp(q[1], -0.9, 0.9)]; }, pinned = M ?? parts[parts.length - 1], pin = spot(pinned), short = 2 * Math.min(1, A);
     const home = (w.def.camera?.yaw ?? 0) * DEG, slant = (dir: V3, up: V3) => { const n = tangent([0, 1, 0], dir), q = Math.atan2(dot(cross(n, up), dir), dot(n, up)) - home; return Math.abs(Math.atan2(Math.sin(q), Math.cos(q))); }, lean = (dir: V3, up: V3) => { const q = slant(dir, up); return 0.16 * q + 1.6 * Math.max(0, q - 65 * DEG); }, lean0 = lean(n0.dir, n0.top) * 0.5, turn = this.calm ? 1.7 : 1;
@@ -190,15 +236,14 @@ export class Director {
     const look = (dir: V3, up0: V3, sum: number, h1: number) => {
       let base = sum; const seen: Part[] = []; for (const g of parts) { const r = Math.hypot(...g.p), k = dot(g.p, dir) / r, gone = g.hand ? smooth(0.62, 0.42, k) : r < R + 4 ? smooth(0.46, 0.32, k) : sunk(g.p, dir) /* (whole beside the world, better than half behind it) */; base += g.k * gone + 0.35 * (1 - k); if (gone < 1) seen.push(g); } if (base >= low) return;
       // The focus must lie in the upright plane through the middle of the picture: take the foot of the last thing (her) on it.
-      const right = cross(up0, dir), foot = norm(mad(subj, right, -dot(subj, right))), F = dot(foot, dir) > 0.22 ? foot : dir /* (she is round the other side: then on the middle of what is seen) */, tilt = Math.atan2(dot(F, up0), dot(F, dir)), up = tangent(norm(add(scale(up0, Math.cos(tilt)), scale(dir, -Math.sin(tilt)))), F), z = c.zoomFor(h1), s: Shot = { focus: F, up, tilt, zoom: z, seat: this.seatFor(z, tilt), rise: 0.3 };
-      if (pin) for (let i = 0; i < 2; i++) { const q = Camera.on(c.lay(s), pinned.p); if (q[2] > 0.5) { s.seat[0] = clamp(s.seat[0] + pin[0] - q[0], -2, 2); s.seat[1] = clamp(s.seat[1] + pin[1] - q[1], -2, 2); } }
+      const right = cross(up0, dir), foot = norm(mad(subj, right, -dot(subj, right))), F = dot(foot, dir) > 0.22 ? foot : dir /* (she is round the other side: then on the middle of what is seen) */, tilt = Math.atan2(dot(F, up0), dot(F, dir)), up = tangent(norm(add(scale(up0, Math.cos(tilt)), scale(dir, -Math.sin(tilt)))), F), s: Shot = { focus: F, up, tilt, zoom: c.zoomFor(h1), seat: [at[0], at[1] + ((R + 0.3) * Math.sin(tilt)) / h1], rise: 0.3 };
       let lost = 0; for (let set = seen; set.length; ) {
-        const f = this.fit(s, set, max, { side: 2 }); if (f.ok) {
+        const f = this.compose(s, set, h1, max); if (f.ok) {
           const l = f.lay; let total = base + lost + 1.15 * Math.max(0, Math.log(l.h / h0)) + 0.5 * Math.abs(Math.log(l.h / n0.h)); if (total >= low) break;
           for (const g of set) { if (g.hand) total += g.k * this.outOfReach(g.p, l); total += 0.4 * Math.min(8, g.k) * this.covered(l, g); if (total < low && Math.hypot(...g.p) < R + 4) for (const m of set) if (Math.hypot(...m.p) > R + 4) total += 0.16 * Math.min(8, g.k) * this.veiled(l, g, m); }
           if (pin && set.includes(pinned)) { const q = Camera.on(l, pinned.p); total += (M ? 1.7 : 0.8) * Math.min(1.2, Math.hypot((q[0] - pin[0]) * A, q[1] - pin[1]) / short); }
-          if (M) total += this.beside_(l, M, subj, set.includes(M)); { const q = Camera.on(l, parts[parts.length - 1].p); total += 1.1 * (Math.max(0, Math.abs(q[0]) - 0.5) + Math.max(0, Math.abs(q[1]) - 0.5)); }
-          { const o = Camera.on(l, [0, 0, 0]), r = R / (l.tx * Math.sqrt(Math.max(1, o[2] * o[2] - R * R))), gap = (a: number, b: number) => Math.min(Math.max(0, a - 0.45), Math.max(0, b)); total += (tall ? 2.6 : 1) * (gap(o[0] - r + 1, o[0] + r - 1) + gap(1 - o[0] - r, r - o[0] - 1)); } /* (nor the globe pushed off one side of the picture and the other left empty) */
+          if (M) total += this.beside_(l, M, subj, set.includes(M)); for (const g of set) if (g.mid || g === parts[parts.length - 1]) { const q = Camera.on(l, g.p), k = g.mid ? 0.25 : 0.5; total += 1.1 * (Math.max(0, Math.abs(q[0]) - k) + Math.max(0, Math.abs(q[1]) - k)); }
+          { const [x, y, rx, ry] = this.globe(l); total += 0.9 * (Math.max(0, Math.abs(x - at[0]) + Math.min(rx, 1) - 1) + Math.max(0, Math.abs(y - at[1]) + Math.min(ry, 1) - 1)); } /* (even for the moon's sake it is better not cut) */
           if (total >= low) break; for (const g of set) if (total < low) { if (g.who) for (const p of g.who) total += this.clear(w, p, dir) ? 0 : 2.4; else if (Math.hypot(...g.p) < R + 4 && !this.clear(w, g.p, dir)) total += Math.min(1.2, 0.3 * g.k); } if (total < low) { low = total; best = f.shot; from = [dir, up0]; } break;
         }
         const out = set.reduce((a, b) => (b.k < a.k ? b : a)); lost += out.k; set = set.filter((g) => g !== out); if (base + lost > low) break;
@@ -231,9 +276,11 @@ export class Director {
     if (w.walkers.length > 1 && dot(w.walkers[1 - w.active].pos, dir) > 0.1) things.push(this.her(w, 1 - w.active));
     const m = moonAt(w), sky = !behind(m.p, dir), dark = w.lamps.filter((l) => !l.lit && dot(l.at, dir) > 0.3).slice(0, 3).map((l) => this.tall(w, l.at)); // the first lamps too, where the window is narrow
     if (sky) { // (the moon before the lamps: they are pointed out later, she is who we are; and not under the names in the corner, if a little more sky will do it)
+      if (this.cam.field(zoom) > WORLD) for (let n = dark.length; n >= 0; n--) { const f = this.compose(s, [...things.filter((g) => g.r < 9), ...dark.slice(0, n), m], this.cam.field(zoom), this.far(1.3)); if (f.ok) return f.shot; }
       const corner = this.taken.filter((q) => q[2] > 0.5 && q[0] < -0.7 && q[1] < 0), rects: Rect[] = [round]; if (corner.length) rects.push([Math.min(-0.2, Math.max(...corner.map((q) => q[1])) + 0.03), round[1], round[2], round[3]], [round[0], round[1], round[2], Math.max(0.5, Math.min(...corner.map((q) => q[2])) - 0.03)]);
       for (let n = dark.length; n >= 0; n--) { let best: { shot: Shot } | null = null, low = 1e9; for (const safe of rects) { const f = this.fit(s, [...things, ...dark.slice(0, n), m], this.far(1.45), { safe, side: 1.2 }), v = Math.log(f.lay.h) + 0.8 * this.covered(f.lay, m); if (f.ok && v < low - 0.02) { low = v; best = f; } } if (best) return best.shot; }
     }
+    if (this.cam.field(zoom) > WORLD) for (let n = dark.length; n >= 0; n--) { const f = this.compose(s, [...things.filter((g) => g.r < 9), ...dark.slice(0, n)], this.cam.field(zoom), this.far(1.24)); if (f.ok || !n) return f.shot; }
     for (let n = dark.length; n >= 0; n--) { const f = this.fit(s, [...things, ...dark.slice(0, n)], this.far(1.2), { safe: round }); if (f.ok || !n) return f.shot; }
     return s;
   }
@@ -266,7 +313,7 @@ export class Director {
   private another(w: World, why: Reason) {
     const c = this.cam, a = w.walkers[w.active], near = (this.zoom < 0.5 ? 1 : 1.1) * c.field(clamp(this.zoom, -0.2, 1)), N = this.bound(w), g = a.goal, m = put(w), H: Part = { ...this.her(w), k: 30, who: [0.15, 0.45].map((u) => scale(a.pos, R + a.alt + u)) }, P: Part[] = [], hull = this.hull(w), b = w.walkers.length > 1 ? w.walkers[1 - w.active] : null, light = w.lamps.find((l) => l.kind === 'light')?.at ?? this.house;
     if (b && angle(a.pos, b.pos) < 60 * DEG) P.push({ ...this.her(w, 1 - w.active), k: 1.2 }); if (hull) P.push({ ...hull, k: 1 }); if (light && light !== N && angle(light, a.pos) < 50 * DEG) P.push({ ...this.tall(w, light), k: 0.4 });
-    if (why !== 'first' && this.stand) { const l = c.lay(this.stand); for (const q of w.lamps) if (!q.lit && !w.saved(q) && !(N && angle(q.at, N) < 0.01) && this.sees(l, this.tall(w, q.at).p)) P.push({ ...this.tall(w, q.at), k: 1.3 }); } /* (dark lamps that can be seen now) */ if (N) P.push({ ...this.tall(w, N), k: g || why === 'next' ? 8 : 5 }); P.push({ ...m, r: m.r * 1.04, k: this.waits(w) || w.sun?.scorch || why === 'stop' ? 14 : this.used && this.handT < 60 ? 6 : 4 }, H); return this.seek(w, P, this.far(this.tallWindow ? 1.18 : 1.24), 9, [near]);
+    if (why !== 'first' && this.stand) { const l = c.lay(this.stand); for (const q of w.lamps) if (!q.lit && !w.saved(q) && !(N && angle(q.at, N) < 0.01) && this.sees(l, this.tall(w, q.at).p)) P.push({ ...this.tall(w, q.at), k: 1.3 }); } /* (dark lamps that can be seen now) */ if (N) P.push({ ...this.tall(w, N), k: g || why === 'next' ? 8 : 5 }); const hs = [...(a.vessel ? [0.62 * near] : []), 0.8 * near, near]; /* (as close as it goes in: they are small people. The world may well be a little larger than the window, if it is so on both sides) */ P.push({ ...m, r: m.r * 1.04, k: this.waits(w) || w.sun?.scorch || why === 'stop' ? 14 : this.used && this.handT < 60 ? 6 : 4 }, H); return this.seek(w, P, this.far(this.tallWindow ? 1.18 : 1.24), 9, hs);
   }
   /** Is it worth the move? Not if it does not show what it was looked for, and all it would do is come a little closer. */
   private worth(w: World, P: Shot, s: Shot, why: Reason) {
@@ -274,28 +321,26 @@ export class Director {
     return l.h < 0.8 * l0.h || !this.sees(l0, this.her(w).p) || !(N && this.sees(l0, this.tall(w, N).p)) || !!w.sun?.scorch;
   }
   /** The picture for ordinary play: the one that stands, until there is a reason. */
-  private play(w: World, dt: number): { shot: Shot; lens: Lens; free?: boolean } {
+  private play(w: World, dt: number): { shot: Shot; lens: Lens } {
     const c = this.cam, a = w.walkers[w.active], first = this.owe.has('first');
     if (this.mode === 'title') return { shot: { focus: a.pos, up: this.want(a.pos), tilt: 36 * DEG, zoom: 0, seat: this.seatFor(0, 36 * DEG), rise: 0 }, lens: { w: 1, vmax: 0.5 } };
     let P = (this.stand ??= this.now()); this.newT += dt; if (!first) this.trail(w, P);
-    // Let go of at the edge of the window, or cut by it while somebody waits for her: over by just so much, and nothing else changes.
-    if (this.loose > 0.1 && !this.mine && !this.search && (this.slack || (this.waits(w) && this.newT > 2))) { this.slack = false; if (['cut', 'gone'].includes(this.moonIn(c.lay(P), put(w)))) { const f = this.fit(P, [put(w), this.her(w)], this.far(1.3), { side: 2.4 }); if (f.ok) { this.take(w, f.shot); P = this.stand; this.newT = 0; this.cause = 'cut'; } } }
+    // Let go of at the edge of the window, or cut by it while somebody waits for her: a step back, and nothing else changes. (As long as she can be taken hold of there, she may lie as the hand has left her.)
+    if (this.loose > 0.1 && !this.mine && !this.search && (this.slack || (this.waits(w) && this.newT > 2))) { this.slack = false; const l = c.lay(P), m = put(w); if (['cut', 'gone'].includes(this.moonIn(l, { ...m, r: m.r * 0.7 }))) { const f = this.compose(P, [m, this.her(w)], l.h, this.far(1.3)); if (f.ok) { this.take(w, f.shot); P = this.stand; this.newT = 0; this.cause = 'cut'; } } }
     const why = w.complete && this.mode !== 'free' ? null : this.wanted(w, P); if (!why) this.search = null;
     else if (this.search?.why !== why) this.search = this.loose > SOON && (why === 'sent' || !this.mine || this.turnT > 4 /* (they have just turned it so) */) && (this.pointed > SOON || this.owed(why) > 1.4) /* (not while somebody is taking aim; but an arrow that never rests is not waited for) */ ? { why, g: this.another(w, why) } : null;
     if (this.search) { const s = slice(this.search.g, dt * 1.6); if (s) { this.search = null; this.owe.delete(why!); if (first) for (const k of ['sent', 'other'] as const) this.owe.delete(k); if (this.worth(w, P, s, why!)) { this.take(w, s); this.cause = why!; this.newT = first ? -1 : 0; } else this.newT = 0; } }
-    return { shot: this.stand!, lens: this.newT < 0 ? { w: 1.3, vmax: 0.6 } : this.newT < 3 ? { w: this.calm ? 1.8 : 2.7, vmax: this.calm ? 0.8 : 1.5 } : { w: 2, vmax: 0.7 }, free: true };
+    return { shot: this.stand!, lens: this.newT < 0 ? { w: 1.3, vmax: 0.6 } : this.newT < 3 ? { w: this.calm ? 1.8 : 2.7, vmax: this.calm ? 0.8 : 1.5 } : { w: 2, vmax: 0.7 } };
   }
   private owed(why: Reason) { return this.t - (this.owe.get(why) ?? this.t - this.goneT); }
 
-  /** While the moon is held the picture lies still. Only where the hand has come up against the edge of the window with her, and stays there, does it step back, straight and slowly; and when she has been sent to another distance, by as much as it takes to see her there. */
-  private held_(w: World, dt: number, dragging: boolean): Shot {
-    const G = (this.stand ??= this.now()), c = this.cam, l = c.lay(G), m = put(w), q = c.see(m.p) /* (as it is on the screen, and not where the picture is going) */, edge = Math.max(Math.abs(q[0]) - 1 + 0.14 / Math.max(1, c.aspect), Math.abs(q[1]) - 0.86); if (sunk(m.p, l.dir) === 1 && Math.hypot(...m.p) * Math.sin(angle(m.p, l.dir)) < R - 1) { this.press = 0; return G; } /* (she is behind the world, on her way round it) */
-    if (dragging && this.nearT > 0.3) { this.press = edge > 0 && q[2] > 0.5 && this.still < 3 ? Math.min(1, this.press + dt) : Math.max(0, this.press - 2 * dt); if (this.press > 0.3 && l.h < this.far(1.3)) { const k = Math.exp(0.7 * dt * smooth(0.3, 0.8, this.press)); G.zoom = c.zoomFor(l.h * k); G.seat = [G.seat[0] / k, G.seat[1] / k]; } } else if (this.moonIn(l, m) !== 'whole') { const f = this.fit(G, [m, this.her(w)], this.far(1.3), { side: 2.4 }); if (f.ok) this.stand = f.shot; }
-    this.trail(w, this.stand!, true); return this.stand!;
+  /** While the moon is held the picture lies still (past the rim, see `onward`). When she has been sent to another distance it steps back by as much as it takes to see her there. */
+  private held_(w: World, dragging: boolean): Shot {
+    const G = (this.stand ??= this.now()); if (!dragging) { const l = this.cam.lay(G), m = put(w); if (['cut', 'gone'].includes(this.moonIn(l, m))) { const f = this.compose(G, [m, this.her(w)], l.h, this.far(1.3)); if (f.ok) this.stand = f.shot; } } this.trail(w, this.stand!, true); return this.stand!;
   }
   /** Move a picture along with her, by just so much that she stays this far inside it, and on this side of the world. It is the globe that turns under her, straight along her way. */
   private trail(w: World, P: Shot, held = false) {
-    const c = this.cam, a = w.walkers[w.active], h = this.her(w).p, l = c.lay(P), q = Camera.on(l, h), s = this.own ? c.shift : [0, 0], X = q[0] - s[0], Y = q[1] - s[1], D = this.room, F = FREE, t = angle(a.pos, l.dir); if (q[2] < 0.5 || Math.abs(X) > 1.02 || Math.abs(Y) > 1.02 || sunkBelow(a, l.eye)) return; // (she has gone out of it, or been left out: that is another matter)
+    const c = this.cam, a = w.walkers[w.active], h = this.her(w).p, l = c.lay(P), q = Camera.on(l, h), X = q[0], Y = q[1], D = this.room, F = FREE, t = angle(a.pos, l.dir); if (q[2] < 0.5 || Math.abs(X) > 1.02 || Math.abs(Y) > 1.02 || sunkBelow(a, l.eye)) return; // (she has gone out of it, or been left out: that is another matter)
     const w0 = held ? 0.92 : 0; D[0] = Math.min(F[0], -w0, Math.max(D[0], X)); D[1] = Math.max(F[1], w0, Math.min(D[1], X)); D[2] = Math.min(F[2], -w0, Math.max(D[2], Y)); D[3] = Math.max(F[3], w0, Math.min(D[3], Y)); this.round = Math.max(ROUND, Math.min(this.round, t));
     const x = clamp(X, D[0], D[1]) - X, y = clamp(Y, D[2], D[3]) - Y, over = Math.max(0, t - this.round); if (Math.abs(x) + Math.abs(y) + over < 1e-4) return;
     let go = add(scale(l.right, (-x * c.aspect * l.h) / R), scale(P.up, (-y * l.h) / R)); if (over) { const d = tangent(a.pos, l.dir); go = add(go, add(scale(l.right, over * dot(d, l.right)), scale(P.up, over * dot(d, l.top)))); } const n = Math.hypot(...go); if (n < 1e-6) return;
@@ -350,16 +395,16 @@ export class Director {
   update(w: World, dt: number, dragging: boolean) {
     this.t += dt; const c = this.cam, a = w.walkers[w.active]; c.reach = Math.max(R * 1.75, w.moonR) + 4.5; if (dt <= 0) return; this.notice(w, dt, dragging);
     if (this.job) { const J = this.job, found = slice(J.g, dt); if (found) { this.job = null; J.put(found); } }
-    let s: Shot, lens: Lens = { w: 1.7, vmax: 0.8 }, free = false; const O = this.override, L = this.look, ends = w.complete && (this.mode === 'play' || this.mode === 'complete') && !w.def.flora, over = ends && w.completeT > 0.9; if (ends && !over && !O && this.sight) this.closing(w, dt); // (from here on it is looked for)
-    if (O) { const z = O.half !== undefined ? c.zoomFor(O.half) : O.zoom ?? this.zoom, up = O.up ?? this.want(O.focus); s = { focus: O.focus, up, tilt: O.tilt, zoom: z, seat: O.seat ?? [0, 0], rise: O.rise ?? 0.5 }; if (O.things) s = this.fit(s, O.things, c.field(z) * 1.6).shot; lens = { w: O.rate ?? 1, vmax: 0.8 }; free = !!O.up; }
-    else if (this.closed || (over && (!L || (!L.keep && angle(L.focus, a.pos) < 14 * DEG)))) { ({ shot: s, lens } = this.closing(w, dt)); free = true; } // (a close look the story asks for at the very end is at her: this is it)
-    else if (this.asked) { s = this.asked; const m = moonAt(w), q = Camera.on(c.lay(s), m.p); if (dragging && !behind(m.p, c.lay(s).dir) && Math.max(Math.abs(q[0]), Math.abs(q[1])) > 0.98 /* (on her way to the ring she is not to have the ring move away from her) */) { const f = this.fit(s, [m], this.far(1.3), { still: true }); if (f.ok) s = this.asked = f.shot; } lens = { w: 2.6, vmax: 1.7 }; free = true; }
-    else if ((dragging || this.nearT < 1.2) && !L?.keep) { s = this.held_(w, dt, dragging); lens = { w: dragging ? 4 : 2.2, vmax: 0.9 }; free = true; }
-    else if (L) { s = L.shot ??= this.framed(w, L); free = true; lens = { w: L.keep ? 2.2 : 1.7, vmax: L.keep ? 1.3 : 0.95 }; if (this.t > L.until) { this.look = null; this.glance = null; if (L.keep) { this.take(w, s); this.apart = true; } } }
+    let s: Shot, lens: Lens = { w: 1.7, vmax: 0.8 }; const O = this.override, L = this.look, ends = w.complete && (this.mode === 'play' || this.mode === 'complete') && !w.def.flora, over = ends && w.completeT > 0.9; if (ends && !over && !O && this.sight) this.closing(w, dt); // (from here on it is looked for)
+    if (O) { const z = O.half !== undefined ? c.zoomFor(O.half) : O.zoom ?? this.zoom, up = O.up ?? this.want(O.focus); s = { focus: O.focus, up, tilt: O.tilt, zoom: z, seat: O.seat ?? [0, 0], rise: O.rise ?? 0.5 }; if (O.things) s = this.fit(s, O.things, c.field(z) * 1.6).shot; lens = { w: O.rate ?? 1, vmax: 0.8 }; }
+    else if (this.closed || (over && (!L || (!L.keep && angle(L.focus, a.pos) < 14 * DEG)))) { ({ shot: s, lens } = this.closing(w, dt)); } // (a close look the story asks for at the very end is at her: this is it)
+    else if (this.asked) { s = this.asked; const m = moonAt(w), q = Camera.on(c.lay(s), m.p); if (dragging && !behind(m.p, c.lay(s).dir) && Math.max(Math.abs(q[0]), Math.abs(q[1])) > 0.98 /* (on her way to the ring she is not to have the ring move away from her) */) { const f = this.compose(s, [m], c.lay(s).h, this.far(1.3)); if (f.ok) s = this.asked = f.shot; } lens = { w: 2.6, vmax: 1.7 }; }
+    else if ((dragging || this.nearT < 1.2) && !L?.keep) { s = this.held_(w, dragging); lens = { w: dragging ? 4 : 2.2, vmax: 0.9 }; }
+    else if (L) { s = L.shot ??= this.framed(w, L); lens = { w: L.keep ? 2.2 : 1.7, vmax: L.keep ? 1.3 : 0.95 }; if (this.t > L.until) { this.look = null; this.glance = null; if (L.keep) { this.take(w, s); this.apart = true; } } }
     else if (this.held > 0) { s = this.opening(w); lens = { w: 1, vmax: 0.4 }; }
-    else { const p = this.play(w, dt); s = p.shot; lens = p.lens; free = !!p.free; }
+    else { const p = this.play(w, dt); s = p.shot; lens = p.lens; }
     // Is anything to be seen of her, now or as soon as the camera has got there?
-    const gone = [c.lay(c), c.lay(s)].every((l) => { const h = this.her(w).p, p = Camera.on(l, h); return p[2] < 0.5 || Math.abs(p[0]) > 0.97 || Math.abs(p[1]) > 0.97 || sunkBelow(a, l.eye); }); this.strayT = gone && this.used && !(L && !L.keep) /* (while the story is showing something else, nobody has lost her) */ && !O && !this.closed && !over && this.mode === 'play' ? this.strayT + dt : 0; this.ease(s, lens, free, dt);
+    const gone = [c.lay(c), c.lay(s)].every((l) => { const h = this.her(w).p, p = Camera.on(l, h); return p[2] < 0.5 || Math.abs(p[0]) > 0.97 || Math.abs(p[1]) > 0.97 || sunkBelow(a, l.eye); }); this.strayT = gone && this.used && !(L && !L.keep) /* (while the story is showing something else, nobody has lost her) */ && !O && !this.closed && !over && this.mode === 'play' ? this.strayT + dt : 0; this.ease(s, lens, dt);
   }
   /** Is that in the picture already, and near enough to be looked at? (While the moon is wanted, or has only just been moved, it is enough that it can be seen at all: it will shine.) */
   private shown(w: World, L: Look) {
@@ -372,7 +417,8 @@ export class Director {
     if (!L.keep && z < 0.12 && waits && w.sun?.scorch) { const N = this.bound(w); return this.hunt(w, [{ p: scale(w.sun.dir, w.moonR), r: 2, k: 9, hand: true }, ...(N ? [{ ...this.tall(w, N), k: 3 }] : []), { ...put(w), k: 6 }, { ...this.her(w), k: 9 }], this.far(1.3), (q) => { if (this.look === L) { this.take(w, q); this.look = null; this.newT = 0; this.cause = 'story'; } }); }
     // …nor does the picture go away and come back, if one can be had with that in it as well as her and the moon: then it is that one from now on.
     if (!L.keep && this.used && !this.done && z >= 0.12 && L.tilt === undefined) return this.hunt(w, [{ ...put(w), k: 5 }, { ...T, k: 9 }, { ...this.her(w), k: 8 }], this.far(1.2), (q) => { L.shot = q; const l = c.lay(q); if (this.look === L && this.sees(l, this.her(w).p) && this.sees(l, T.p)) { this.take(w, q); this.look = null; this.newT = 0; this.cause = 'story'; } }, 9, [Math.max(c.field(z), 0.7 * c.field(clamp(this.zoom, -0.2, 1)))]);
-    const b: Shot = { focus: L.focus, up: this.north(L.focus, L.yaw ?? this.yaw), tilt, zoom: z, seat: this.seatFor(z, tilt), rise: w.terrain.height(L.focus) + 0.4 }; b.seat[1] = Math.min(b.seat[1], Math.max(0.08, b.seat[1] - 0.16)); let s = this.fit(b, [T], c.field(z) * 1.5).shot;
+    const b: Shot = { focus: L.focus, up: this.north(L.focus, L.yaw ?? this.yaw), tilt, zoom: z, seat: this.seatFor(z, tilt), rise: w.terrain.height(L.focus) + 0.4 }; b.seat[1] = Math.min(b.seat[1], Math.max(0.08, b.seat[1] - 0.16)); if (c.field(z) > WORLD) { const M = moonAt(w), sky = !behind(M.p, c.lay(b).dir), her = this.shows(w, c.lay(b), []) || waits || L.sky ? [this.her(w)] : [], sets = [...(sky && !L.keep ? [[T, ...her, M]] : []), [T, ...her], [T]]; for (const q of sets) { const f = this.compose(b, q, c.field(z), this.far(1.28)); if (f.ok) return f.shot; } return this.compose(b, [], c.field(z), this.far(1.28)).shot; }
+    let s = this.fit(b, [T], c.field(z) * 1.5).shot;
     if (waits && z < 0.12 && !behind(moonAt(w).p, c.lay(s).dir)) { const f = this.fit(s, [T, this.her(w), moonAt(w)], this.far(1.3), { side: 0.95 }); if (f.ok) return f.shot; } /* the whole world, and she is waiting: then with the moon */
     if (!L.keep && !this.done && !this.holds(c.lay(s), [this.her(w)], 0.03)) { const f = this.fit(s, [T, this.her(w)], c.lay(s).h * 1.3, { side: 0.9 }); if (f.ok && this.shows(w, f.lay, [])) s = f.shot; } /* (nor is she cut off by the edge, or just beyond it, if a step back will do) */ return this.sky(w, s, T, L);
   }
@@ -388,7 +434,7 @@ export class Director {
     // Sent nearer or farther, she is being moved like any other way, and has to be seen at it: whole, wherever that leaves her.
     this.nearT += dt; if (Math.abs(w.moon.nearTarget - this.near) > 0.002) { this.near = w.moon.nearTarget; if (this.mode === 'play' || this.mode === 'free') { if (this.nearT > 5 && !this.asked && !this.override && behind(moonAt(w).p, c.lay(c).dir)) this.toMoon(w); this.nearT = 0; } }
     // Under the hand every move the camera was making stops where it is. (The help's own picture is the one thing a drag does not break off: it is there to be dragged in.)
-    const moving = dragging || this.nearT < 0.3; if (moving) { if (this.loose > 0 && !this.asked && !this.override && (dragging || !this.look?.keep)) { this.take(w, this.now()); this.calmDown(); this.touched(); O.delete('first'); O.delete('next'); this.press = 0; } this.loose = 0; this.slack = true; } else { if (!this.loose && this.press > 0.3 && this.stand) { this.stand.zoom = c.zoom; this.stand.seat = [...c.seat]; this.v.zoom = this.v.x = this.v.y = this.press = 0; } /* (no further back than it took) */ this.loose += dt; }
+    const moving = dragging || this.nearT < 0.3; if (moving) { if (this.loose > 0 && !this.asked && !this.override && (dragging || !this.look?.keep)) { this.take(w, this.now()); this.calmDown(); this.touched(); O.delete('first'); O.delete('next'); } this.loose = 0; this.slack = true; } else this.loose += dt;
     // What may be a reason for another picture. It is asked of the picture that stands whether it is one (`wanted`).
     if (a.id !== this.wasHer) { this.wasHer = a.id; this.order = g; this.aboard = !!a.vessel; this.halt = false; O.set('other', this.t); O.delete('next'); O.delete('sent'); }
     if (g !== this.order) { if (g && !(this.order as { then?: object } | null)?.then) { const S = this.look?.shot, l = S && c.lay(S), N = this.bound(w); if (l && this.sees(l, this.her(w).p) && (!N || this.sees(l, this.tall(w, N).p))) this.take(w, S); this.look = this.later = this.pend = null; this.held = 0; this.glance = null; O.set('sent', this.t); O.delete('next'); } this.order = g; }
@@ -398,20 +444,21 @@ export class Director {
     if (this.pend && !this.asked && !this.look && !dragging && this.loose > 2.5 && this.turnT > 5) { const { L } = this.pend, wide = L.zoom < 0.2 && (L.secs ?? 0) >= 12; this.pend = null; if (this.shown(w, L)) { if (wide) O.delete('first'); } else { // the wide world is shown until somebody does something: that is a picture to play in, and not one to come back from
         L.until = this.t + (L.secs ?? 3); L.shot = this.framed(w, L); const l = c.lay(L.shot), N = this.bound(w); if (!this.job && this.sees(l, this.her(w).p) && (wide || (this.moonIn(l, moonAt(w)) === 'whole' && N && this.sees(l, this.tall(w, N).p)))) { this.take(w, L.shot); this.newT = 0; this.cause = 'story'; O.delete('first'); O.delete('next'); } else this.look = L; } } else if (this.pend && this.t > this.pend.till) this.pend = null;
     // Can she be seen? She may be behind the world, out of the window, or behind a wall.
-    if ((this.goneBeat -= dt) <= 0) { this.goneBeat = 0.2; const l = c.lay(c), free = (this.mine || this.apart) && !g && !this.waits(w), out = !free && (!this.sees(l, this.her(w).p, 0.99) || sunkBelow(a, l.eye) || [0.15, 0.45].every((u) => !this.clear(w, scale(a.pos, R + a.alt + u), l.dir))); this.goneT = out && !this.look && !this.asked && this.held <= 0 ? this.goneT + (a.state === 'walk' ? 0.09 : 0.2) : 0; }
+    if ((this.goneBeat -= dt) <= 0) { this.goneBeat = 0.2; const l = c.lay(c); this.aheadT = w.complete || g || this.mode !== 'play' || this.asked || this.held > 0 || (this.look && !this.look.keep) || w.lamps.some((q) => !q.lit && !w.saved(q) && this.sees(l, this.tall(w, q.at).p)) ? 0 : this.aheadT + 0.2; const free = (this.mine || this.apart) && !g && !this.waits(w), out = !free && (!this.sees(l, this.her(w).p, 0.99) || sunkBelow(a, l.eye) || [0.15, 0.45].every((u) => !this.clear(w, scale(a.pos, R + a.alt + u), l.dir))); this.goneT = out && !this.look && !this.asked && this.held <= 0 ? this.goneT + (a.state === 'walk' ? 0.09 : 0.2) : 0; }
   }
   private cause = 'first'; private goneBeat = 0; /** how much of a window the end plate takes: from the right, or on a tall one from below. What it was the last time, or on a tall one the most it has been; before the first, what a long title takes */ private plate = { of: '', wide: 0, tall: 0 };
-  /** Critically damped springs, so that every move starts and ends softly and can be changed halfway. */
-  private ease(s: Shot, k: Lens, free: boolean, dt: number) {
-    const c = this.cam, v = this.v, w = k.w, e = Math.exp(-w * dt), sp = (x: number, to: number, n: keyof typeof v) => { const d = x - to, m = (v[n] + w * d) * dt; v[n] = (v[n] - w * m) * e; return to + (d + m) * e; };
+  /** Critically damped springs, so that every move starts and ends softly and can be changed halfway. The world turns from the one picture to the other in one piece, about one axis and by the shortest way, while it comes nearer and finds its place. */
+  private ease(s: Shot, k: Lens, dt: number) {
+    const c = this.cam, v = this.v, w = k.w, e = Math.exp(-w * dt), sp = (x: number, to: number, n: keyof typeof v) => { const d = x - to, m = (v[n] + w * d) * dt; v[n] = (v[n] - w * m) * e; return to + (d + m) * e; }, A = frame(c), B = frame(s);
     c.zoom = sp(c.zoom, s.zoom, 'zoom'); c.tilt = clamp(sp(c.tilt, s.tilt, 'tilt'), -78 * DEG, 78 * DEG); c.seat = [sp(c.seat[0], s.seat[0], 'x'), sp(c.seat[1], s.seat[1], 'y')]; c.rise = sp(c.rise, s.rise, 'rise');
-    // The focus runs on the sphere: the same spring, led by a carrot never further off than the top speed allows.
-    const a = angle(c.focus, s.focus), d = scale(tangent(sub(s.focus, c.focus), c.focus), -Math.min(a, (2 * k.vmax) / w)), m = scale(add(this.fv, scale(d, w)), dt), nv = scale(sub(this.fv, scale(m, w)), e), mv = sub(scale(add(d, m), e), d), l = Math.hypot(...mv); this.fv = nv;
-    if (l > 1e-9) { const ax = cross(c.focus, scale(mv, 1 / l)); c.focus = norm(rotate(c.focus, ax, l)); c.up = tangent(rotate(c.up, ax, l), c.focus); this.fv = rotate(this.fv, ax, l); }
-    // …and the horizon is levelled as it goes, except close to the poles, where "north" would spin.
-    const up = tangent(s.up, c.focus), q = angle(c.up, up), f = free ? 1 : clamp(1.35 - Math.abs(c.focus[1]) * 1.4, 0, 1); if (q > 1e-5 && f > 0) c.up = tangent(rotate(c.up, c.focus, Math.sign(dot(cross(c.up, up), c.focus) || 1) * q * (1 - Math.exp(-Math.min(1.1 * w * f, (0.9 * Math.max(1, k.vmax)) / q) * dt))), c.focus);
+    // How far it has still to turn, and about what: the spring runs along that, led by a carrot never further off than the top speed allows.
+    const a = Math.acos(clamp((dot(A[0], B[0]) + dot(A[1], B[1]) + dot(A[2], B[2]) - 1) / 2, -1, 1)); let ax = add(add(cross(A[0], B[0]), cross(A[1], B[1])), cross(A[2], B[2])); if (a > 3.1) ax = add(A[0], B[0]); const n = Math.hypot(...ax);
+    const d = n > 1e-9 ? scale(ax, -Math.min(a, (2 * k.vmax) / w) / n) : ([0, 0, 0] as V3), m = scale(add(this.fv, scale(d, w)), dt), mv = sub(scale(add(d, m), e), d), l = Math.hypot(...mv); this.fv = scale(sub(this.fv, scale(m, w)), e); let [dir, top] = A; if (l > 1e-9) { const u = scale(mv, 1 / l); dir = norm(rotate(dir, u, l)); top = tangent(rotate(top, u, l), dir); }
+    const ct = Math.cos(c.tilt), st = Math.sin(c.tilt); c.focus = norm(add(scale(dir, ct), scale(top, st))); c.up = tangent(sub(scale(top, ct), scale(dir, st)), c.focus);
   }
 }
+/** Which way a picture is taken: toward the eye, up the window, and to the right in it. */
+const frame = (s: { focus: V3; up: V3; tilt: number }): [V3, V3, V3] => { const a = Math.cos(s.tilt), b = Math.sin(s.tilt), d = sub(scale(s.focus, a), scale(s.up, b)), t = add(scale(s.focus, b), scale(s.up, a)); return [d, t, cross(t, d)]; };
 /** A little more of a search: what it found, or null if it is not done yet. */
 const slice = <T>(g: Generator<void, T>, dt: number): T | null => { const end = performance.now() + clamp(dt * 1000 * SLICE, 2, 6); for (;;) { const r = g.next(); if (r.done) return r.value; if (performance.now() > end) return null; } };
 /** She is below the horizon of whoever looks from `eye`, hat and all. (From low down one sees somebody who stands up well beyond the place where the ground goes out of sight.) */

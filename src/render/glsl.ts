@@ -1,9 +1,9 @@
 // Shared shader vocabulary.
 export const FRAME = `
 layout(std140) uniform Frame {
-  mat4 uVP; mat4 uShadow; vec4 uEye; vec4 uMoon; /* dir, drawn distance */ vec4 uSun; /* dir, 1 if the sun is the key light */
+  mat4 uVP; mat4 uShadow; vec4 uEye; /* w: how far the moon has gone behind the world, 0..1 */ vec4 uMoon; /* dir, drawn distance */ vec4 uSun; /* dir, 1 if the sun is the key light */
   vec4 uTime; /* t, dt, near, tideAmp */ vec4 uEclipse; /* centre dir, radius (0 none) */ vec4 uRes; /* w,h,1/w,1/h */
-  vec4 uLightCol, uFill, uShade, uInk, uLampCol, uHalo; /* w: key, amb, top (see pressed), -, lampK, bloom */
+  vec4 uLightCol, uFill, uShade, uInk, uLampCol, uHalo; /* w: key, amb, top (see pressed), night (see shadeWith), lampK, bloom */
   vec4 uLampP[16]; /* xyz, radius */ vec4 uLampI[16]; /* rgb tint, intensity */ ivec4 uCount;
 };
 #define T uTime.x
@@ -46,7 +46,7 @@ vec3 shadeWith(vec3 alb,vec3 amb,vec3 p,vec3 n,float wrap,float g){
   float raw=max(0.,(nl+wrap)/(1.+wrap))*smoothstep(-.42,.35,macro)*mix(.55,1.,sh);
   float t=tone(raw,g)*mix(.35,1.,sh);
   float sky=.5+.5*dot(n,up); vec3 V=normalize(uEye.xyz-p);
-  vec3 fill=amb*uFill.w*(.45+.55*sky)*(1.+.75*(1.-smoothstep(-.35,.45,macro))); // the night side is a colour, not an absence
+  vec3 fill=amb*uFill.w*(.45+.55*sky)*(1.+(.75+uInk.w)*(1.-smoothstep(-.35,.45,macro))); // the night side is a colour, not an absence
   vec3 lit=alb*uLightCol.rgb*uLightCol.w*t*1.25+fill;
   lit=mix(lit,lit*uShade.rgb*3.2,(1.-t)*.30);
   lit+=uHalo.rgb*pow(1.-max(0.,dot(n,V)),4.)*.10*(.3+.7*smoothstep(-.6,.4,macro));
@@ -57,6 +57,6 @@ vec3 shadeSurface(vec3 alb,vec3 p,vec3 n,float wrap,float g){ return shadeWith(a
 vec3 shadeLand(vec3 alb,vec3 p,vec3 n,float wrap,float g,float pale,float least){
   const vec3 Y=vec3(.2126,.7152,.0722); float nt=1.-smoothstep(-.30,.50,dot(normalize(p),keyDir())), f=dot(uFill.rgb,Y);
   vec3 a=mix(alb,vec3(dot(alb,Y)),.34*nt)*uFill.rgb*(1.+.26*nt), c=shadeWith(alb,mix(a,alb*f*vec3(2.30,2.22,2.12),pale*.8),p,n,wrap,g);
-  float k=max(0.,1.-dot(c,Y)/least); return c*(1.+.6*k)+uFill.rgb/f*(least*.35*k);
+  least*=1.+uInk.w*nt; float k=max(0.,1.-dot(c,Y)/least); return c*(1.+.6*k)+uFill.rgb/f*(least*.35*k);
 }
 `;

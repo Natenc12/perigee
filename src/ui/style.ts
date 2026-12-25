@@ -141,6 +141,8 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 .lamps svg{width:1.06em;height:1.9em;transition:transform .2s;filter:drop-shadow(0 0 1px rgb(var(--key))) drop-shadow(0 0 3px rgba(var(--halo),.85))}.lamps button:hover svg{transform:scale(1.14)}.lamps button:active svg{transform:scale(.94)}
 .lamps .lit svg{animation:pg-lit 1.1s cubic-bezier(.2,.8,.3,1)}@keyframes pg-lit{0%{transform:scale(1)}22%{transform:translateY(-14%) scale(1.22)}100%{transform:none}}
 .lamps .saved .l-roof,.lamps .saved .l-post{fill:rgb(var(--key));stroke:currentColor;stroke-width:1.1;stroke-linejoin:round}.lamps .saved .l-glass{stroke-dasharray:1.7 1.9}.lamps .due svg{animation:pg-due 1.3s ease-in-out 3}@keyframes pg-due{0%,100%{transform:none}50%{transform:translateY(-10%) scale(1.16)}}
+/* the last dark one, when nothing in the picture shows it: its mark stirs, once */
+.lamps .stir svg{animation:pg-due 1.5s ease-in-out .15s}.lamps .stir button::before{content:"";position:absolute;left:50%;top:50%;width:3.3em;height:3.3em;margin:-1.65em 0 0 -1.65em;border-radius:50%;background:radial-gradient(circle,rgba(255,190,96,.75) 0,rgba(255,181,82,.4) 38%,rgba(255,181,82,0) 70%);opacity:0;pointer-events:none;animation:pg-stir 2.2s ease-in-out both}@keyframes pg-stir{0%,100%{opacity:0;transform:scale(.5)}35%,55%{opacity:1;transform:none}}
 /* a lamp has gone out: its mark shivers, and smokes */
 .lamps .out svg{animation:pg-shiver .85s linear}@keyframes pg-shiver{0%,100%{transform:none}12%,48%{transform:rotate(-9deg)}30%,66%{transform:rotate(8deg)}84%{transform:rotate(-3deg)}}
 .lamps .out .l-smoke{display:block;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;animation:pg-out 3.4s ease-out both}.lamps .out .l-smoke .u{fill:none;stroke-width:4}@keyframes pg-out{0%{opacity:0;transform:translateY(5px)}14%{opacity:1}60%{opacity:.9}100%{opacity:0;transform:translateY(-7px)}}
@@ -154,17 +156,18 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 @media (hover:hover){.tools .ask:hover .tab{opacity:1;visibility:visible;transition:opacity .2s,visibility 0s}}
 .pg button:focus-visible{outline:none}
 .tools button:focus-visible::after,.lamps button:focus-visible::after,.away:focus-visible::after{content:"";position:absolute;left:50%;top:50%;width:2.5em;height:2.5em;transform:translate(-50%,-50%);border:1.6px solid currentColor;border-radius:50%;box-shadow:0 0 0 1.6px rgb(var(--key)),inset 0 0 0 1.6px rgb(var(--key))}
-/* under the lamps, where the moon has least business; if she does pass behind them, the slips turn to glass */
+/* under the lamps, where the moon has least business; if she does pass behind them the slips are solid, or white names would stand on her white face; for anything smaller they turn to glass */
 .who{left:calc(var(--sl) + max(1.5em,2.2vw));top:calc(var(--st) + max(.5em,1.6vh) + max(2.9em,44px) + .35em);display:flex;gap:.7em}
 .who button{pointer-events:auto;display:flex;align-items:flex-end;gap:.5em;padding:.46em .7em .5em;font-size:1.16em;line-height:1}.who button::after{content:"";position:absolute;inset:-.21em 0}
 .who button::before{background:rgba(var(--deep),.76);transition:opacity .5s}.who button[aria-checked=true]::before{background:rgba(var(--deep),.92)}
-.who.thin button::before{opacity:.26}.who.thin button{text-shadow:0 0 .1em rgb(var(--key)),0 0 .1em rgb(var(--key)),0 0 .3em rgb(var(--key)),0 0 .5em rgb(var(--key))}
+.who.over button::before{background:rgb(var(--deep))!important}.who.thin button::before{opacity:.26}.who.thin button{text-shadow:0 0 .1em rgb(var(--key)),0 0 .1em rgb(var(--key)),0 0 .3em rgb(var(--key)),0 0 .5em rgb(var(--key))}
 .who button span{padding-bottom:.1em;border-bottom:1.6px solid transparent;opacity:.86}.who button[aria-checked=true] span{border-color:currentColor;opacity:1}
 .who .lantern{width:.92em;height:1.32em}.who button:focus-visible::after{inset:-3px;border:1.6px solid var(--paper);border-radius:3px}
 .hud[data-about=who] .who button{animation:pg-nudge 1.5s ease-in-out 2}@keyframes pg-nudge{0%,100%{transform:none}50%{transform:scale(1.1)}}
 .near{right:calc(var(--sr) + max(.2em,1vw));top:50%;width:48px;height:var(--nh);transform:translateY(-50%);--nh:clamp(10.5em,38vh,17em)}
 .near .grab{position:absolute;inset:-1.1em 0;pointer-events:auto;cursor:ns-resize;touch-action:none;outline:none}
-.near .rail{position:absolute;inset:0}.hud .near.thin:not(.told,.asked):not(:focus-within) .rail{opacity:.2!important;transition-duration:.35s}.near .rail>svg{position:absolute;inset:0;width:100%;height:100%}
+.near .rail{position:absolute;inset:0}.hud .near.thin:not(.told,.asked):not(:focus-within) .rail{opacity:.2!important;transition-duration:.35s}.hud .near.glass:not(.told,.asked):not(:focus-within) .rail{opacity:.42!important}.near path.rd,.near .lb{transition:opacity .5s}.near.short :is(path.rd,.lb.f){opacity:0}
+.near .rail>svg{position:absolute;inset:0;width:100%;height:100%}
 .near path.rl{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}.near path.rd{fill:none;stroke:currentColor;stroke-width:1.7;stroke-dasharray:.1 5;stroke-linecap:round;opacity:.8}.near path.ru{fill:none;stroke:rgba(var(--key),.92);stroke-width:5}
 .near .hd,.near .notch{position:absolute;left:50%;top:0;width:1.5em;height:1.5em;margin:-.75em 0 0 -.75em}.near .hd svg,.near .notch svg{width:100%;height:100%}.near .hd .m-lit{fill:#fbf5e4;stroke:rgb(var(--key));stroke-width:5;paint-order:stroke}
 .near .lb{position:absolute;right:calc(50% + 1.15em);font-style:italic;font-size:1.02em;line-height:1;white-space:nowrap;text-shadow:0 0 .1em rgb(var(--key)),0 0 .1em rgb(var(--key)),0 0 .22em rgb(var(--key)),0 0 .5em rgba(var(--key),.8)}.near .lb::before{content:"";position:absolute;z-index:-1;inset:-.05em -.35em -.1em;background:rgba(var(--key),.62);filter:blur(.28em)}.near .lb{isolation:isolate}.near .lb.f{top:-.2em}.near .lb.n{bottom:-.2em}
@@ -177,18 +180,21 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 .pg .away{position:absolute;left:0;top:0;width:max(3.2em,48px);height:max(3.2em,48px);margin:calc(max(3.2em,48px)/-2) 0 0 calc(max(3.2em,48px)/-2);opacity:0;visibility:hidden;color:#fbf5e4;touch-action:none;cursor:grab;transition:opacity .4s,visibility 0s .4s,transform .14s linear}.pg .away.on{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .4s,visibility 0s,transform .14s linear}
 .away.her{color:#ee6244}.away.her[data-who=flora]{color:#f0b43c}.away svg{width:100%;height:100%;fill:currentColor;stroke:rgb(var(--key));stroke-width:3.4;stroke-linejoin:round;paint-order:stroke;transition:transform .2s}.away:hover svg{transform:scale(1.1)}.away .hollow{display:none;fill:rgba(var(--key),.62);stroke:rgb(var(--key));stroke-width:5}.away.behind .full{fill:none;stroke:currentColor;stroke-width:1.9;stroke-dasharray:4.3 2.2;paint-order:normal}.away.behind .hollow{display:block}.away.behind svg{display:block}
 .hud[data-about=drag] .away.on:not(.her) svg{animation:pg-nudge 1.7s ease-in-out 3}
+.hud[data-about=drag] .away.on:not(.her)::before{content:"";position:absolute;inset:-6%;border-radius:50%;border:2px solid currentColor;box-shadow:0 0 0 1.4px rgb(var(--key)),inset 0 0 0 1.4px rgb(var(--key));opacity:0;animation:pg-ping 2.4s ease-out infinite}@keyframes pg-ping{0%{opacity:0;transform:scale(.5)}18%{opacity:1}70%,100%{opacity:0;transform:scale(1.5)}} /* (the words want her moved, and she is not in the picture: over a roof or a tree the little moon alone is overlooked) */
 .lead{position:absolute;left:0;top:0;opacity:0;visibility:hidden;color:#fbf5e4;pointer-events:none;transition:opacity .45s,visibility 0s .45s}.lead.on{opacity:1;visibility:visible;transition:opacity .45s}.lead:not(.on) .go{animation:none}
 .lead .go{position:absolute;left:0;top:0;animation:pg-lead 3.1s cubic-bezier(.45,.05,.35,1) infinite}@keyframes pg-lead{0%{opacity:0;transform:none}14%,24%{opacity:1;transform:none}68%,80%{opacity:1;transform:translate(var(--dx),var(--dy))}93%,100%{opacity:0;transform:translate(var(--dx),var(--dy))}}
 .lead i{position:absolute;left:calc(var(--r)*-1);top:calc(var(--r)*-1);width:calc(var(--r)*2);height:calc(var(--r)*2);box-sizing:border-box;border-radius:50%;border:1.8px solid currentColor;background:rgba(251,245,228,.34)}.lead svg{position:absolute;left:-26px;top:-13px;width:52px;height:65px;filter:drop-shadow(0 2px 3px rgba(var(--halo),.45))}
 .hover{position:absolute!important;left:0;top:0;padding:.24em .6em .32em;opacity:0;transition:opacity .16s;font-size:1.02em;line-height:1;white-space:nowrap}.hover.on{opacity:1}
 
 /* the voice: her lines in a lower corner on a wash that hugs them, prompts on a slip of paper in the middle */
+.pg.done-open .voice{z-index:1} /* (above the shade the plate throws on the picture, or they would seem to be printed a second time, paler) */
 .voice{position:absolute;inset:0;transition:opacity .35s;--vl:calc(var(--sl) + max(26px,5.4vw));--vr:calc(var(--sr) + max(26px,5.4vw));--vb:max(8vh,calc(var(--sb) + 26px))}
 .voice .ln{position:absolute;bottom:var(--vb);max-width:min(34ch,calc(100% - var(--vl) - var(--vr)));width:max-content;font-size:1.86em;line-height:1.3;text-wrap:balance;isolation:isolate;transition:opacity .5s ease,transform .6s ease}
 .voice .ln[data-at~=top]{bottom:auto;top:calc(var(--st) + max(15vh,7.6em))}
+.voice .ln[data-at~=over]{bottom:var(--vo)}.voice .ln.late[data-at~=top]{top:calc(var(--st) + max(7vh,60px))} /* (the row of lamps has gone by then) */
 .voice .ln[data-at^=l]{left:var(--vl)}.voice .ln[data-at^=r]{right:var(--vr)}.voice .ln[data-at~=slim]{max-width:min(21ch,calc(100% - var(--vl) - var(--vr)))}
-/* one ink to a chapter; by day the pale wash is laid on thicker where it has the sea or the land to cover */
-.voice .ln{--w:var(--say-w);--k:.7}.pg[data-tone=night] .voice .ln{--k:.56}.pg[data-tone=night] .voice .bk{filter:blur(.5em)}.pg[data-tone=day] .voice .ln.on-sea{--k:.86}
+/* one ink to a chapter; by day the pale wash is laid on thicker where it has the sea or the land to cover, and takes its colour from the foam. On open water, where it would lie like a stain, the letters are white and the sea under them is a little deeper */
+.voice .ln{--w:var(--say-w);--k:.7}.pg[data-tone=night] .voice .ln{--k:.56}.pg[data-tone=night] .voice .bk{filter:blur(.5em)}.pg[data-tone=day] .voice .ln.on-sea{--k:.82}.pg[data-tone=day] .voice .ln.on-foam{--w:var(--foam)}.pg[data-tone=day] .voice .ln.on-deep{--w:var(--sea-w);--k:.5;color:var(--sea)}.pg[data-tone=day] .voice .ln.on-deep .bk{filter:blur(.6em)}
 .voice .ln{color:var(--say);text-shadow:0 0 .07em rgba(var(--w),.95),0 0 .2em rgba(var(--w),.8),0 0 .5em rgba(var(--w),.6)}
 .voice .ln{transition:opacity .5s ease,transform .6s ease,color 1.1s,text-shadow 1.1s}.voice .bk i{transition:background-color 1.1s} /* (the light may go while she is speaking) */
 .voice .tx{position:relative;display:block}.voice .bk{position:absolute;inset:0;z-index:-1;filter:blur(.34em);animation:pg-in .7s both}.voice .bk i{font-style:inherit;color:transparent;text-shadow:none;background:rgba(var(--w),var(--k));padding:.02em .5em;margin:0 -.5em;-webkit-box-decoration-break:clone;box-decoration-break:clone}.voice .bk i::before{content:attr(data-t)}
@@ -209,7 +215,7 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 .note{position:absolute!important;left:50%;bottom:max(7vh,calc(var(--sb) + 22px));transform:translateX(-50%);padding:.3em .8em .4em;opacity:0;pointer-events:none;transition:opacity .6s;white-space:nowrap}.note.on{opacity:1}
 .pg.menu-open .voice,.pg.menu-open .hint,.pg.menu-open .away,.pg.menu-open .hover,.pg.menu-open .lead{opacity:0!important}.pg.menu-open .hud{opacity:0;visibility:hidden}
 
-@media (max-aspect-ratio:1/1){.pg.done-open .voice{opacity:0}}
+@media (max-aspect-ratio:1/1){.pg.done-open .voice .ln:not([data-at~=over],[data-at~=top]){opacity:0}}
 
 /* pause */
 .pause .wash{background:linear-gradient(to right,rgba(var(--wash),.88) 0,rgba(var(--wash),.72) 40%,rgba(var(--wash),.5) 100%)}
@@ -265,7 +271,7 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 .done .seal{position:absolute;right:1.3em;bottom:1.1em;width:3.5em;height:3.5em;fill:var(--seal);transform:rotate(-5deg)}
 .done.on .seal{animation:pg-stamp .42s cubic-bezier(.2,.9,.3,1) 1s both}@keyframes pg-stamp{0%{opacity:0;transform:rotate(-2deg) scale(1.7)}45%{opacity:1;transform:rotate(-5deg) scale(.95)}100%{opacity:1;transform:rotate(-5deg)}}
 .done .menu{margin-top:1.5em;width:100%;padding-top:.8em;border-top:1px solid rgba(29,44,92,.4)}.done .menu button{text-shadow:none;opacity:1;color:#2b3764;font-size:1.14em}.done .menu button.now{color:var(--ink)}
-.done .menu button.big{text-wrap:balance;font-size:1.5em;color:var(--ink);line-height:1.12;padding-bottom:.4em}.done .menu button.big i{display:inline;opacity:1;font-size:1em;margin-left:0}
+.done .menu .leave{margin-top:.75em}.done .menu button.big{text-wrap:balance;font-size:1.5em;color:var(--ink);line-height:1.12;padding-bottom:.4em}.done .menu button.big i{display:inline;opacity:1;font-size:1em;margin-left:0}
 
 /* the ending */
 .end-s{--fg:#1d2450;--halo:252,240,220;--wash:251,235,212;color:var(--fg)}
@@ -335,5 +341,5 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 .pg.calm *,.pg.calm *::before{animation-duration:.01s!important;animation-delay:0s!important;animation-iteration-count:1!important}
 .pg.calm .screen,.pg.calm .voice .ln,.pg.calm .hud .grp,.pg.calm .hint{transition-property:opacity,visibility}.pg.calm .mark,.pg.calm .walker,.pg.calm .sheet{transition:none!important}
 .pg.calm .voice .w{animation:pg-in .01s both!important}.pg.calm .voice .ln{animation:pg-in .8s both!important}.pg.calm .g-move,.pg.calm .g-ring,.pg.calm .g-press,.pg.calm .g-slide,.pg.calm .g-pulse{animation:none!important}
-.pg.calm .voice .ln.old{transform:none}.pg.calm .voice .bk{animation:none}.pg.calm :is(.g-stick,.g-blink,.g-swing,.g-roll,.lamps .due svg,.lamps .out svg,.ask.call svg,.who button,.away svg,.near .hd svg,.near .ring,.lead .go){animation:none!important}.pg.calm .lamps .out .l-smoke{animation:pg-out 3.4s linear both!important}
+.pg.calm .away::before{animation:none!important;opacity:.9!important}.pg.calm .voice .ln.old{transform:none;animation:pg-gone .5s both!important}@keyframes pg-gone{from{opacity:1}to{opacity:0}}.pg.calm .voice .bk{animation:none}.pg.calm :is(.g-stick,.g-blink,.g-swing,.g-roll,.lamps .due svg,.lamps .out svg,.ask.call svg,.who button,.away svg,.near .hd svg,.near .ring,.lead .go){animation:none!important}.pg.calm .lamps .out .l-smoke{animation:pg-out 3.4s linear both!important}.pg.calm .lamps .stir svg{animation:none!important}.pg.calm .lamps .stir button::before{transform:none;animation:pg-glow 2.4s linear both!important}@keyframes pg-glow{0%,100%{opacity:0}30%,65%{opacity:1}}
 `;

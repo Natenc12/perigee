@@ -1,6 +1,8 @@
 import { DEG, V3, angle, cross, dot, go, lerp, ll, noise3, sat, slerp, smooth, sub, tangent } from '../core/math.ts';
 import type { LevelDef, PropDef } from '../sim/types.ts';
+import type { World } from '../sim/world.ts';
 import { by, trail } from './l01.ts';
+import { lasting } from './l09.ts';
 
 // High Water — teaches nothing new. The moon has drifted close and cannot be sent far; the old island is one hill, with a village drowned at its foot.
 // Everybody has to get up it. The steps are too high for anyone, so the sea has to do the lifting; and each tide that lifts somebody drowns something else.
@@ -38,8 +40,14 @@ const bell = H.at(23, 21.6), gutter = (x: number) => 3.3 - 0.13 * (x - 3);
 const flora = go(HILL, 66, 98), slip = go(HILL, 96, 74), S = site(slip, toward(slip, HILL));   // x runs out along the slip toward the hill
 const lowRoad = [to(flora, slip, 14), go(slerp(flora, slip, 0.36), 95, 2.4), go(slerp(flora, slip, 0.6), 275, 2.4), to(slip, flora, 15.6)];
 const OVER = H.at(2, 6), AWAY = go(HILL, 100, 88), SEAT = H.at(4.2, -5.6);
-/** Somebody stands before the last step, or on the upper raft; somebody is past it; and somebody stands on the lower raft (at either end of it). */
-const LEDGE = [by(H.at(WELL[0], 8.7), 1.8), by(H.at(WELL[0], 5.8), 1.9)].join('|'), UP = 'lamp:step|lamp:bend|lamp:top', DECK = [by(H.at(LIFT[0], 11.5), 1.6), by(H.at(LIFT[0], 14), 1.5)].join('|');
+/** Somebody stands before the last step, or on the upper raft; and somebody is past it. */
+const LEDGE = [by(H.at(WELL[0], 8.7), 1.8), by(H.at(WELL[0], 5.8), 1.9)].join('|'), UP = 'lamp:step|lamp:bend|lamp:top';
+
+/** The sea in the street, before the gate: as long as it stands higher than the yard nobody opens. (She may well be up there by the very tide that would come in.) */
+const FRONT = Yd(GATE, 12), against = (w: World) => w.water.surfaceAt(FRONT) > YARD - 0.1;
+// Who is where, for the prompts: waiting to be lifted; in the yard; and whether somebody can still get to the wheel.
+const open = (w: World) => w.sluices[0].open, inYard = (w: World, id: string) => w.walkers.some((x) => x.id === id && angle(x.pos, H.at(YX, YY)) < (RIN + 0.8) * DEG), onDeck = (w: World, /** or before it, up on the quay; or by the other one */ top = 9) => w.walkers.some((x) => x.state !== 'walk' && !x.vessel && (w.rafts[0].cells.includes(x.on) || angle(x.pos, H.at(LIFT[0], 14)) < (x.state === 'wait' ? 4.6 : 1.6) * DEG || (top > 1 && [8.7, 5.8].some((y) => angle(x.pos, H.at(WELL[0], y)) < 1.9 * DEG))) && x.alt < top);
+const atWheel = (w: World, id: string) => w.walkers.some((x) => x.id === id && w.canWalk(x, w.sluices[0].at));
 
 const P = (kind: string, at: V3, rot: number | V3 = 0, o: Partial<PropDef> = {}): PropDef => ({ kind, at, rot, ...o });
 
@@ -102,7 +110,7 @@ export const L12: LevelDef = {
   walkers: [{ id: 'ebba', at: H.at(-12.8, 11.5), age: 'elder', speed: 1.35 }, { id: 'flora', at: go(flora, 200, 3), age: 'woman', flame: true, speed: 2.25 }],
   boats: [{ id: 'boat', name: "Flora's boat", at: S.at(4), heading: S.at(20) }],
   rafts: [{ id: 'lift', name: 'Lower raft', at: H.at(LIFT[0], LIFT[1]), to: H.at(LIFT[0], LIFT[2]), r: 1.7 }, { id: 'well', name: 'Upper raft', at: H.at(WELL[0], WELL[1]), to: H.at(WELL[0], WELL[2]), r: 1.7 }],
-  sluices: [{ id: 'gate', name: 'Wheel for the gate', at: Yd(GATE - 34, 7.1), from: go(Yd(GATE, 7.45), GATE, 1.2), to: go(Yd(GATE, 7.45), GATE + 180, 1.2), closed: WALL, openH: YARD, w: 2.2, stay: true /* (whoever opened it has to shut it again: she is not to wander off onto a raft) */ }],
+  sluices: [{ id: 'gate', name: 'Wheel for the gate', at: Yd(GATE - 34, 7.1), from: go(Yd(GATE, 7.45), GATE, 1.2), to: go(Yd(GATE, 7.45), GATE + 180, 1.2), closed: WALL, openH: YARD, w: 2.2, hold: against, stay: true /* (whoever opened it has to shut it again: she is not to wander off onto a raft) */ }],
   lamps: [
     { id: 'home', name: 'Flora\'s lamp', at: go(flora, 160, 4.4), lit: true }, { id: 'door', name: 'Yard lamp', at: H.at(-13.2, 14), kind: 'shrine', h: 0.4 }, { id: 'bell', name: 'Bell lamp', at: go(bell, 240, 1.8), h: 0.6 },
     { id: 'quay', name: 'Quay lamp', at: H.at(21.6, PIER), h: 0.75 }, { id: 'step', name: 'Step lamp', at: H.at(-4.4, -1.3), h: 0.6 }, { id: 'bend', name: 'Path lamp', at: H.at(-7.7, -4.6), h: 0.6 }, { id: 'top', name: 'Hilltop lamp', at: H.at(0.4, -6.2), h: 0.6 },
@@ -140,24 +148,29 @@ export const L12: LevelDef = {
     { on: 'lamp:quay', after: 10, unless: 'call:gate|sluice:gate', look: { at: 'gate', zoom: 0.45, secs: 3 }, hint: 'Send Flora to the wheel on the wall.', until: 'call:gate|seconds:10' },
     { on: 'call:gate', after: 0.4, unless: 'sluice:gate', hint: 'The wheel opens the gate. That lets Ebba out, and the sea in.', until: 'sluice:gate|seconds:9' },
     { on: 'sluice:gate', after: 0.6, look: { at: H.at(-3, 19), zoom: 0.42, secs: 3.2 } },
-    { on: 'sluice:gate', after: 5, unless: 'event:douse', hint: 'Shut the gate again before high water.', until: 'seconds:8' },
+    { on: 'sluice:gate', after: 5, unless: 'event:douse', when: (w) => open(w) && !(onDeck(w) && (inYard(w, 'ebba') || inYard(w, 'flora'))) /* (then the one below says what comes first) */, hint: 'Shut the gate again before high water.', until: 'seconds:8' },
     { on: 'event:douse', after: 1, say: 'Over the doorstep again.' }, ...['quay', 'door'].map((id) => ({ on: 'douse:' + id, after: 0.8, unless: 'complete', look: { at: id, zoom: 0.45, secs: 3 } })),
     { on: 'event:douse', after: 3, every: 45, hint: 'Let the sea go down. The gate has to be shut before it comes up again.', until: 'moved|seconds:10' },
-    { on: DECK, after: 1.2, hint: 'Drag the moon back over the town. The raft rises with the sea.', until: 'moved|seconds:12' },
+    // Up on the wall, and the sea stands against the gate.
+    { on: 'time:5', every: 30, when: lasting(5, (w) => against(w) && w.walkers.some((x) => x.state === 'wait' && x.goal?.target === 'gate' && angle(x.pos, w.sluices[0].at) < 5 * DEG)), hint: 'The sea stands against the gate. Drag the moon away from the town, and it can be opened.', until: 'moved|sluice:gate' },
+    // The lower raft. What a high sea would do as things are, before anything else; and what to do, for whoever has stood there for a while.
+    ...['Ebba', 'Flora'].map((n) => ({ on: 'time:5', every: 25, when: lasting(1, (w: World) => open(w) && onDeck(w) && inYard(w, n.toLowerCase())), hint: `Send ${n} out of the yard first. The gate is open, and high water would fill it.`, until: 'sluice:gate|called|seconds:12' })),
+    ...['Flora', 'Ebba'].map((n) => ({ on: 'time:5', every: 25, when: lasting(1, (w: World) => open(w) && onDeck(w) && !inYard(w, 'ebba') && !inYard(w, 'flora') && w.lamps[1].lit && atWheel(w, n.toLowerCase())), hint: `Send ${n} to shut the gate first. High water would fill the yard.`, until: 'call:gate|sluice:gate|seconds:12' })),
+    { on: 'time:5', every: 30, when: lasting(15, (w) => onDeck(w, 0.6) && w.water.surfaceAt(FRONT) < 0.6 && !w.walkers.some((x) => inYard(w, x.id) || (open(w) && atWheel(w, x.id)))), hint: 'The raft lies too low. Drag the moon over the town, and the sea lifts it.', until: 'moved|seconds:12' },
     // The last step. The prompt goes when anybody is sent anywhere else, and comes round again only while somebody still stands there.
     { on: LEDGE, after: 0.5, unless: UP, say: ["The last step is higher than I've ever lifted anybody.", "I'd have to come right down."] },
-    { on: LEDGE, after: 0.7, every: 16, unless: UP, hint: 'Bring the moon closer, right over the raft.', until: 'called|' + UP },
+    { on: LEDGE, after: 0.7, every: 16, unless: UP, when: (w) => !open(w), hint: 'Bring the moon closer, right over the raft.', until: 'called|' + UP },
     { on: 'all-lit', after: 5, unless: 'complete', look: { at: 'finish', zoom: 0.35, secs: 4 }, say: "All seven. But they weren't both up the hill." },
     { on: 'all-lit', after: 8, unless: 'complete', hint: 'Send Ebba and Flora to the top of the hill.', until: 'complete' },
     // The end: the water, while the two of them go to the bench; then the two of them; and a silence before the plate.
-    { on: 'complete', after: 0.65, look: { at: H.at(-2, 20), zoom: 0.4, secs: 3.6 } },   // (later than 0.5, when they are sent to the bench, or that would end the look)
+    { on: 'complete', after: 0.65, look: { at: H.at(-2, 20), zoom: 0.4, secs: 3 } },   // (later than 0.5, when they are sent to the bench, or that would end the look)
     { on: 'complete', after: 0.4, say: 'Everyone got up the hill.' },
-    { on: 'complete', after: 3.9, say: 'They looked at the water for a while.' },
-    { on: 'complete', after: 8.4, say: 'Then they looked at me.' },
-    { on: 'complete', after: 12.8 },   // (nothing: the plate waits for the last of these)
+    { on: 'complete', after: 4.4 /* (by then the picture has come most of the way up to them) */, say: 'They looked at the water for a while.' },
+    { on: 'complete', after: 8.7, say: 'Then they looked at me.' },
+    { on: 'complete', after: 13.1 },   // (nothing: the plate waits for the last of these)
   ],
-  // From the south-west, up the path: the two of them side by side on the bench under the lighthouse, and the moon coming up over the well beside them. From the east one would hide the other.
-  closing: { at: H.at(6.6, -1.2), yaw: -68, tilt: 64 },
+  // First from the south-west, up the path: the town, the water they look at, and the moon coming up over the well. Then, for the line about her, what she sees: the two of them side by side on the bench, and both their faces.
+  closing: { yaw: -34, zoom: 2.1, tilt: 56, first: { at: H.at(6.6, -1.2), yaw: -68, tilt: 64, secs: 8.5 } },
   after: [{ who: 'ebba', to: SEAT, sit: true }, { who: 'flora', to: SEAT, sit: true }],
   // (Onto the raft by a place on it, not by its name or by what comes after: the help reads this, and from the edge of the street she counts as being at the raft.)
   solution: [

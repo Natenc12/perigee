@@ -1,5 +1,7 @@
+import { cellAt, cellDir } from '../core/grid.ts';
 import { DEG, V3, angle, dot, go, lerp, ll, noise3, sat, smooth } from '../core/math.ts';
 import type { LevelDef, PropDef } from '../sim/types.ts';
+import type { World } from '../sim/world.ts';
 import { by, homestead, trail } from './l01.ts';
 
 // The Frozen Sea — teaches: the sea freezes wherever the moon has gone from, at the height it was standing when it froze.
@@ -43,6 +45,23 @@ const lampA = go(strait, 20, 2.2);
 const vantage = ll(29, 5);
 /** Low in the north for the strait, the slip and the harbour, all three: the sea freezes low there. */
 const AWAY = ll(66, 125);
+
+/** For `when`: this has been so for `secs` on end. (Looked at twice a second; every world has its own clock.) */
+export const lasting = (secs: number, so: (w: World) => boolean) => {
+  const of = new WeakMap<World, { t: number; from: number }>();
+  return (w: World) => { let o = of.get(w); if (!o) of.set(w, (o = { t: -1, from: -1 })); if (w.t - o.t >= 0.5) { o.t = w.t; if (!so(w)) o.from = -1; else if (o.from < 0) o.from = w.t; } return o.from >= 0 && w.t - o.from >= secs; };
+};
+// What she stands before, for the prompts: they speak only of what is so just now.
+const sent = (w: World, id: string) => { const g = w.walkers[0].goal; return (g?.then?.target ?? g?.target) === id; }, waits = (w: World, p: V3, r: number) => w.walkers[0].state === 'wait' && angle(w.walkers[0].pos, p) < r * DEG;
+const frozen = (w: World, p: V3) => w.water.open[cellAt(p)] === 0, level = (w: World, p: V3) => (frozen(w, p) ? w.deck[cellAt(p)] : w.water.surfaceAt(p)), away = (w: World, p: V3) => angle(w.moon.dir, p) / DEG;
+const ICE = 60, dam = (w: World) => !w.sluices[0].open, topped = 0.18; // (how far away the moon has to be for the frost; and how high the pool and the dock have to lie)
+const pool = (w: World) => sent(w, 'harbour') && waits(w, B.c, 11), below = (w: World) => sent(w, 'rock') && waits(w, Q.c, 12), upon = (w: World) => angle(w.walkers[0].pos, L.at(2)) < 7.2 * DEG && !w.lamps.find((l) => l.id === 'slip')!.lit;
+/** The water that has only to freeze, and then she can go on. */
+const nextIce = (w: World): V3 | null => { const x = w.walkers[0]; if (x.state !== 'wait' || !x.goal) return null; if (pool(w)) return level(w, B.at(-4, -0.5)) > topped ? B.at(-4, -0.5) : null; if (below(w)) return dam(w) && level(w, Q.c) > topped ? Q.c : null; if (upon(w)) return null; const c = x.path.find((q) => w.wetAt(q) > 0.11); return c === undefined ? null : cellDir(c); };
+/** She can neither get up from here nor back to the wheel. */
+const homeward = (w: World) => w.completeT < 0.6 || w.walkers.every((x) => x.state !== 'swim' && w.canWalk(x, H.door)), stranded = (w: World) => w.completeT < 0.6 || !homeward(w);
+const lostBelow = (w: World) => w.walkers[0].state !== 'swim' && !w.canWalk(w.walkers[0], w.sluices[0].at) && !w.canWalk(w.walkers[0], lampD), noWay = (w: World) => !w.canWalk(w.walkers[0], lampD), shut = lasting(0, noWay);
+const DOCK = by(dock(6.8, 10), 4), PIT = [by(K.at(6.4), 3.4), by(dock(0, 0), 3.6)].join('|');
 
 export const L09: LevelDef = {
   id: 'frozen-sea', n: 9, title: 'The Frozen Sea', year: 'Ebba is forty', palette: 'ice', seed: 63, tide: TIDE,
@@ -97,8 +116,9 @@ export const L09: LevelDef = {
   camera: { at: vantage, zoom: 0 },
   // Flora, who is ten, comes out with her coat on, and they walk home: down the steps, over the ice of the tide that let Ebba up, across to the island. (If it has gone from under them in the meantime they stay on the steps, with the school behind them.)
   after: [
-    { to: H.door, face: rock, pace: 0.8 }, { join: { id: 'flora', at: door, age: 'child', speed: 0.92 }, to: go(H.door, 80, 2.6), face: rock },
-    { to: K.at(2.6, 0.6), face: door }, { who: 'flora', to: K.at(1.6, -1.4), face: K.at(2.6, 0.6) },
+    // (At home they turn round and look back along their own tracks, which come up from the south: and so into the picture.)
+    { to: H.door, face: go(H.door, 155, 30), pace: 0.8 }, { join: { id: 'flora', at: door, age: 'child', speed: 0.8 }, to: go(H.door, 80, 2.6), face: go(H.door, 185, 30) },
+    { to: K.at(2.6, 0.6), face: K.at(14, 2) }, { who: 'flora', to: K.at(1.6, -1.4), face: K.at(14, -3) },
   ],
   props: [
     ...H.props,
@@ -124,23 +144,33 @@ export const L09: LevelDef = {
   ] as PropDef[],
   beats: [
     { on: 'start', after: 0.6, say: ["That winter, wherever I wasn't, the sea stopped.", "It froze where it stood, and it stood where I'd left it."] },
-    { on: 'event:wait', after: 1, unless: 'lamp:strait|call:slip|call:harbour|call:gate', hint: 'Drag the moon away and the sea freezes.', until: 'moved|lamp' },
+    { on: 'event:wait', after: 1, unless: 'lamp:strait|call:slip|call:harbour|call:gate', hint: 'Drag the moon away from her, and the sea freezes behind it.', until: 'moved|lamp' },
+    // Away, but not far enough; and once, after the first bath, what the way there does.
+    { on: 'time:5', every: 14, when: lasting(2, (w) => { const p = nextIce(w); return !!p && !frozen(w, p) && away(w, p) > 25 && away(w, p) < ICE && w.still > 1 && w.still < 25; }), hint: 'Further. The sea does not freeze as near to the moon as that.', until: 'moved|seconds:9' },
+    { on: 'event:swim', after: 4, unless: 'sluice:gate', hint: 'The ice melts wherever the moon passes. Take it round her, not over her.', until: 'seconds:9' },
     { on: [by(ll(-4, -40), 11), by(ll(-9, -12), 7), by(ll(0, 18), 16), by(ll(-25, 32), 14)].join('|') /* out on the sea, whichever way she went */, say: "I've never made anything that lasted till morning." },
-    // The slip, a step at a time: up onto the island first, and the rest of it once she stands there.
+    // The slip, a step at a time: up onto the island first; and for whoever stands there and has not found the rest of it, one half, and then the other. (Not to the far side of the world: the sea stands high there too, and would freeze over the lamp once more.)
     { on: 'event:iced', after: 0.6, every: 30, unless: 'lamp:slip', hint: 'The lamp is under the ice. Tap the island to send her up.', until: 'called|moved|lamp:slip' },
-    { on: by(L.at(2), 7.2), after: 3, every: 30, unless: 'lamp:slip', hint: 'Bring the moon over the lamp and the ice melts. Take it right behind the world and the sea freezes lower.', until: 'lamp:slip|seconds:14' },
+    { on: 'time:5', every: 30, unless: 'lamp:slip', when: lasting(16, (w) => upon(w) && frozen(w, lampC) && level(w, lampC) > SLIP + 0.3), hint: 'The ice lies too high here. Bring the moon over the lamp, and it melts.', until: 'moved|lamp:slip|seconds:14' },
+    { on: 'time:5', every: 30, unless: 'lamp:slip', when: lasting(10, (w) => upon(w) && !frozen(w, lampC) && away(w, lampC) < ICE), hint: 'Now the lamp is under water. Take the moon out to the edge of the world, and the sea freezes lower.', until: 'lamp:slip|seconds:14' },
+    // The harbour: it is the pool that counts, and not the sea outside.
+    { on: 'time:5', unless: 'lamp:harbour', when: lasting(17, (w) => pool(w) && level(w, B.at(-4, -0.5)) < topped), look: { at: B.c, zoom: 0.8, tilt: 24, secs: 5 }, mark: B.at(-4, -0.5), hint: 'The pool in the harbour has to freeze, and it lies too low for her.', until: 'moved|lamp:harbour|seconds:12' },
+    { on: 'time:5', every: 40, unless: 'lamp:harbour', when: lasting(36, (w) => pool(w) && level(w, B.at(-4, -0.5)) < topped), hint: 'Bring the moon over the harbour. The sea comes in at the mouth, and the pool keeps it.', until: 'moved|lamp:harbour|seconds:14' },
+    { on: 'time:5', every: 30, unless: 'lamp:harbour', when: lasting(12, (w) => pool(w) && level(w, B.at(-4, -0.5)) >= topped && !frozen(w, B.at(-4, -0.5)) && away(w, B.c) <= 25), hint: 'The pool is full. Take the moon away, and it freezes as it stands.', until: 'moved|lamp:harbour|seconds:14' },
     { on: 'event:swim|event:flee|lamp:slip', after: 0.8, unless: 'sluice:gate', say: 'I came back to see how she was, and it melted.' },
     { on: 'event:saving', after: 0.3, every: 40, say: "Not that one yet. She's fetching Flora on the way home." },
     { on: 'lamps:4', after: 5, say: 'Flora was at the school on the Rock.', look: { at: K.at(3), zoom: 0.6, secs: 5 } },
     // The Rock. First what is wrong, then why, and only then, for whoever still stands there, what to do about it.
-    { on: by(dock(6.8, 10), 4), after: 0.6, say: 'The steps only come down as far as high water.', look: { at: dock(0, 0), zoom: 0.8, tilt: 24, secs: 6 } },
-    { on: by(dock(6.8, 10), 4), after: 7, unless: 'sluice:gate', say: 'Somebody had left the gate open. I expect it was me.', look: { at: 'gate', zoom: 0.95, tilt: 24, secs: 7 } /* (from so high that one sees into the dock, and that it is open) */ },
-    { on: by(dock(6.8, 10), 4), after: 17, every: 45, unless: 'sluice:gate|lamp:rock', hint: 'Tap the wheel where the lanterns end and she will shut the gate.', until: 'call:gate|sluice:gate', look: { at: 'gate', zoom: 0.95, tilt: 24, secs: 8 } },
+    { on: DOCK, after: 0.6, unless: 'lamp:rock', when: shut, say: 'The steps only come down as far as high water.', look: { at: dock(0, 0), zoom: 0.8, tilt: 24, secs: 6 } },
+    { on: DOCK, after: 7, unless: 'sluice:gate|lamp:rock', when: shut, say: 'Somebody had left the gate open. I expect it was me.', look: { at: 'gate', zoom: 0.95, tilt: 24, secs: 7 } /* (from so high that one sees into the dock, and that it is open) */ },
+    { on: 'time:5', every: 45, unless: 'sluice:gate|lamp:rock', when: lasting(15, (w) => w.litCount > 3 && w.walkers[0].state !== 'walk' && angle(w.walkers[0].pos, Q.c) < 12 * DEG /* (she waits further out than DOCK reaches) */ && noWay(w) && w.canWalk(w.walkers[0], w.sluices[0].at)), mark: dock(7.6, -40), hint: 'Tap the wheel where the lanterns end and she will shut the gate.', until: 'call:gate|sluice:gate', look: { at: 'gate', zoom: 0.95, tilt: 24, secs: 8 } },
     { on: 'sluice:gate', after: 1, unless: 'lamp:rock', say: 'Now it would keep whatever I brought it.' },
-    { on: 'sluice:gate', after: 32, unless: 'lamp:rock', hint: 'The sea has to freeze high. Bring the moon over the Rock, then take it right behind the world.', until: 'lamp:rock|seconds:14' },
+    { on: 'time:5', every: 30, unless: 'lamp:rock', when: lasting(17, (w) => below(w) && dam(w) && level(w, Q.c) < topped), mark: Q.c, hint: 'The dock lies too low for the steps. Bring the moon over the Rock, and it fills.', until: 'moved|lamp:rock|seconds:14' },
+    { on: 'time:5', every: 30, unless: 'lamp:rock', when: lasting(12, (w) => below(w) && dam(w) && level(w, Q.c) >= topped && !frozen(w, Q.c) && away(w, Q.c) <= 25), hint: 'The dock is full. Take the moon to the other side of the world, and it freezes as it stands.', until: 'moved|lamp:rock|seconds:14' },
     // Now and then a wave carries her in over the quay, and leaves her on the steps with the gate still open and the wheel on the other side. The far side of the world gets her out: the sea stands high there too, and freezes so.
-    { on: [by(K.at(6.4), 3.4), by(dock(0, 0), 3.6)].join('|'), after: 9, every: 40, unless: 'sluice:gate|lamp:rock', hint: 'She is cut off. Bring the moon over her, then take it right behind the world.', until: 'sluice:gate|lamp:rock|seconds:20' },
-    { on: 'complete', after: 0.4, say: ['Flora already had her coat on.', 'They walked home over a tide that was hours old.'] },
+    { on: PIT, every: 40, unless: 'sluice:gate|lamp:rock', when: lasting(9, lostBelow), hint: 'She is cut off down there. Bring the moon over her, then take it to the other side of the world.', until: 'sluice:gate|lamp:rock|seconds:20' },
+    { on: 'complete', after: 0.4, say: 'Flora already had her coat on.' }, // (the next one while she still speaks: by then they are on their way, or the moon has come back and there is none)
+    { on: 'complete', after: 3.2, when: homeward, say: 'They walked home over a tide that was hours old.' }, { on: 'complete', after: 3.2, when: stranded, say: "I'd come back too soon. They had to wait for the ice." },
   ],
   solution: [
     { wait: 6 }, { call: 'strait' }, { wait: 5 }, { moon: ll(0, -130) }, { until: 'lit:strait', max: 30 },

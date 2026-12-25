@@ -50,7 +50,7 @@ export const L02: LevelDef = {
     { id: 'a', at: go(step, OUT + 90, 2), h: 3 }, { id: 'b', at: go(gate, OUT + 180, 2.2), kind: 'stone', h: 3 }, { id: 'c', at: rim(MILL, 87.6), kind: 'stone', h: 3 },
     { id: 'd', at: rim(PINES, 87.8), kind: 'stone', h: 3 }, { id: 'e', at: farLamp, h: 3 },
   ],
-  camera: { at: VIEW, zoom: 0, tilt: 38, yaw: 28.3 }, closing: { yaw: 262, zoom: 1.6, tilt: 52 },   // round to her front: she waves, and from behind nobody would know it
+  camera: { at: VIEW, zoom: 0, tilt: 38, yaw: 28.3 }, closing: { yaw: 262, zoom: 1.6, tilt: 52, moon: false },   // round to her front, wherever I am: she waves, and from behind nobody would know it
   props: [
     ...H.props, ...posts,
     { kind: 'scarecrow', at: H.at(292, 10.8), rot: 180 },
@@ -74,9 +74,9 @@ export const L02: LevelDef = {
     { on: 'event:wait', after: 0.5, unless: 'moved', look: { at: spoke(4), zoom: 0.175, secs: 300 } }, // her, the gap, and the whole of the moon to take hold of (any nearer the shore, and a phone on its side cannot hold all three)
     { on: 'event:wait', after: 1.6, unless: 'moved', say: "That's the other high water, on her road. I'm nowhere near it." },
     { on: 'event:wait', after: 5, unless: 'moved', hint: 'Drag the moon. The dashed ring will show where the sea lies lowest.', until: 'moved' }, // read before the ring is there, and gone when it is
-    { on: by(rim(14), 5.5), say: 'A quarter of the way round from me, the sea lies down. It makes a ring. Somebody put a road on it.' }, // just past the arch: with the road under, that is as far as she gets
-    { on: by(under, 11.5), unless: 'complete', look: { at: farLamp, zoom: 0.6, secs: 12 } }, // down beside her before she has lit it: she waves at once
-    { on: 'complete', after: 1.3, say: ['She waved tonight.', 'At the lamp, I think.'] },
+    { on: by(rim(14), 5.5), say: 'A quarter of the way round from me, the sea lies down. It makes a ring. Somebody put a road on it.', ring: 12 }, // just past the arch: with the road under, that is as far as she gets
+    { on: by(under, 11.5), unless: 'complete', look: { at: farLamp, zoom: 1.1, tilt: 52, secs: 9 } }, // down beside her before she has lit it: she waves at once
+    { on: 'complete', after: 3.2, say: ['She waved tonight.', 'At the lamp, I think.'] },
   ],
   // Off to one side of the spoke; then over the house, and the rim road comes up all at once; then off to the side again.
   solution: [

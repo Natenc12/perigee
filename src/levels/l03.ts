@@ -103,6 +103,9 @@ export const L03: LevelDef = {
     { on: 'lamp:bell', after: 2.4, unless: 'complete', look: { at: 'slip', zoom: 0.6, secs: 5 } }, // (close enough that the moon, who has to be over the house for this, stands above the picture and not in front of it)
     { on: 'complete', after: 1.4, say: ["She keeps a tally on the door of the lamps she's lit.", "There isn't a column for me."] },
   ],
+  // Up the slip and home, and there she stands beside the door they speak of, with her back to it. (From the other islands it is too far for a last line: there she stays by the lamp.)
+  after: [{ to: go(go(H.house, 158, 3), 68, 1.9), face: go(H.house, 158, 30), within: 40 }],
+  closing: { yaw: 0, tilt: 76, zoom: 1.5 }, // the front of the house, and her in front of it, looking out; near and low enough to see the door under its eaves
   solution: [
     { call: 'slip' }, { wait: 2 }, { moon: farHarbour }, { until: 'lit:slip', max: 20 },
     { call: brow, wait: 30 }, { call: 'chapel' }, { until: 'lit:chapel', max: 30 }, { call: landing, wait: 30 },

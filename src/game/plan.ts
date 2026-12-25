@@ -2,22 +2,26 @@
 // no camera, no screen. tools/help.mjs plays every chapter with nothing but these answers.
 //
 // Two sources. For a way on foot it reckons: under which moon will the calm sea leave a dry path from her feet to that lamp, and every lit lamp above water?
-// (The sea is taken where it would settle; nothing is simulated.) For what no single moon can do, such as boats, wheels, a whale, a walk in the shade, it reads
-// the chapter's own solution, and keeps its finger at the place where the player is.
+// (The sea is taken where it would settle.) For what no single moon can do, such as boats, wheels, a whale, a walk in the shade, it reads the chapter's
+// own solution, and keeps its finger at the place where the player is. What it is about to ask for is then rehearsed on a second sea (foresee.ts): if a lamp
+// would go out for it, or somebody get wet, it looks for another way, and where there is none it says so.
 import { CELLS, R, cellAt, grid } from '../core/grid.ts';
-import { DEG, V3, add, angle, clamp, dot, go, norm, scale, slerp, turnToward } from '../core/math.ts';
+import { DEG, V3, add, angle, clamp, cross, dot, go, norm, scale, slerp, turnToward } from '../core/math.ts';
 import { check } from '../sim/bot.ts';
-import { type Enter, findPath } from '../sim/path.ts';
+import { type Enter, LEVEL, findPath } from '../sim/path.ts';
 import type { BotStep } from '../sim/types.ts';
 import { P2 } from '../sim/water.ts';
 import type { Walker, Whale, World } from '../sim/world.ts';
+import { Foresight, type Loss, type Stage } from './foresee.ts';
 
 export interface Answer {
   /** 'send' somebody somewhere · put the 'moon' somewhere · the way is open: just 'go' · nothing to do but 'watch' */ kind: 'send' | 'moon' | 'go' | 'watch';
   /** index of the walker it is about */ who: number;
   /** what she is to be sent to (send, go) */ to?: string | V3;
   /** the thing it is all about: gets the ring */ at: V3; id?: string;
-  moon?: V3; near?: number; /** the place moves on ahead of her as she walks (Planner.shade) */ lead?: boolean; /** she stands on a raft and has first to get off it */ raft?: boolean; /** she is only to be got out of the way of what comes next */ back?: boolean; /** her lantern is out, and this is where she gets a light */ fire?: boolean; /** places to pass over on the way, without stopping */ via?: V3[];
+  moon?: V3; near?: number; /** the place moves on ahead of her as she walks (Planner.shade) */ lead?: boolean; /** she stands on a raft and has first to get off it */ raft?: boolean; /** she is only to be got out of the way of what comes next */ back?: boolean; /** she is not to be sent yet: she has only just been got out of the way, or the sea has first to be got away from a door */ late?: boolean; /** her lantern is out, and this is where she gets a light */ fire?: boolean; /** places to pass over on the way, without stopping */ via?: V3[];
+  /** it does not get her there yet, only nearer */ part?: boolean;
+  /** what this will cost, and it is to be said with it: lamps that go out for it, and whoever gets wet (their ids) */ price?: string[]; /** who gets wet if the moon does not go round as she is shown */ risk?: string[];
 }
 interface Act { do: 'call' | 'moon' | 'near' | 'until'; to?: string | V3; who: string; /** a wheel: how its door is to stand when it has been turned */ want?: boolean; moon?: V3; near?: number; /** only passed over */ via?: boolean; /** …and how long it stays there */ stay?: number; cond?: string; /** turns true for good */ done?: () => boolean }
 interface Leg { lamp: string | null; acts: Act[]; p: number; over: boolean; /** where the moon was left by what came before */ before: Act | null }
@@ -60,16 +64,18 @@ export class Calm {
   solid(c: number) { const w = this.w; if (!w.def.ice) return false; const D = this.D, k = c * 3, q = D[k] * this.m[0] + D[k + 1] * this.m[1] + D[k + 2] * this.m[2]; return (q < this.ice - 0.02 && this.still(c) - w.water.bed[c] > 0.03) || (w.water.open[c] === 0 && q < this.thaw - 0.02); }
   floor(c: number) { const w = this.w, b = w.water.bed[c]; let f = b; const r = this.deckOf[c]; if (r >= 0) f = Math.max(f, this.rafts[r]); if (this.open.length && this.open[c]) { const x = w.blooms[this.open[c] - 1].cells.find((x) => x.c === c); if (x) f = Math.max(f, x.h); } if (w.def.ice && this.solid(c)) f = Math.max(f, w.water.open[c] === 0 ? w.deck[c] : this.still(c)); return f; }
   wet(c: number) { return this.w.def.ice && this.solid(c) ? 0 : this.still(c) - this.floor(c); }
+  /** …and how deep, did no bank hold it back: a swell comes over one that a calm sea stays behind. */
+  brim(c: number) { return Math.max(this.raw(c), this.still(c)) - this.floor(c); }
   douses(l: { cell: number; ground: number; h: number }, slack = 0.05) { return this.still(l.cell) > l.ground + l.h - slack; }
   /** Dry as things are, but only because a door is shut: with it open the sea would come in on them. */
   kept(c: number, h: number) { return this.raw(c) > h && this.still(c) <= h; }
   /** …or has the lamp under its ice, where no hand can reach it? */
   buries(l: { cell: number; ground: number; h: number }) { return this.solid(l.cell) && this.floor(l.cell) > l.ground + Math.min(l.h, 0.5); }
-  /** Walk outward from a cell over everything dry enough. How near does she get to the goal? 0 = there. */
+  /** Walk outward from a cell over everything dry enough. How near does she get to the goal? 0 = there, and on a level with it, as in path.ts: in the street under the wall she is not at the wheel on top of it. (What floats lies at no level.) */
   reach(from: number, goal: V3, r: number, lim: number, ebb: number): number {
-    const g = grid(), D = this.D, w = this.w, Q = this.queue, M = this.mark, gen = ++this.gen, near = 2 - 2 * Math.cos(r / R); let a = 0, b = 0, best = 9; if (this.wet(from) > 0.1) return 9; Q[b++] = from; M[from] = gen;
+    const g = grid(), D = this.D, w = this.w, Q = this.queue, M = this.mark, gen = ++this.gen, near = 2 - 2 * Math.cos(r / R), end = cellAt(goal), level = r > 1 ? NaN : this.floor(end); let a = 0, b = 0, best = 9; if (this.wet(from) > 0.1) return 9; Q[b++] = from; M[from] = gen;
     while (a < b) {
-      const c = Q[a++], k = c * 3, x = D[k] - goal[0], y = D[k + 1] - goal[1], z = D[k + 2] - goal[2], d = x * x + y * y + z * z; if (d < best) best = d; if (d <= near) { this.stop = c; return 0; } const fa = this.floor(c);
+      const c = Q[a++], k = c * 3, x = D[k] - goal[0], y = D[k + 1] - goal[1], z = D[k + 2] - goal[2], d = x * x + y * y + z * z; if (d < best) best = d; const fa = this.floor(c); if (c === end || (d <= near && !(Math.abs(fa - level) > LEVEL))) { this.stop = c; return 0; }
       for (let e = 0; e < 8; e++) { const q = g.nb8[c * 8 + e]; if (q < 0 || M[q] === gen || w.block[q]) continue; const fb = this.floor(q), rise = fb - fa; if (fb < ebb && !w.dyn[q]) { M[q] = gen; continue; } if ((rise > 0 ? rise : -rise * (w.dyn[c] | w.dyn[q] ? 0.8 : 1)) > SLOPE * g.nbDist[c * 8 + e] + 0.02) continue; if (this.wet(q) > lim) { M[q] = gen; continue; } M[q] = gen; this.came[q] = c; Q[b++] = q; }
     }
     return Math.sqrt(best);
@@ -97,7 +103,7 @@ export class Calm {
 export class Planner {
   private legs: Leg[] = []; private cranked = new Map<string, boolean>();
   constructor(private w: World) {
-    const me = w.walkers[0].id, doors = new Map((w.def.sluices ?? []).map((x) => [x.id, !!x.open])); let acts: Act[] = []; let before: Act | null = null; const end = (lamp: string | null) => { this.legs.push({ lamp, acts, p: 0, over: false, before }); before = last(acts, (a) => a.do === 'moon') ?? before; acts = []; }, lit = (id: string) => w.lamps.some((l) => l.id === id);
+    this.trial = new Foresight(w); const me = w.walkers[0].id, doors = new Map((w.def.sluices ?? []).map((x) => [x.id, !!x.open])); let acts: Act[] = []; let before: Act | null = null; const end = (lamp: string | null) => { this.legs.push({ lamp, acts, p: 0, over: false, before }); before = last(acts, (a) => a.do === 'moon') ?? before; acts = []; }, lit = (id: string) => w.lamps.some((l) => l.id === id);
     for (const s of w.def.solution as BotStep[]) {
       if ('moon' in s) acts.push({ do: 'moon', moon: s.moon, who: me, via: s.settle !== undefined && s.settle < 0.5, stay: s.settle }); else if ('near' in s && typeof s.near === 'number') acts.push({ do: 'near', near: s.near, who: me });
       else if ('call' in s) { const who = s.who ?? me, to = s.call, was = typeof to === 'string' ? doors.get(to) : undefined, want = was === undefined ? undefined : !was; if (want !== undefined) doors.set(to as string, want); acts.push({ do: 'call', to, who, want }); if (s.wait) { if (typeof to === 'string' && lit(to)) { acts.push({ do: 'until', cond: 'lit:' + to, who }); end(to); } else acts.push({ do: 'until', who, done: () => this.arrived(who, to) }); } }
@@ -119,11 +125,11 @@ export class Planner {
     const m = this.w.moon; switch (a.do) { case 'call': { const s = a.want === undefined ? undefined : this.w.sluices.find((x) => x.id === a.to), g = this.body(a.who).goal; return s ? s.open === a.want || g?.target === s.id || g?.then?.target === s.id /* (whoever turned it, and whenever: to turn it again would undo it) */ : this.heads(a.who, a.to!); } case 'moon': return angle(m.dir, a.moon!) < THERE * 1.1; case 'near': return Math.abs(m.nearTarget - a.near!) < 0.12; default: return a.done ? a.done() : check(this.w, a.cond!); }
   }
   /** The part of the solution that matters now: the one for the lamp somebody is waiting for, or the first that has not been played yet. */
-  private leg(lamp?: string): Leg | null {
+  private leg(lamp?: string, /** who is waiting for it */ who?: string): Leg | null {
     const w = this.w, dark = (l: Leg) => (l.lamp ? w.lamps.some((x) => x.id === l.lamp && !x.lit && !w.saved(x)) : !w.complete); if (lamp) {
       const l = this.legs.find((x) => x.lamp === lamp && !x.over) ?? last(this.legs, (x) => x.lamp === lamp);
       // Something that takes two waits its turn: the other one has to be through with what comes before it, or she is sent to and fro between the two for ever.
-      const two = l && new Set(l.acts.filter((a) => a.do === 'call').map((a) => a.who)).size > 1, before = two ? this.legs.slice(0, this.legs.indexOf(l)).find((x) => !x.over && !!x.lamp && dark(x)) : undefined; if (before) return before; if (l) return l;
+      const two = l && new Set([...l.acts.filter((a) => a.do === 'call').map((a) => a.who), who ?? l.acts[0].who] /* (or one, and she is not the one) */).size > 1, before = two ? this.legs.slice(0, this.legs.indexOf(l)).find((x) => !x.over && !!x.lamp && dark(x)) : undefined; if (before) return before; if (l) return l;
     }
     // What the sea has put out again comes first, in its old place in the order (unless the script means to come back to it later).
     for (const l of this.legs) if (l.over && l.lamp && dark(l) && !this.legs.some((o) => o.lamp === l.lamp && !o.over)) l.over = false;
@@ -138,7 +144,7 @@ export class Planner {
   /** Who is waiting for the sea, or has been sent and stands still. The one the player is with comes first. */
   private waiting(): number { const W = this.w.walkers, a = this.w.active, on = (x: Walker, i: number) => !!x.goal && !this.hopeless(x) && (x.state === 'wait' || !!x.vessel || this.stalled(i)); return on(W[a], a) ? a : W.findIndex(on); }
   /** What was advised for this errand has been done, twice, and she stands there still: it cannot be the next thing to do. Until another lamp burns, the script's own order counts. */
-  private vain = new Map<string, number>(); private vainAt = -1; /** for whose sake the last answer was given */ private whose = -1;
+  private vain = new Map<string, number>(); private vainAt = -1; private vainT = -9; /** for whose sake the last answer was given */ private whose = -1;
   private hopeless(b: Walker) { const g = b.goal; return !!g && (this.vain.get(b.id + str(g.then?.target ?? g.target)) ?? 0) >= 2; }
   private aim(b: Walker): string | undefined { const t = b.goal?.then?.target ?? b.goal?.target; return this.w.lamps.some((l) => l.id === t && !l.lit) ? t : undefined; }
   /** the lamps that were burning a moment ago */ private burns = new Set<string>(); /** …and those that ever have */ private once = new Set<string>();
@@ -152,21 +158,60 @@ export class Planner {
     w.walkers.forEach((x, i) => { const q = (this.been[i] ??= { p: x.pos, t: w.t }); if (!x.goal || angle(x.pos, q.p) * R > 0.8) this.been[i] = { p: x.pos, t: w.t }; });
     // Each time a lamp is lit, one piece of the script is done with: one that comes again later is still to come.
     for (const x of w.lamps) if (x.lit !== this.burns.has(x.id)) { if (!x.lit) this.burns.delete(x.id); else { this.burns.add(x.id); this.once.add(x.id); const L = this.legs.filter((l) => l.lamp === x.id && !l.over), l = L.find((l) => l === this.now) ?? L.reduce<Leg | undefined>((p, q) => (!p || q.p > p.p ? q : p), undefined); if (l) l.over = true; } }
-    const i = this.waiting(), b = w.walkers[i < 0 ? w.active : i], l = this.leg(b.goal && !this.hopeless(b) ? this.aim(b) : undefined); if (l !== this.now) { this.now = l; if (l) { l.p = 0; this.arm(l); } } if (!l) return;
+    const i = this.waiting(), b = w.walkers[i < 0 ? w.active : i], l = this.leg(b.goal && !this.hopeless(b) ? this.aim(b) : undefined, b.id); if (l !== this.now) { this.now = l; if (l) { l.p = 0; this.arm(l); } } if (!l) return;
     for (let n = 0; n < 12 && l.p < l.acts.length; n++) {
       const a = l.acts[l.p]; if (a.do !== 'until') { // what comes before a thing that is already so need not be done, unless it sends somebody else somewhere
         const q = l.acts.findIndex((x, k) => k > l.p && x.do === 'until'); if (q > 0 && this.met(l.acts[q]) && !l.acts.slice(l.p, q).some((x) => x.do === 'call' && (x.who !== l.acts[q].who || typeof x.to !== 'string' || w.sluices.some((s) => s.id === x.to)) && !this.met(x))) { l.p = q + 1; this.arm(l); continue; }
       }
       // One moon after another, with a pause between: something afloat is being led along by them, and has to have time to follow.
-      if (a.do === 'moon' && !a.via && (a.stay ?? 0) >= 0.5 && l.acts[l.p + 1]?.do === 'moon') { if (!this.met(a)) this.since = -1; else { if (this.since < 0) this.since = w.t; const s = w.t - this.since, afloat = [...w.boats, ...w.whales].some((v) => v.rider === a.who && Math.abs(v.v) > 0.2); if (s < a.stay! || (afloat && s < a.stay! + 7)) break; } }
+      if (a.do === 'moon' && !a.via && (a.stay ?? 0) >= 0.5 && l.acts[l.p + 1]?.do === 'moon') { if (!this.met(a)) this.since = -1; else { const ride = [...w.boats, ...w.whales].find((v) => v.rider === a.who), afloat = !!ride && Math.abs(ride.v) > 0.2; if (this.since < 0) this.since = ride ? w.t : this.calm; /* (a basin has been filling for as long as she has stood over it, whoever was sent about meanwhile) */ const s = w.t - this.since; if (s < a.stay! || (afloat && s < a.stay! + 7)) break; } }
       if (!this.met(a) && !(a.via && l.acts[l.p + 1]?.do === 'moon' && this.met(l.acts[l.p + 1]))) break; l.p++; this.arm(l);
     }
   }
   private since = -1; /** how often a whale has been asked to come closer in, on this piece of the way */ private coax: { leg: Leg | null; n: number } = { leg: null, n: 0 };
   private arm(l: Leg) { this.since = -1; const a = l.acts[l.p], t = a?.do === 'call' && typeof a.to === 'string' ? a.to : ''; const s = this.w.sluices.find((x) => x.id === t); if (s) this.cranked.set(t, s.open); }
 
-  /** Work the answer out, a few milliseconds at a time. */
+  /** Work the answer out, a few milliseconds at a time. Asked again before anything has changed, it is the same: what has been tried in vain is only counted between one answer and the next. */
   *answer(): Generator<void, Answer | null> {
+    const w = this.w, S = this.given; if (S && w.t - S.t < (S.a.kind === 'watch' ? 1 : 9) && S.is === this.stand() && w.walkers.every((x, i) => x.t > w.t - S.t - 0.05 /* (and has not been anywhere in between) */ && angle(x.pos, S.at[i]) * R < 0.5) && angle(w.moon.target, S.moon) < 0.03) return S.a;
+    let a = yield* this.find(); if (!a) return null; a = this.first(a) ?? a; if (a.kind === 'moon') a = yield* this.priced(a);
+    // She stands there already, and has only not been long enough.
+    if (a.kind === 'moon' && !a.lead && !a.via && angle(a.moon ?? w.moon.dir, w.moon.target) < 0.05 && Math.abs((a.near ?? w.moon.nearTarget) - w.moon.nearTarget) < 0.05) a = { kind: 'watch', who: a.who, at: a.at, id: a.id }; this.given = { a, t: w.t, is: this.stand(), at: w.walkers.map((x) => x.pos), moon: w.moon.target }; return a;
+  }
+  private given: { a: Answer; t: number; is: string; at: V3[]; moon: V3 } | null = null;
+  private stand() { const w = this.w, g = (b: Walker) => b.goal?.target ?? b.goal?.at.map((x) => x.toFixed(1)); return [w.lamps.map((l) => +l.lit), w.sluices.map((s) => [+s.open, s.k.toFixed(1)]), w.walkers.map((b) => [b.vessel, +b.flame, g(b)]), w.boats.map((b) => +b.afloat), w.whales.map((h) => +h.stranded), w.moon.nearTarget.toFixed(1)].join('|'); }
+  /** Nobody sets out for a thing she has not been sent to, however well the moon may stand for it: she is sent first, and then the sea is moved for her. */
+  private first(a: Answer): Answer | null {
+    const w = this.w, b = w.walkers[a.who]; if (a.kind !== 'moon' || a.lead || a.raft || a.late || b.vessel || !a.id || w.lamps.some((l) => l.id === a.id && (l.lit || w.saved(l)))) return null;
+    const dark = (id?: string) => w.lamps.some((l) => l.id === id && !l.lit); if (b.goal && !(dark(a.id) && dark(this.aim(b)) && this.aim(b) !== a.id) /* (she is waiting for another) */) return null;
+    const to = a.to ?? a.id, q = this.place(to); if (!q) return null; if (angle(q, b.pos) * R > 1.1 || b.goal) return { kind: 'send', who: a.who, to, at: a.at, id: a.id };
+    // She is there, and has turned the wheel (sent there once more she would only turn it back): then it is for where she goes from here.
+    const l = this.legs.filter((x) => !x.over).flatMap((x) => x.acts).filter((x) => x.do === 'call' && x.who === b.id).map((x) => w.lamps.find((y) => y.id === x.to && !y.lit)).find((x) => x); return l ? { kind: w.canWalk(b, l.at) ? 'go' : 'send', who: a.who, to: l.id, at: l.at, id: l.id } : null;
+  }
+  /** The sea on which every moon is tried out before it is asked for. */ private trial: Foresight;
+  /** The world it was made for is gone. */
+  dispose() { this.trial.dispose(); }
+  /** What would go out for this, or get wet. Not even tried where the water stays well clear of everything. */
+  private *cost(S: Stage[], sure = false): Generator<void, Loss[]> {
+    const w = this.w, m = w.moon, C = new Calm(w), T: Stage[] = [{ moon: m.dir, near: m.near }, ...S], folk = w.walkers.filter((x) => !x.vessel).flatMap((x) => [cellAt(x.pos), ...(x.goal ? x.path.filter((_, k) => k >= x.pi && k % 3 === 0) : [])]) /* (where they stand, and where they are just now going) */, lit = w.lamps.filter((l) => l.lit); yield;
+    let near = !!w.def.ice /* (it may give way under her) */; for (let i = 1; i < T.length && !near; i++) for (const k of [0.25, 0.5, 0.75, 1]) { C.set(norm(slerp(T[i - 1].moon, T[i].moon, k)), T[i].near); if (lit.some((l) => C.douses(l, 0.6)) || folk.some((c) => C.brim(c) > -0.7)) { near = true; break; } } yield; return near ? yield* this.trial.through(S, sure) : [];
+  }
+  /** What is asked for is tried first. If something would go out for it, or somebody get wet, then she is sent out of the way, or the moon goes round about, or to another place that does as well; and where nothing of this helps, it is said. */
+  private *priced(a: Answer): Generator<void, Answer> {
+    const w = this.w, m = w.moon, b = w.walkers[a.who]; if (a.lead) return a; const end: Stage = { moon: a.moon ?? m.dir, near: a.near ?? m.near }, /** (a hand has first the one and then the other) */ by = (via: V3[]) => [...via, ...(a.moon && a.near !== undefined ? [a.moon] : [])].map((moon) => ({ moon, near: m.near })).concat(end), who = (id: string) => w.walkers.findIndex((x) => x.id === id);
+    const all = yield* this.cost(by(a.via ?? [])), L = all.filter((q) => !q.just); if (!L.length) return a; /** so many more are tried at the most: somebody is waiting for the answer */ let left = 5; if (a.moon && a.near !== undefined && !(yield* this.cost([{ moon: m.dir, near: end.near }, end], true)).length) return { ...a, moon: undefined, via: undefined }; const lamps = L.filter((q) => who(q.id) < 0);
+    // Only in passing, and not where she comes to stand: then by another way.
+    if (!a.via && a.moon && !w.def.ice && L.every((q) => q.left > 0.3)) for (const q of this.round(end.moon)) { if (left < 2) break; { const C = new Calm(w); C.set(q, m.near); yield; if (w.lamps.some((l) => l.lit && C.douses(l)) || w.walkers.some((x) => !x.vessel && C.wet(cellAt(x.pos)) > 0.1)) continue; } left--; const V = yield* this.cost(by([q]), true); if (!V.length) { const F = all.filter((x) => who(x.id) >= 0).map((x) => x.id); return { ...a, via: [q], ...(F.length ? { risk: F } : {}) }; } }
+    // Another place, from which the road is as good.
+    if (lamps.length && !b.vessel && a.id && !w.sun?.scorch) { const g = b.goal, at = g?.at ?? a.at, l = w.lamps.find((x) => x.id === (g?.target ?? a.id)), duds = [end]; for (; left > 0; left--) { const s = yield* this.search(b, at, l ? REACH : w.boats.some((x) => x.id === (g?.target ?? a.id)) ? 1.05 : 0.8, null, l, duds.map((d) => ({ key: '', ...d })), 9), q = s && { moon: s.moon ?? m.dir, near: s.near ?? m.near }; if (!q) break; if (!(yield* this.cost([q], true)).length) return { ...a, moon: undefined, near: undefined, via: undefined, ...s }; duds.push(q); } }
+    if (!a.late) for (const q of L) { const i = who(q.id), x = w.walkers[i]; if (i < 0 || w.rafts.some((r) => r.cells.includes(cellAt(x.pos)))) continue; const C = new Calm(w); C.set(end.moon, end.near); yield; const to = this.refuge(C, x, end.near, 1.2, 0.5); if (to) { this.then = { a, t: w.t, moon: m.dir, who: i, to, n: 1 }; return { kind: 'send', who: i, to, at: to, back: true }; } }
+    return { ...a, price: all.map((q) => q.id) };
+  }
+  /** Ways round, instead of straight there. */
+  private round(to: V3): V3[] {
+    const m = this.w.moon.dir; if (angle(m, to) < 0.2) return []; const mid = norm(slerp(m, to, 0.5)), side = norm([m[1] * to[2] - m[2] * to[1], m[2] * to[0] - m[0] * to[2], m[0] * to[1] - m[1] * to[0]]); return [35, -35, 60, -60, 85, -85].map((k) => turnToward(mid, k > 0 ? side : scale(side, -1), Math.abs(k) * DEG));
+  }
+  private *find(): Generator<void, Answer | null> {
     let a = yield* this.next(); if (!a) return null; const w = this.w, m = w.moon; a = this.lightless(a) ?? a;
     if (a.kind === 'send' && typeof a.to === 'string') { const s = w.sluices.find((x) => x.id === a!.to), b = s && this.doorway(s, a); if (b) a = b; }
     // A lamp that this moon would drown through an open door: that wants shutting first.
@@ -174,11 +219,11 @@ export class Planner {
     // The same answers by turns, and nobody has stirred and nothing has been lit since: then none of them is the way.
     const now = [...w.walkers, ...w.whales].map((x) => ('pos' in x ? x.pos : x.at)).concat(w.boats.map((x) => x.at)), sig = w.lamps.map((l) => +l.lit).join('') + w.sluices.map((x) => +x.open).join('') + w.walkers.map((x) => x.vessel ?? '-').join(), same = (q: { at: V3[]; sig: string }) => q.sig === sig && q.at.every((p, i) => angle(p, now[i]) * R < 0.9), name = (a: Answer) => [a.kind, a.who, str(a.to) ?? (a.to ? 'spot' : ''), a.moon?.map((x) => (x * 5).toFixed(0)).join(), a.near?.toFixed(1)].join(' ');
     if (!a.lead && (a.kind !== 'watch' || w.t - this.calm > 5)) {
-      this.memo = this.memo.filter((q) => q.done && same(q)); const k = name(a), n = this.memo.filter((q) => q.k === k).length, between = this.memo.length && this.memo[this.memo.length - 1].k !== k; if (n >= 2 || (n && between && this.memo.length > 2)) { const o = yield* this.other(this.memo, name); if (o) a = o; else { const L = w.lamps.find((x) => x.id === a!.id && !x.lit), f = L && a.kind === 'moon' ? yield* this.ferry(a.who, L.at, L.id, L, true) : null; if (f) a = f; else if (n > 3) { this.memo = []; return null; } } }
+      this.memo = this.memo.filter((q) => q.done && same(q)); const k = name(a), n = this.memo.filter((q) => q.k === k).length, between = this.memo.length && this.memo[this.memo.length - 1].k !== k; if (n >= 2 || (n && between && this.memo.length > (w.whales.length ? 2 /* (he takes his time) */ : 1))) { const o = yield* this.other(this.memo, name); if (o) a = o; else { const L = w.lamps.find((x) => x.id === a!.id && !x.lit), f = L && a.kind === 'moon' ? yield* this.ferry(a.who, L.at, L.id, L, true) : null; if (f) a = f; else if (n > 3) { this.memo = []; return null; } } }
       this.memo.push({ k: name(a), at: now, sig, a, done: a.kind === 'watch' });
     }
     // The ground under everybody has to last: whoever stands on ice that is going to melt, or where the sea is going to come, has to be got away first.
-    if (a.kind === 'moon' && a.moon && !a.lead) { const C = new Calm(w), near = a.near ?? m.near; yield; { const b = w.walkers[a.who], o = b.goal && !b.vessel && b.state === 'wait' ? yield* this.unhurried(C, b, a) : null; if (o) a = o; if (!a.moon) return a; } for (let i = 0; i < w.walkers.length; i++) { const x = w.walkers[i], c = cellAt(x.pos); if (x.vessel || w.wetAt(c) > 0.12 || w.rafts.some((r) => r.cells.includes(c))) continue; const ice = w.water.open[c] === 0 && w.deck[c] > w.water.bed[c]; let wet = 0; if (!ice) for (const k of [0.35, 0.6, 0.8]) { C.set(norm(slerp(m.dir, a.moon!, k)), near); wet = Math.max(wet, C.wet(c)); } C.set(a.moon!, near); let melts = ice ? !C.solid(c) : Math.max(wet, C.wet(c)) > 0.26; if (ice && !melts) { let over = 0; const all = angle(m.dir, a.moon); for (let t = 0; t <= 1; t += 0.05) if (angle(slerp(m.dir, a.moon, t), x.pos) < (w.def.ice?.thaw ?? 66) * DEG) over += 0.05 * all; melts = over > 1.4; } if (!melts) continue; const to = this.refuge(C, x, near, ice ? 0.4 : 1.2); if (to) { this.then = { a, t: w.t }; return { kind: 'send', who: i, to, at: to, back: true }; } } }
+    if (a.kind === 'moon' && a.moon && !a.lead) { const C = new Calm(w), near = a.near ?? m.near; yield; { const b = w.walkers[a.who], o = b.goal && !b.vessel && b.state === 'wait' ? yield* this.unhurried(C, b, a) : null; if (o) a = o; if (!a.moon) return a; } for (let i = 0; i < w.walkers.length; i++) { const x = w.walkers[i], c = cellAt(x.pos); if (x.vessel || w.wetAt(c) > 0.12 || w.rafts.some((r) => r.cells.includes(c))) continue; const ice = w.water.open[c] === 0 && w.deck[c] > w.water.bed[c]; let wet = 0; if (!ice) for (const k of [0.35, 0.6, 0.8]) { C.set(norm(slerp(m.dir, a.moon!, k)), near); wet = Math.max(wet, C.wet(c)); } C.set(a.moon!, near); let melts = ice ? !C.solid(c) : Math.max(wet, C.wet(c)) > 0.26; if (ice && !melts) { let over = 0; const all = angle(m.dir, a.moon); for (let t = 0; t <= 1; t += 0.05) if (angle(slerp(m.dir, a.moon, t), x.pos) < (w.def.ice?.thaw ?? 66) * DEG) over += 0.05 * all; melts = over > 1.4; } if (!melts) continue; const T = a.late ? this.then : null, n = T?.who === i ? T.n + 1 : 1; if (n > 2) continue; /* (she has been sent, and has gone as far as she can) */ const to = this.refuge(C, x, near, ice ? 0.4 : 1.2); if (to) { this.then = { a, t: w.t, moon: m.dir, who: i, to, n }; return { kind: 'send', who: i, to, at: to, back: true }; } } }
     return a;
   }
   /** Without a light in her hand no lamp is of any use to her: then that comes first. (Whoever is on foot and sent to a dark lamp goes for fire of her own accord; in a boat she cannot, and before she is sent anywhere nobody tells her.) */
@@ -188,18 +233,17 @@ export class Planner {
     if (b.goal?.target !== f.id) return { kind: 'send', who: a.who, to: f.id, at: f.at, id: f.id, fire: true };
     return b.state !== 'wait' && !this.stalled(a.who) ? { kind: 'watch', who: a.who, at: f.at, id: f.id } : angle(w.moon.dir, f.at) < THERE ? null : { kind: 'moon', who: a.who, at: f.at, id: f.id, moon: f.at };
   }
-  private memo: { k: string; at: V3[]; sig: string; a: Answer; /** it was done as it was said (somebody who only asks again and again gets the same answer) */ done: boolean }[] = []; /** what was going to be said, had not somebody been standing in the way of it */ private then: { a: Answer; t: number } | null = null;
+  private memo: { k: string; at: V3[]; sig: string; a: Answer; /** it was done as it was said (somebody who only asks again and again gets the same answer) */ done: boolean }[] = []; /** what was going to be said, had not somebody been standing in the way of it */ private then: { a: Answer; t: number; /** as things stood */ moon: V3; /** who was in the way, where she was sent, and how often */ who: number; to: V3; n: number } | null = null;
   /** The sea opens roads while it is still on the move, and she takes the first she sees. If the way there would let her out onto ground that the end of it puts under water, then there by another: the distance first, or the place first, or round about. */
   private *unhurried(C: Calm, b: Walker, a: Answer): Generator<void, Answer | null> {
-    type Stage = { moon: V3; near: number }; const w = this.w, m = w.moon, from = cellAt(b.pos), g = b.goal!, ebb = w['ebb'] as number, r = g.target ? REACH : 0.3, now: Stage = { moon: m.dir, near: m.near }, end: Stage = { moon: a.moon!, near: a.near ?? m.near }, D = grid().dir, lit = w.lamps.filter((l) => l.lit), at = (c: number): V3 => [D[c * 3], D[c * 3 + 1], D[c * 3 + 2]];
+    const w = this.w, m = w.moon, from = cellAt(b.pos), g = b.goal!, ebb = w['ebb'] as number, r = g.target ? REACH : 0.3, now: Stage = { moon: m.dir, near: m.near }, end: Stage = { moon: a.moon!, near: a.near ?? m.near }, D = grid().dir, lit = w.lamps.filter((l) => l.lit), at = (c: number): V3 => [D[c * 3], D[c * 3 + 1], D[c * 3 + 2]];
     const caught = function* (S: Stage[]): Generator<void, boolean> {
       const T: (Stage & { t: number })[] = []; let t = 0; for (let k = 0; k < S.length; k++) { const p = k ? S[k - 1] : now, q = S[k], d = angle(p.moon, q.moon), secs = Math.max(d / (0.9 * (w.def.moon.speed ?? 1.5)), Math.abs(q.near - p.near) * 2.2), n = Math.max(1, Math.min(10, Math.ceil(secs / 0.35))); for (let i = 1; i <= n; i++) T.push({ moon: d > 1e-3 ? norm(slerp(p.moon, q.moon, i / n)) : q.moon, near: p.near + (q.near - p.near) * (i / n), t: t + (secs * i) / n }); t += secs; }
       for (let i = 0; i < T.length - 1; i++) { C.set(T[i].moon, T[i].near); if (lit.some((x) => C.douses(x))) return true; const open = C.reach(from, g.at, r, 0.03, ebb) === 0; yield; if (!open) continue; const P = C.way(from); let k = 0, gone = 0; for (let j = i + 1; j < T.length; j++) { const far = b.speed * (T[j].t - T[i].t); while (k < P.length - 1 && gone < far) { gone += angle(at(P[k]), at(P[k + 1])) * R; k++; } C.set(T[j].moon, T[j].near); if (C.wet(P[k]) > 0.2 || (j === T.length - 1 && P.slice(k, k + 25).some((c) => C.wet(c) > 0.045))) return true; } return false; }
       return false;
     };
     if (!(yield* caught([end]))) return null; if (a.near !== undefined) { const N = { moon: m.dir, near: end.near }, M = { moon: end.moon, near: m.near }; if (!(yield* caught([N, end]))) return { ...a, moon: undefined }; if (!(yield* caught([M, end]))) return { ...a, near: undefined }; }
-    const mid = norm(slerp(m.dir, end.moon, 0.5)), side = angle(m.dir, end.moon) > 0.2 ? norm([m.dir[1] * end.moon[2] - m.dir[2] * end.moon[1], m.dir[2] * end.moon[0] - m.dir[0] * end.moon[2], m.dir[0] * end.moon[1] - m.dir[1] * end.moon[0]]) : null;
-    if (side) for (const k of [35, -35, 60, -60, 85, -85]) { const q = turnToward(mid, k > 0 ? side : scale(side, -1), Math.abs(k) * DEG); if (!(yield* caught([{ moon: q, near: end.near }, end]))) return { ...a, via: [q] }; }
+    for (const q of this.round(end.moon)) if (!(yield* caught([{ moon: q, near: end.near }, end]))) return { ...a, via: [q] };
     return null;
   }
   /** Would one of these stay dry under that moon, were this door shut? */
@@ -209,8 +253,8 @@ export class Planner {
   /** Before a door is opened the sea has to be low enough outside it, for what burns in there and whoever is standing in there; before it is shut, everybody has to be out who is wanted elsewhere. */
   private doorway(s: World['sluices'][number], a: Answer): Answer | null {
     const w = this.w, m = w.moon, C = new Calm(w), l = this.now; if (!s.open) {
-      const lit = w.lamps.filter((x) => x.lit), bad = () => lit.some((x) => C.kept(x.cell, x.ground + x.h - 0.05)) || w.walkers.some((x) => !x.vessel && w.wetAt(cellAt(x.pos)) < 0.05 && C.kept(cellAt(x.pos), w.water.bed[cellAt(x.pos)] + 0.3)); C.set(m.dir, m.near); if (!bad()) return null;
-      for (const q of [...(l?.acts ?? []).filter((x) => x.do === 'moon').map((x) => x.moon!), ...SPOTS.map((q) => ({ q, d: angle(q, m.dir) })).sort((x, y) => x.d - y.d).map((x) => x.q)]) { C.set(q, m.near); if (!bad() && !lit.some((x) => C.douses(x)) && !w.walkers.some((x) => !x.vessel && C.wet(cellAt(x.pos)) > 0.25)) return { kind: 'moon', who: a.who, at: s.at, id: s.id, moon: q }; } return null;
+      /** the sea stands against it */ const D = w.def.sluices!.find((x) => x.id === s.id)!, mid = norm(slerp(D.from, D.to, 0.5)), out = D.hold ? [-1, 1].flatMap((k) => [2.4, 4.5].map((d) => cellAt(turnToward(mid, norm(scale(cross(D.from, D.to), k)), d / R)))) : [], b = w.walkers[a.who], lit = w.lamps.filter((x) => x.lit), bad = () => out.some((c) => C.still(c) > s.openH - 0.14) || lit.some((x) => C.kept(x.cell, x.ground + x.h - 0.05)) || w.walkers.some((x) => !x.vessel && w.wetAt(cellAt(x.pos)) < 0.05 && C.kept(cellAt(x.pos), w.water.bed[cellAt(x.pos)] + 0.3)); if (D.hold?.(w) && b.goal?.target !== s.id && !b.goal?.then) return null; /* (nobody can open it now, so she can as well go up there first) */ C.set(m.dir, m.near); if (!bad()) return D.hold?.(w) && b.goal?.target === s.id && b.state === 'wait' ? { kind: 'watch', who: a.who, at: s.at, id: s.id } : null;
+      for (const q of [...(l?.acts ?? []).filter((x) => x.do === 'moon').map((x) => x.moon!), ...SPOTS.map((q) => ({ q, d: angle(q, m.dir) })).sort((x, y) => x.d - y.d).map((x) => x.q)]) { C.set(q, m.near); if (!bad() && !lit.some((x) => C.douses(x)) && !w.walkers.some((x) => !x.vessel && C.wet(cellAt(x.pos)) > 0.25)) return { kind: 'moon', who: a.who, at: s.at, id: s.id, moon: q, late: true }; } return null;
     }
     const shut = { cells: s.cells, openH: s.closed }; for (let i = 0; i < w.walkers.length; i++) { const x = w.walkers[i], c = cellAt(x.pos); if (i === a.who || x.vessel) continue; const calls = this.legs.slice(0, l ? this.legs.indexOf(l) + 1 : this.legs.length).flatMap((g) => g.acts.slice(0, g === l ? g.p : undefined)).filter((q) => q.do === 'call' && q.who === x.id), was = calls.length ? this.place(calls[calls.length - 1].to!) : null; // where the script thinks she is by now
       if (!was || !C.walled(c, was, 1.2, shut) || C.walled(c, was, 1.2)) continue; const next = l?.acts.slice(l.p).find((q) => q.do === 'call' && q.who === x.id)?.to, to = next && next !== s.id ? next : was, at = this.place(to); if (at && !this.heads(x.id, to)) return { kind: 'send', who: i, to, at, id: str(to) }; }
@@ -222,9 +266,9 @@ export class Planner {
     banks.sort((x, y) => x.d - y.d); const tried: V3[] = []; for (const q of banks) { if (tried.length > 2) break; if (tried.some((t) => angle(t, q.p) * R < 1.5)) continue; tried.push(q.p); const s = yield* this.search(b, q.p, 0.3, null, undefined, []); if (s) return s; } return null;
   }
   /** The nearest place she can walk to as things are, that stays dry ground under the moon that is coming. */
-  private refuge(C: Calm, x: Walker, near: number, least: number): V3 | null {
-    const w = this.w, D = grid().dir, bed = w.water.bed, L: { p: V3; d: number; low: number }[] = []; for (let c = 0; c < CELLS; c += 3) { const p: V3 = [D[c * 3], D[c * 3 + 1], D[c * 3 + 2]], d = angle(p, x.pos); if (d < 0.8 && d * R > least /* (a step to the side is no answer: it would be taken for done as it stands, and she runs from the water by herself, who knows where to) */ && !w.block[c] && bed[c] > C.still(c) + 0.06 && w.wetAt(c) < 0.03) L.push({ p, d, low: bed[c] - C.still(c) }); } L.sort((p, q) => p.d - q.d); const m = C.m; // (a sea in a hurry runs up higher than it will lie: a hand's breadth above it is no refuge, if there is better)
-    for (const k of [0.4, 0.7]) { C.set(norm(slerp(w.moon.dir, m, k)), near); for (const q of L) q.low = Math.min(q.low, bed[cellAt(q.p)] - C.still(cellAt(q.p))); } C.set(m, near); const high = L.filter((q) => q.low > 0.35); if (high.length && high[0].d < (L[0]?.d ?? 0) + 0.35) L.splice(0, L.length, ...high);
+  private refuge(C: Calm, x: Walker, near: number, least: number, /** the swell comes so high there */ swell = 0.06): V3 | null {
+    const w = this.w, D = grid().dir, bed = w.water.bed, L: { p: V3; d: number; low: number }[] = [], over = (c: number) => (swell > 0.1 ? -C.brim(c) : bed[c] - C.still(c)); for (let c = 0; c < CELLS; c += 3) { const p: V3 = [D[c * 3], D[c * 3 + 1], D[c * 3 + 2]], d = angle(p, x.pos); if (d < 0.8 && d * R > least /* (a step to the side is no answer: it would be taken for done as it stands, and she runs from the water by herself, who knows where to) */ && !w.block[c] && over(c) > swell && w.wetAt(c) < 0.03) L.push({ p, d, low: over(c) }); } L.sort((p, q) => p.d - q.d); const m = C.m; // (a sea in a hurry runs up higher than it will lie: a hand's breadth above it is no refuge, if there is better)
+    for (const k of [0.4, 0.7]) { C.set(norm(slerp(w.moon.dir, m, k)), near); for (const q of L) q.low = Math.min(q.low, over(cellAt(q.p))); } C.set(m, near); const high = L.filter((q) => q.low > 0.35); if (high.length && high[0].d < (L[0]?.d ?? 0) + 0.35) L.splice(0, L.length, ...high);
     const tried: V3[] = []; for (const q of L) { if (tried.length > 9) break; if (tried.some((t) => angle(t, q.p) * R < 1.6)) continue; tried.push(q.p); if (w.canWalk(x, q.p)) return q.p; } return null;
   }
   /** Something else than what has been tried: a wheel within reach, a moon nobody has thought of yet, nearer or farther too, for whoever is waiting. */
@@ -237,7 +281,7 @@ export class Planner {
     // Whoever stands and waits may have been sent there too soon, while somebody else has not begun yet.
     const due = this.legs.find((g) => g.lamp && !g.over && !w.lamps.some((l) => l.id === g.lamp && l.lit)); for (const x of [...(due?.acts ?? []), ...(this.now?.acts ?? [])]) if (x.do === 'call' && !this.met(x)) { const i = w.walkers.findIndex((b) => b.id === x.who), b = w.walkers[i], at = this.place(x.to!); if (!b || b.vessel || (b.goal && b.state !== 'wait') || !at || !w.canWalk(b, at)) continue; const a: Answer = { kind: 'send', who: i, to: x.to, at, id: str(x.to) }; if (!had(a)) return a; }
     for (const s of w.sluices) if (!s.open) for (const i of order) { const a: Answer = { kind: 'send', who: i, to: s.id, at: s.at, id: s.id }; if (!w.walkers[i].vessel && !had(a) && w.canWalk(w.walkers[i], s.at) && !this.doorway(s, a)) return a; }
-    for (const i of order) { const b = w.walkers[i], g = b.goal; if (b.vessel) continue; const spots = [...(g ? [{ at: g.at, id: g.target }] : []), ...w.lamps.filter((l) => !l.lit && !w.saved(l) && l.id !== g?.target).map((l) => ({ at: l.at, id: l.id as string | undefined }))]; for (const t of spots.slice(0, 3)) { const s = yield* this.search(b, t.at, w.boats.some((x) => x.id === t.id) ? 1.05 : REACH, null, w.lamps.find((l) => l.id === t.id), duds, 9), a: Answer | null = s && { kind: 'moon', who: i, at: g?.then?.at ?? t.at, id: str(g?.then?.target ?? t.id), ...s }; if (a && !had(a)) return a; } }
+    for (const i of order) { const b = w.walkers[i], g = b.goal; if (b.vessel) continue; const spots = [...(g ? [{ at: g.at, id: g.target }] : []), ...w.lamps.filter((l) => !l.lit && !w.saved(l) && l.id !== g?.target).map((l) => ({ at: l.at, id: l.id as string | undefined }))]; for (const t of spots.slice(0, 3)) { const s = yield* this.search(b, t.at, w.boats.some((x) => x.id === t.id) ? 1.05 : REACH, null, w.lamps.find((l) => l.id === t.id), duds, 9), a: Answer | null = s && { kind: 'moon', who: i, at: g?.then?.at ?? g?.at ?? t.at, id: str(g ? g.then?.target ?? g.target : t.id), part: !!g && t.at !== g.at /* (she will come as near as she can, whatever it is that opens a road to: it is still about where she was sent) */, ...s }; if (a && !had(a)) return a; } }
     // In a hole with walls all round, and no way to anything: the highest sea there is lifts her out of it.
     if (!w.def.ice) for (const i of order) { const b = w.walkers[i], g = b.goal, out = [...(g ? [g.at] : []), ...w.lamps.filter((l) => !l.lit && !w.saved(l)).map((l) => l.at), ...w.sluices.map((s) => s.at), ...w.boats.map((x) => x.at)], n = w.moon.range[1]; if (b.vessel || !g || !out.length || out.some((p) => w.canWalk(b, p))) continue; const a: Answer = { kind: 'moon', who: i, at: g.then?.at ?? g.at, id: str(g.then?.target ?? g.target), moon: b.pos, ...(w.moon.near < n - 0.05 ? { near: n } : null) }; if (!had(a)) return a; }
     return null;
@@ -272,9 +316,15 @@ export class Planner {
     return outs.length ? outs[0].q : angle(m.dir, V.at) > THERE ? V.at : null;
   }
   private *next(): Generator<void, Answer | null> {
-    if (this.vainAt !== this.w.litCount) { this.vain.clear(); this.vainAt = this.w.litCount; } const T = this.then; this.then = null; if (T && this.w.t - T.t < 45) return T.a; if (this.off) { const o = this.launch(); if (o) return o; }
+    { const s = this.w.sluices.find((x) => x.k > 0 && x.k < 1); if (s) return { kind: 'watch', who: this.w.active, at: s.at, id: s.id }; } // (a door on its way up or down: what is true of either is not true yet)
+    const stamp = this.w.litCount * 9 + this.w.sluices.filter((s) => this.w.has('sluice:' + s.id)).length; if (this.vainAt !== stamp) { this.vain.clear(); this.vainAt = stamp; } const T = this.then; if (T) { const g = this.w.walkers[T.who].goal; if (this.w.t - T.t < 45 && angle(this.w.moon.target, T.moon) < 0.1 && (!g || angle(g.at, T.to) < 0.1)) return { ...T.a, late: true }; /* (however often it is asked: an answer nobody has heard out is not given) */ this.then = null;
+      // The moon has been brought for her, and she is out of the way still: back to where she was going.
+      const b = this.w.walkers[T.a.who], l = this.w.lamps.find((x) => x.id === T.a.id && !x.lit && !this.w.saved(x)); if (l && T.a.who === T.who && T.a.moon && angle(this.w.moon.target, T.a.moon) < 0.1 && !b.goal && !b.vessel && this.w.canWalk(b, l.at)) return { kind: 'go', who: T.who, to: l.id, at: l.at, id: l.id }; } { // One waits for the boat, and it lies where the other has rowed it: then the other brings it back.
+      const W = this.w.walkers, i = W.findIndex((b) => !b.vessel && b.state === 'wait' && this.w.boats.some((x) => x.id === b.goal?.target && angle(x.at, b.pos) * R > 4)), B = i < 0 ? undefined : this.w.boats.find((x) => x.id === W[i].goal!.target), j = B ? W.findIndex((x, k) => k !== i && (x.vessel === B.id || (!x.vessel && this.w.canWalk(x, B.at) && !this.w.canWalk(W[i], B.at)))) : -1;
+      if (B && j >= 0) { const g = W[j].goal; if (W[j].vessel === B.id && g && angle(g.at, W[i].pos) * R < 1) return { kind: 'watch', who: j, at: W[i].pos }; this.off = { who: j, boat: B.id, to: W[i].pos }; } }
+    if (this.off) { const o = this.launch(); if (o) return o; }
     let a = yield* this.lap(); if (a) { this.follow(); this.whose = this.waiting(); return a; } a = yield* this.adrift(yield* this.reckon()); const w = this.w, m = w.moon, i = this.whose, b = w.walkers[i], g = b?.goal;
-    if (a && b && g && !a.lead && (a.kind === 'moon' || a.kind === 'watch') && w.t - this.calm > 5 && (this.stalled(i) || (b.state === 'wait' && b.t > 4)) && (!a.moon || angle(a.moon, m.dir) < THERE) && (a.near === undefined || Math.abs(a.near - m.near) < 0.12)) { const k = b.id + str(g.then?.target ?? g.target), n = (this.vain.get(k) ?? 0) + 1; this.vain.set(k, n); if (n === 2) { this.follow(); a = yield* this.reckon(); }
+    if (a && b && g && !a.lead && (a.kind === 'moon' || a.kind === 'watch') && w.t - this.calm > 5 && (this.stalled(i) || (b.state === 'wait' && b.t > 4)) && (!a.moon || angle(a.moon, m.dir) < THERE) && (a.near === undefined || Math.abs(a.near - m.near) < 0.12)) { const k = b.id + str(g.then?.target ?? g.target), again = w.t - this.vainT > 2 /* (to be asked twice in one breath is no second try) */, n = (this.vain.get(k) ?? 0) + +again; if (again) { this.vain.set(k, n); this.vainT = w.t; } if (n === 2 && again) { this.follow(); a = yield* this.reckon(); }
       // Twice in vain, and nothing better known. If there is a boat at her elbow, that is the way out: she has stepped off it into a place with no other.
       const boat = n >= 2 && a?.kind === 'moon' && (!a.moon || angle(a.moon, m.dir) < THERE) ? w.boats.find((x) => !x.rider && angle(x.at, b.pos) * R < 4 && w.canWalk(b, x.at)) : null; if (boat) { this.off = { who: i, boat: boat.id, to: g.then?.target ?? g.target ?? g.at }; return this.launch(); } }
     return a;
@@ -300,7 +350,7 @@ export class Planner {
   /** Somebody to somewhere, by whatever it takes: on foot, on foot when the sea has gone, over the rafts. */
   private *fetch(i: number, at: V3, id: string, L?: World['lamps'][number], to: string | V3 = id): Generator<void, Answer | null> {
     const w = this.w, b = w.walkers[i], r = L ? REACH : 0.8, on = !!b.goal && (typeof to === 'string' ? (b.goal.then?.target ?? b.goal.target) === to : angle(b.goal.at, at) * R < 1); if (b.vessel) return null;
-    if (w.canWalk(b, at)) return on && b.state !== 'wait' && !this.stalled(i) ? { kind: 'watch', who: i, at, id } : { kind: id === 'finish' || L ? 'go' : 'send', who: i, to, at, id }; const s = yield* this.search(b, at, r, null, L, []); if (s) return { kind: 'moon', who: i, at, id, ...s, raft: w.rafts.some((q) => q.cells.includes(cellAt(b.pos))) }; return yield* this.ferry(i, at, id, L);
+    if (w.canWalk(b, at)) return on && b.state !== 'wait' && !this.stalled(i) ? { kind: 'watch', who: i, at, id } : { kind: id === 'finish' || L ? 'go' : 'send', who: i, to, at, id }; const key = b.id + ' ' + id; if (on && w.t - this.calm > 3 && (b.state === 'wait' || this.stalled(i))) this.duds.push({ key, moon: w.moon.dir, near: w.moon.near }); /* (it ought to do as it is, by reckoning, and does not) */ const s = yield* this.search(b, at, r, null, L, this.duds.filter((d) => d.key === key), 9); if (s) return { kind: 'moon', who: i, to, at, id, ...s, raft: w.rafts.some((q) => q.cells.includes(cellAt(b.pos))) }; return yield* this.ferry(i, at, id, L);
   }
   private *lap(): Generator<void, Answer | null> {
     this.loose.clear(); const K = this.lock, w = this.w; if (!K || w.complete || w.walkers.some((x) => x.vessel)) return null; const { s, lamp } = K, f = w.def.finish!, W = w.walkers, below = w.rafts.map((r) => ({ r, at: w.entityAt(r.id)! })).sort((p, q) => p.r.base - q.r.base)[0], LOWER = -3, UPPER = -2, here = (x: Walker) => { const c = cellAt(x.pos), r = w.rafts.find((r) => r.cells.includes(c)); if (r) return r === below.r ? LOWER : UPPER; for (const q of ring(c, 4)) if (K.region[q] >= 0) return K.region[q]; return -1; }, B = W.map(here), is = (r: number) => B.indexOf(r), end = (x: Walker) => angle(x.pos, f.at) * R < (f.r ?? 0.8) - 0.05;
@@ -319,7 +369,11 @@ export class Planner {
     const a = yield* clear(); if (a) return a; const t = this.trip?.end === 'finish' && !end(W[this.trip.who]) ? this.trip.who : -1; for (const i of t >= 0 ? [t, 1 - t] : [0, 1]) if (!end(W[i])) { const a = yield* this.fetch(i, f.at, 'finish'); if (a) return a; } return null;
   }
   private *reckon(): Generator<void, Answer | null> {
-    const w = this.w; this.now = this.now ?? null; this.follow(); const i = (this.whose = this.waiting()); let who = i < 0 ? w.active : i; const l = this.now; let b = w.walkers[who], lamp = this.aim(b), other: World['lamps'][number] | null = null;
+    const w = this.w; this.now = this.now ?? null; this.follow();
+    // Twice in vain, and there is a door that nobody has opened yet: then it is that one. (The script did not send her for it a second time: the lamp beyond it was lit by somebody who came another way.)
+    const W = w.walkers, shut = !this.lock && W.some((x) => x.state === 'wait' && !x.vessel && this.hopeless(x)) && !W.some((x) => w.sluices.some((s) => s.id === x.goal?.target)) ? w.sluices.find((x) => !x.open && !w.has('sluice:' + x.id)) : undefined;
+    if (shut) { const by = w.def.solution.find((q) => 'call' in q && q.call === shut.id), turner = by && 'call' in by ? by.who : undefined, near = W.findIndex((x) => !x.vessel && w.canWalk(x, shut.at)), k = near >= 0 ? near : W.findIndex((x) => x.id === (turner ?? W[0].id)); if (k >= 0 && !W[k].vessel) return { kind: 'send', who: k, to: shut.id, at: shut.at, id: shut.id }; }
+    const i = (this.whose = this.waiting()); let who = i < 0 ? w.active : i; const l = this.now; let b = w.walkers[who], lamp = this.aim(b), other: World['lamps'][number] | null = null;
     if (this.trip && this.trip.end !== 'finish') { const T = this.trip, e = w.lamps.find((x) => x.id === T.end), g = w.walkers[T.who].goal, t = g && (g.then?.target ?? g.target); if (!e || e.lit || (t && t !== T.end && !T.stops.some((q) => q.id === t))) this.trip = null; else { const a = yield* this.ferry(T.who, e.at, e.id, e); if (a) { this.whose = T.who; return a; } this.trip = null; } }
     if (i < 0) { const id = l?.lamp, order = l && last(l.acts, (a) => a.do === 'call'); if (order && w.walkers.length > 1) { who = Math.max(0, w.walkers.findIndex((x) => x.id === order.who)); b = w.walkers[who]; } lamp = id ?? undefined; const lone = w.lamps.find((x) => !x.lit && !w.saved(x) && (!id || this.once.has(x.id)) && !this.legs.some((o) => o.lamp === x.id) && !l?.acts.some((a, k) => k >= l.p && a.to === x.id)); if (lone && id) { const a = yield* this.back(lone); if (a) return a; } else if (lone) { lamp = lone.id; other = w.walkers.length > 1 ? lone : null; } }
     if (other) { const a = yield* this.back(other); if (a) return a; }
@@ -327,7 +381,7 @@ export class Planner {
     const f = i < 0 && !w.complete && w.lamps.every((x) => x.lit) ? w.def.finish : undefined, away = f ? w.walkers.filter((x) => (!f.who || x.id === f.who) && angle(x.pos, f.at) * R >= (f.r ?? 0.8) - 0.05) : []; if (f && away.length) { b = away.find((x) => !x.goal) ?? away[0]; who = w.walkers.indexOf(b); lamp = undefined; if (this.trip && !w.canWalk(b, f.at)) { const a = yield* this.ferry(who, f.at, 'finish'); if (a) return a; } }
     const L = lamp ? w.lamps.find((x) => x.id === lamp) : undefined, g = i >= 0 ? b.goal : null, at: V3 | null = g ? g.at : L ? L.at : away.length ? f!.at : null, to = g ? g.target ?? g.at : lamp ?? (away.length ? 'finish' : undefined);
     // Shut in: no moon opens a door. If there is a wheel somebody can get to, that comes before anything else.
-    if (at && !b.vessel && w.sluices.some((x) => !x.open)) { const C = new Calm(w), c = cellAt(b.pos); yield; if (C.walled(c, at, 1)) for (const x of w.sluices) if (!x.open && x.id !== g?.target && !w.walkers.some((q) => q.goal?.target === x.id) && !C.walled(c, at, 1, x)) for (const k of [who, ...w.walkers.keys()]) if (!w.walkers[k].vessel && w.canWalk(w.walkers[k], x.at)) return { kind: 'send', who: k, to: x.id, at: x.at, id: x.id }; }
+    if (at && !b.vessel && w.sluices.some((x) => !x.open)) { const C = new Calm(w), c = cellAt(b.pos); yield; if (C.walled(c, at, 1)) for (const x of w.sluices) if (!x.open && x.id !== g?.target && !w.walkers.some((q) => q.goal?.target === x.id) && !C.walled(c, at, 1, x)) { for (const k of [who, ...w.walkers.keys()]) if (!w.walkers[k].vessel && w.canWalk(w.walkers[k], x.at)) return { kind: 'send', who: k, to: x.id, at: x.at, id: x.id }; if (i >= 0 && w.walkers.length > 1 && !this.hopeless(b)) { this.vain.set(b.id + str(g?.then?.target ?? g?.target), 2); return yield* this.reckon(); } } } // (nobody is near the wheel yet: then that comes first, in the order of the script)
     // On a raft it is the raft that has to come up, or down, to where she can step off: that is a matter of reckoning, whatever the script has in mind.
     if (g && at && !b.vessel && b.state === 'wait' && b.t > 1.5 && w.rafts.some((r) => r.cells.includes(cellAt(b.pos)))) { const s = (yield* this.search(b, at, REACH, l, L, [])) ?? (yield* this.ashore(b, at)); if (s && !(s.moon && angle(s.moon, w.moon.dir) < THERE / 2 && s.near === undefined)) return { kind: 'moon', who, at: g.then?.at ?? at, id: str(g.then?.target ?? to), raft: true, ...s }; }
     if (at && to && !b.vessel && !w.sun?.scorch) {
@@ -335,8 +389,13 @@ export class Planner {
         const key = b.id + ' ' + (str(to) ?? 'spot'), stuck = this.stalled(who) || (b.state === 'wait' && b.t > 1.5), under = !!L && (w.floorAt(L.cell) > L.ground + Math.min(L.h, 0.5) || w.wetAt(L.cell) > L.h), way = !under && w.canWalk(b, at);
         if (way && !stuck) { this.said = null; return i >= 0 ? { kind: 'watch', who, at, id: str(to) } : { kind: 'go', who, to, at, id: str(to) }; } if (way && stuck && this.w.t - this.calm > 5) this.duds.push({ key, moon: w.moon.dir, near: w.moon.near });
         // Stone basins, ice and flowers remember what was done before, so there the author's own way comes first and the reckoning second.
-        const wild = !!(w.def.sluices || w.def.ice || w.def.blooms); let r: Answer | null = null; if (wild && (r = this.read(l, who)) && r.kind !== 'watch' && !(r.kind === 'moon' && stuck && this.w.t - this.calm > 5 && (!r.moon || angle(r.moon, w.moon.dir) < THERE) && (r.near === undefined || Math.abs(r.near - w.moon.near) < 0.12))) return r;
-        const s = boat && w.whales.some((x) => x.id === to) ? null : yield* this.search(b, at, boat ? 1.05 : REACH, l, L, this.duds.filter((d) => d.key === key)); if (s) this.said = { key, moon: s.moon ?? w.moon.dir, near: s.near ?? w.moon.near, t: w.t }; if (s) return { kind: 'moon', who, at: g?.then?.at ?? at, id: str(g?.then?.target ?? to), ...s }; if (r) return r;
+        const wild = !!(w.def.sluices || w.def.ice || w.def.blooms); let r: Answer | null = null; if (wild) r = this.read(l, who);
+        // She has been sent sooner than the script would have it: the moons that come before that in it are for the other one, who has to be sent first.
+        const own = l && i >= 0 ? l.acts.findIndex((a) => a.do === 'call' && a.who === b.id && a.to === to) : -1, prior = r?.kind === 'moon' && own > l!.p ? l!.acts.slice(l!.p, own).find((a) => a.do === 'call' && a.who !== b.id && !this.heads(a.who, a.to!)) : undefined; if (prior) { const p = this.place(prior.to!), k = w.walkers.findIndex((x) => x.id === prior.who); if (p && k >= 0) r = { kind: 'send', who: k, to: prior.to, at: p, id: str(prior.to) }; }
+        if (r && r.kind !== 'watch' && !(i >= 0 && r.who !== who && r.kind === 'send' && r.id !== to /* (they are both wanted there) */ && !w.sluices.some((x) => x.id === r!.id)) /* (what the other one might do meanwhile is no help to her who waits, if there is a sea that is) */ && !(r.kind === 'moon' && stuck && this.w.t - this.calm > 5 && (!r.moon || angle(r.moon, w.moon.dir) < THERE) && (r.near === undefined || Math.abs(r.near - w.moon.near) < 0.12))) return r;
+        const s = boat && w.whales.some((x) => x.id === to) ? null : yield* this.search(b, at, boat ? 1.05 : REACH, l, L, this.duds.filter((d) => d.key === key)); if (s) this.said = { key, moon: s.moon ?? w.moon.dir, near: s.near ?? w.moon.near, t: w.t }; if (s) return { kind: 'moon', who, at: g?.then?.at ?? at, id: str(g?.then?.target ?? to), ...s };
+        // Nothing brings her there now, and by the script other lamps come before this one: then those first.
+        if (i >= 0 && (stuck || b.state === 'wait') && l?.lamp && (r ? r.kind === 'watch' && w.sluices.length : !w.boats.length && !w.whales.length) && !this.hopeless(b) && this.legs.slice(0, this.legs.indexOf(l)).some((x) => !x.over && w.lamps.some((q) => q.id === x.lamp && !q.lit))) { this.vain.set(b.id + str(g?.then?.target ?? g?.target), 2); return yield* this.reckon(); } if (r) return r;
       }
     }
     if (w.sun?.scorch && b.goal && i >= 0) { const s = this.shade(b); if (s) return { kind: 'moon', who, at: b.goal.at, id: str(to), moon: s, lead: true }; }
@@ -354,7 +413,7 @@ export class Planner {
       if (!from.has(n)) return null; const stops: { at: V3; to: string | V3; id?: string }[] = [{ at, to, id: to }]; for (let k = from.get(n)!; k >= 0; k = from.get(k)!) stops.unshift(N[k]); this.trip = { who, end: to, stops };
     }
     const S = this.trip.stops, here = on < 0 ? -1 : S.findIndex((s) => s.id === N[on].id), bound = str(b.goal?.then?.target ?? b.goal?.target), off = bound ? S.findIndex((s) => s.id === bound && b.state !== 'wait' && w.canWalk(b, s.at)) : -1 /* on her way to one of them already */, next = S[Math.max(here + 1, off)]; if (w.canWalk(b, next.at)) return off > here ? { kind: 'watch', who, at: next.at, id: next.id } : { kind: next === S[S.length - 1] ? 'go' : 'send', who, to: next.to, at: next.at, id: next.id };
-    const s = yield* this.search(b, next.at, next === S[S.length - 1] ? REACH : 0.8, null, next === S[S.length - 1] ? L : undefined, []); if (!s) { this.trip = null; return null; } const there = (!s.moon || angle(s.moon, w.moon.dir) < THERE) && (s.near === undefined || Math.abs(s.near - w.moon.near) < 0.12); if (there && w.t - this.calm > 12) this.trip = null; return there ? { kind: 'watch', who, at: next.at, id: next.id } : { kind: 'moon', who, at: next.at, id: next.id, raft: on >= 0 && on < w.rafts.length, ...s };
+    const s = yield* this.search(b, next.at, next === S[S.length - 1] ? REACH : 0.8, null, next === S[S.length - 1] ? L : undefined, []); if (!s) { this.trip = null; return null; } const there = (!s.moon || angle(s.moon, w.moon.dir) < THERE) && (s.near === undefined || Math.abs(s.near - w.moon.near) < 0.12); if (there && w.t - this.calm > 12) this.trip = null; return there ? { kind: b.goal && (bound === next.id || angle(b.goal.at, next.at) * R < 1) ? 'watch' : 'send' /* (then she is there when it comes) */, who, to: next.to, at: next.at, id: next.id } : { kind: 'moon', who, to: next.to, at: next.at, id: next.id, raft: on >= 0 && on < w.rafts.length, ...s };
   }
   /** One that burned before has gone out, and the script has no more to say about it: whoever can get there. First who could walk over now, then for whose sake the moon could be moved. */
   private *back(o: World['lamps'][number]): Generator<void, Answer | null> {
@@ -383,7 +442,7 @@ export class Planner {
     // A whale she waits for comes to the moon, wherever the author thought it would still be standing.
     const pod = w.whales.find((h) => h.id === str(b.goal?.target)); if (!m && !n && pod && !b.vessel && b.state === 'wait' && b.t > 1.2) { const q = this.lure(b, pod); if (q && angle(q, w.moon.dir) > THERE * 0.7) return { kind: 'moon', who: i, at, id: target, moon: q }; }
     // She stands there, and the script has no moon left to give: then the last one it gave is the one that counts (perhaps it was not put quite where it belongs).
-    if (!m && !n && b.state === 'wait' && b.t > 1.2) { const q = last(l.acts, (x, k) => k < end && x.do === 'moon') ?? l.before, off = q ? angle(w.moon.dir, q.moon!) : 0; if (q && (off > THERE || (off > 2.5 * DEG && b.t > 4))) m = q; }
+    if (!m && !n && !(pod && !b.vessel) /* (that moon would only take him away again) */ && b.state === 'wait' && b.t > 1.2) { const q = last(l.acts, (x, k) => k < end && x.do === 'moon') ?? l.before, off = q ? angle(w.moon.dir, q.moon!) : 0; if (q && (off > THERE || (off > 2.5 * DEG && b.t > 4))) m = q; }
     if (!m && !n) return { kind: 'watch', who: i, at, id: target };
     // Done as written, and it has not helped: the water was let run too soon, or too late. Once more from the top.
     if (a.do === 'until' && this.w.t - this.calm > 7 && this.met(m ?? n!) && b.goal && (b.state === 'wait' || this.stalled(i))) { const k = l.acts.findIndex((x, k) => k >= from && x.do === 'moon'); if (k >= 0 && l.acts[k] !== m) { l.p = k; m = l.acts[k]; n = null; } }

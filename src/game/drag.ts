@@ -2,10 +2,10 @@
 //
 // What is drawn goes with the hand. Taken by her disc she is under the finger (`spot`), on whichever side of the world she is seen. Two
 // things only a globe can do to that:
-//   Her outline. Past it there is nothing under the finger, and there she stays at the edge, on a string, however far the hand goes on. She is not sent behind the world by that: she would have to run away
+//   Her outline. Past it there is nothing under the finger, and there she stays at the edge, on a string that gives a little (`out`), however far the hand goes on. She is not sent behind the world by that: she would have to run away
 //   from the finger to get there, nobody has ever meant it, and there is nothing she could do behind the world that she cannot do in front of it (every tide has its like on the other side).
 //   The world's own outline. Over the world there are two places under every finger, one before it and one behind. She is always in front there, whatever has gone before: a hand on the land wants her
-//   where it is, and nobody who has her behind the world can tell why. That may be a third of the sky; she does not leap it, for she has her own pace, but it is there that she is going.
+//   where it is, and nobody who has her behind the world can tell why. That may be a third of the sky, and it is one place in the picture: she is drawn before the world at once, and the sea comes after at its own pace (`Hands.step`).
 // So a pull inward always ends in front, and no hand ever hides her; only the view turns her behind the world, or a key. Nothing here remembers a camera, or the way the hand has come: the answer depends on where it is now, and on which half
 // of her way she is on (`hold`). Keys have no place on the window, only a direction: for them the sphere is unrolled on it (`roll`), and a pull inward winds her in over the rim.
 import { M4, V3, angle, clamp, cross, dot, lerp, mad, norm, scale, smooth, sub, tangent } from '../core/math.ts';
@@ -84,23 +84,31 @@ export function spot(L: Lens, M: number, x: number, y: number, far: boolean): { 
   return { n: norm(at(far ? r1 : lerp(r1, r0, 0.6 + 0.4 * Math.exp(-over / L.pin)))), over };
 }
 
+/** How far out she would have to stand, the way she stands, to be drawn `px` further from the middle of the world: 1 where she is, 1.1 a tenth further out. Past her outline that is all a string can give. */
+export function out(L: Lens, M: number, n: V3, px: number): number {
+  if (px < 0.3) return 1; const c = place(L, [0, 0, 0]), at = (k: number) => { const p = place(L, scale(n, M * k)); return p[2] > 0.32 * M ? Math.hypot(p[0] - c[0], p[1] - c[1]) : 1e9; }, r = at(1); if (r > 1e8) return 1; let lo = 1, hi = 2.6; for (let i = 0; i < 16; i++) { const k = (lo + hi) / 2; if (at(k) < r + px) lo = k; else hi = k; } return lo;
+}
+
 /** What there is to know about a hand that has her. */
-export interface Trip { /** she is on the far half of her way, beside the world, and goes with the hand there */ back: boolean; /** px that hand has pulled her toward the middle of the world, without turning back */ in: number; /** (keys) px she has been pushed past her outline */ over: number }
+export interface Trip { /** she is on the far half of her way, beside the world, and goes with the hand there */ back: boolean; /** px that hand has pulled her toward the middle of the world, without turning back */ in: number; /** (keys) px she has been pushed past her outline */ over: number; /** (on the far half) how far from the world's middle that hand has had her at most */ most?: number }
 const HIDES = 0.96; // of the world's radius: a line of sight nearer to the middle meets the world, not the sky behind it
 const TOUCH = 0.9;  // so near to the world's edge a line of sight passes when her disc begins to touch it
 const PULL = 10;    // px: a hand that goes along the edge of the world wavers by less
+const FIRM = 0.5;   // of the pin's length: brought nearer to the world by so much, she is meant to come, wherever in the sky she is
 /** Does a hand at (x, y) lie on the world itself? */
 export const onWorld = (L: Lens, R: number, x: number, y: number) => pass(L, x, y) < HIDES * R;
+/** …or so near to its edge that this is what the finger was laid on? `slack`: a finger's half, px */
+export const atRim = (L: Lens, R: number, x: number, y: number, slack: number) => { const c = place(L, [0, 0, 0]), l = Math.hypot(x - c[0], y - c[1]) || 1, k = Math.max(0, 1 - slack / l); return pass(L, c[0] + (x - c[0]) * k, c[1] + (y - c[1]) * k) < R; };
 /** Is she on the far half of her way: over the rim of her sphere, as seen from here? (While she is pinned to it from this side she is not.) From inside her sphere there is no
  *  rim, and all that can be seen of it is far. */
 export function beyond(L: Lens, M: number, n: V3): boolean {
   const D = Math.hypot(...L.eye), z = -dot(sub(scale(n, M), L.eye), L.back); if (z < 0.32 * M) return false; /* (beside or behind the eye) */ return D < 1.001 * M || Math.acos(clamp(dot(n, L.eye) / D, -1, 1)) > rims(M, D)[1] - 0.01;
 }
-/** Which half of her way a hand at (x, y) wants her on, if she is at n now. Over the world, the near one, always. In the sky, the one she is on; but if she is pulled in from the far half until her disc
- *  touches the world, that too is a hand that wants her on the land, and it need not go all the way. */
-export function half(L: Lens, M: number, R: number, T: Trip, n: V3, x: number, y: number): boolean { const h = pass(L, x, y); return h >= HIDES * R && (h > R + TOUCH || T.in < PULL) && beyond(L, M, n); }
+/** Which half of her way a hand at (x, y) wants her on, if she is at n now. Over the world, the near one, always. In the sky, the one she is on; but if she is pulled in from the far half, by a hand's breadth
+ *  or until her disc touches the world, that too is a hand that wants her on the land, and it need not go all the way. */
+export function half(L: Lens, M: number, R: number, T: Trip, n: V3, x: number, y: number): boolean { const h = pass(L, x, y); return h >= HIDES * R && (h > R + TOUCH ? ((T.most ?? 0) - h) * L.f < FIRM * L.pin * Math.hypot(...L.eye) : T.in < PULL) && beyond(L, M, n); }
 /** The moon in the hand: where she belongs while that hand is at (x, y), and she at n. */
-export function hold(L: Lens, M: number, R: number, T: Trip, n: V3, x: number, y: number): V3 { T.back = half(L, M, R, T, n, x, y); return spot(L, M, x, y, T.back).n; }
+export function hold(L: Lens, M: number, R: number, T: Trip, n: V3, x: number, y: number): V3 { T.back = half(L, M, R, T, n, x, y); T.most = T.back ? Math.max(T.most ?? 0, pass(L, x, y)) : 0; return spot(L, M, x, y, T.back).n; }
 /** The hand has moved by (dx, dy) and was at (x, y): how far has it pulled her in? */
 export function pulled(L: Lens, T: Trip, x: number, y: number, dx: number, dy: number) { const c = place(L, [0, 0, 0]), u = c[0] - x, v = c[1] - y; T.in = Math.max(0, T.in + (dx * u + dy * v) / (Math.hypot(u, v) || 1)); }
 

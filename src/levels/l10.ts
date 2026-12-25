@@ -2,6 +2,7 @@ import { DEG, V3, angle, cross, dot, go, lerp, ll, noise3, smooth, tangent } fro
 import { Terrain, polyline } from '../sim/terrain.ts';
 import type { BotStep, LevelDef, PropDef } from '../sim/types.ts';
 import { by, homestead, trail } from './l01.ts';
+import { lasting } from './l09.ts';
 
 // Noon — teaches: the moon before the sun is a roof the width of a house, and the sea comes up to see what's going on.
 // The day side of the world is a sundial. The sun stands over the middle of it; everything is given as (degrees from the sun, hour).
@@ -93,7 +94,7 @@ export const L10: LevelDef = {
     { id: 'ten', name: "Ten o'clock lamp", at: lampTen }, { id: 'three', name: "Three o'clock lamp", at: lampThree }, { id: 'five', name: "Five o'clock lamp", at: quay }, { id: 'seven', name: "Seven o'clock lamp", at: seven },
     { id: 'noon', name: 'Noon lamp', at: lampNoon, last: true },
   ],
-  camera: { at: ll(37, 21.1), zoom: 0, yaw: -31.8 }, closing: { yaw: 262, zoom: 2.1, tilt: 56, first: { secs: 6.8 } }, // first the dark over the whole road; then her face, turned up, for the line about it
+  camera: { at: ll(37, 21.1), zoom: 0, yaw: -31.8 }, closing: { yaw: 262, zoom: 2.1, tilt: 56, first: { secs: 6.8 }, hold: 2.5 }, // first the dark over the whole road; then her face, turned up, for the line about it
   // The shell looks from 36° below this. Turned so that sun and moon stand to the right of the world and all of her fits a narrow window, with her shadow on the sea beside the road
   props: [
     ...H.props.filter((p) => !['net_rack', 'crate', 'barrel'].includes(p.kind)),
@@ -127,12 +128,14 @@ export const L10: LevelDef = {
     { on: 'event:wait', after: 1.2, unless: 'near:ten', hint: 'Drag the moon until its shadow lies on the road.', until: 'near:ten|lamp' },
     { on: by(I(18), 1.8), after: 0.3, say: ["If I stand in exactly the right place, it's night for the width of a house.", "It's the only shade I've got. She can have it."] },
     { on: 'lamp:ten', after: 1.5, hint: 'Lead her with the shadow. She walks as long as she is in it.', until: 'seconds:9' },
-    { on: by(P(29, 10), 2.4), after: 0.2, unless: 'lamp:five', hint: 'Small moves. The shadow goes much further than the moon does.', until: 'seconds:8' },
+    // (Only for whoever has had it run away from under them.)
+    { on: 'event:scorch', after: 0.5, every: 20, once: 'small', unless: 'lamp:five', when: (w) => w.lamps[0].lit, hint: 'Small moves. The shadow goes much further than the moon does.', until: 'seconds:8' },
     // After each lamp one look at what comes next, with the sun in it and her: chosen so that the picture has to turn as little as may be, there and for the way after.
     ...([['ten', P(40, 11)], ['three', P(36, 5)], ['five', P(80, 5.4)], ['seven', P(60, 7)]] as [string, V3][]).map(([id, at]) => ({ on: 'lamp:' + id, look: { at, zoom: 0, secs: 45 } })),
     { on: by(P(93, 5.4), 3), after: 1, look: { at: P(60, 7), zoom: 0, secs: 45 }, say: ['The road round the edge of the day is never hot.', 'The sun pulls too. When we stand in one line, the sea gets it from both of us.'] }, // (said where it is of use: the ford lies in front of her, and is dry only then)
     { on: 'event:saving', after: 0.3, every: 40, say: 'Not that one yet. She keeps it for noon.' },
-    { on: by(P(4.6, 7), 2), after: 2.5, unless: 'lamp:noon', hint: 'Drag the moon right in front of the sun.', until: 'lamp:noon' },
+    // (She has walked all the way in behind it: whoever is still at a loss by now, and not on the way there.)
+    { on: 'time:20', every: 40, unless: 'lamp:noon', when: lasting(12, (w) => angle(w.walkers[0].pos, P(4.6, 7)) < 2 * DEG && w.still > 4 && angle(w.moon.target, S) > 3 * DEG), hint: 'Drag the moon right in front of the sun.', until: 'lamp:noon' },
     { on: 'complete', after: 1.4, say: 'All the birds stopped at once.' },
     { on: 'complete', after: 9, say: 'She laughed at me. I saw her do it.' }, // (when the picture has come round to her face)
   ],

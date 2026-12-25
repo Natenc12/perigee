@@ -1,5 +1,7 @@
 import { DEG, V3, angle, cross, dot, go, lerp, ll, noise3, norm, slerp, smooth, turnToward } from '../core/math.ts';
 import type { Beat, LevelDef, PropDef } from '../sim/types.ts';
+import type { World } from '../sim/world.ts';
+import { cellDir } from '../core/grid.ts';
 import { Terrain, polyline } from '../sim/terrain.ts';
 import { by, homestead, trail } from './l01.ts';
 
@@ -28,6 +30,11 @@ const R = (i: number, t: number, o = 0): V3 => { const c = slerp(rigg[i], rigg[i
 const OPEN = ll(-8, 18), BAYSIDE = H.at(150, 23);
 /** …and then, whenever he is to go somewhere: a place well on the way there, so that he and the lamp are both on this side of the world, and the moon, when it is drawn over the lamp, is not far from being over it. */
 const ahead = (from: V3, to: V3, d: number): V3 => slerp(to, from, (d * DEG) / angle(to, from));
+
+/** It is the pool that he makes for, or lies in: he does not only come by the gate, while the moon is still outside. */
+const inside = (w: World) => { const P = w.whales[0].path; return P.length > 0 && angle(cellDir(P[P.length - 1]), K(2, 0)) < 10 * DEG; };
+/** She sits on his back, with a lamp in mind that is not the last, and he lies too far out for her; or she stands on a shore and waits for him. */
+const off = (w: World) => !!w.walkers[0].vessel && w.lacks(w.walkers[0]) === 'near' && w.walkers[0].goal?.target !== 'kettle', shore = (w: World) => !w.walkers[0].vessel && w.lacks(w.walkers[0]) === 'near';
 
 export const L07: LevelDef = {
   id: 'the-whale', n: 7, title: 'The Whale', year: 'Ebba is thirty', palette: 'whale', seed: 49,
@@ -117,19 +124,21 @@ export const L07: LevelDef = {
     { on: 'event:freed', after: 4.5, unless: 'call:whale', hint: 'He goes where the moon goes. Bring him to the jetty, then tap him.', until: 'call:whale|boarded' },
     { on: 'call:whale', after: 7, unless: 'event:board', hint: 'The cliff is too steep for her. Bring him right up to the jetty.', until: 'boarded' },
     { on: 'call:whale', after: 2, unless: 'event:board', look: { at: BAYSIDE, zoom: 0.17, secs: 12 } },
-    { on: 'event:strand', after: 5, unless: 'event:float|call:kettle', hint: 'He is aground. Bring the moon back to him.', until: 'event:float' },
+    { on: 'event:strand', after: 4, every: 20, when: (w) => w.whales[0].stranded && !w.lamps[3].lit, hint: 'He is aground. Bring the moon back to him.', until: 'seconds:30' }, // (as often as it happens; the words themselves know when he is off again)
     { on: 'event:board', after: 1, say: "He follows me. They all do. I'd never had anywhere to lead one before." },
     { on: 'event:board', after: 8, unless: 'call:saw|call:holm|call:kettle', hint: 'Tap a lamp. She steps off when he passes close to it.', until: 'called|event:alight' },
     ...([['saw', ahead(BAYSIDE, saw, 28)], ['holm', ahead(saw, holm, 20)], ['kettle', ahead(holm, kettle, 26)]] as [string, V3][]).map(([id, at]): Beat => ({ on: 'call:' + id, after: 0.2, unless: 'lamp:' + id, look: { at, zoom: 0.2, secs: 8 } })),
-    { on: 'event:board', after: 27, unless: 'event:alight', hint: 'Drag the moon on past the lamp, until he is beside it.', until: 'event:alight' },
+    { on: 'time:20', every: 25, when: (w) => off(w) && w.whales[0].rest > 5, hint: 'Drag the moon on past the lamp, until he is beside it.', until: 'lamp' },
+    { on: 'time:20', every: 25, when: (w) => w.has('lamp:saw|lamp:holm') && shore(w) && w.walkers[0].t > 5, hint: 'Bring the moon over her. He comes in to the shore.', until: 'boarded' },
     { on: 'lamp:saw', after: 1.4, say: 'Nobody lives on that one but gulls. They moved up for her.' },
     { on: 'lamp:saw|lamp:holm', after: 9, hint: 'Tap the whale, and bring him in to her.', until: 'called|boarded' },
     { on: by(holm, 32), after: 0.2, unless: 'lamp:holm', say: "It's a meadow, until I stand over it." },
     { on: 'event:saving', after: 0.3, say: "Not that one yet. Nobody gets out of there in a hurry." },
     { on: [by(K(-28, 0), 9), by(K(-8, 23), 9), by(K(-8, -23), 9)].join('|'), after: 0.6, unless: 'lamp:kettle', hint: 'No way in on this side. Bring him round to the gate.', until: 'moved|lamp:kettle' },
-    { on: by(K(6, 0), 7), after: 0.3, unless: 'lamp:kettle', look: { at: K(-1, 0), zoom: 0.42, secs: 22 } },
-    { on: by(K(5, 0), 6), after: 1.2, unless: 'lamp:kettle', say: "I left him in a hurry once. This time it's on purpose." },
-    { on: by(K(5, 0), 6), after: 9, unless: 'lamp:kettle', hint: 'Now drag the moon a long way from the gate, quickly. The pool stays full.', until: 'lamp:kettle' },
+    { on: by(K(33, 0), 24), after: 0.2, unless: 'lamp:kettle|call:kettle', look: { at: ahead(holm, kettle, 26), zoom: 0.2, secs: 8 } }, // (led here before anybody has said where to: this is a cove, and that is its gate)
+    { on: by(K(6, 0), 7), after: 0.3, unless: 'lamp:kettle', when: inside, look: { at: K(-1, 0), zoom: 0.42, secs: 22 } },
+    { on: by(K(5, 0), 6), after: 1.2, unless: 'lamp:kettle', when: inside, say: "I left him in a hurry once. This time it's on purpose." },
+    { on: by(K(5, 0), 6), after: 9, every: 25, unless: 'lamp:kettle', when: (w) => inside(w) && angle(w.moon.target, kettle) < 45 * DEG, hint: 'Now drag the moon a long way from the gate, quickly. The pool stays full.', until: 'lamp:kettle' },
     { on: 'call:kettle', after: 40, unless: 'lamp:kettle', hint: 'Lead him in at the gate, then drag the moon a long way from it, quickly.', until: 'lamp:kettle' },
     { on: 'complete', after: 4, say: 'He came back every winter to be scratched.' },
   ],

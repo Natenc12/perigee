@@ -53,7 +53,7 @@ const land = (t: Terrain) => {
   // The hill has one way up for her, and it goes round the front where she can be seen: cliffs at the back, and an inlet, so that nobody walks round behind to look for another.
   t.custom(hill, 9, (p, h) => { const d = angle(p, hill) / DEG, brg = Math.atan2(dot(p, EAST), dot(p, NORTH)) / DEG; return brg < -66 || brg > 48 ? h : d < 5.8 ? Math.max(h, 2.03) : lerp(Math.max(h, 2.03), Math.min(h, 0.7), smooth(5.8, 6.7, d)); }).trench([go(hill, 345, 7.6), go(hill, 345, 16)], 2.4, -1.4, { edge: 1.2 });
   const bar = (p: V3, q: V3, h: number, bow = 0) => t.bar([slerp(p, q, 0.24), go(slerp(p, q, 0.5), 0, bow), slerp(p, q, 0.76)], 4.4, h);
-  bar(yard, signe, -0.12); bar(signe, orchard, -0.14); bar(orchard, shoulder, -0.2); bar(shoulder, hill, -0.34, 3);
+  bar(yard, signe, -0.12); bar(signe, orchard, -0.14); bar(orchard, shoulder, -0.04); bar(shoulder, hill, -0.28, 3);
   t.pad(go(hill, 285, 4.3), 2.7, 2.05, { edge: 0.8 }); // room at the top for two, side by side, to the left of the light
   // Up from the last sand: along the front to the bench, and there it turns, and comes out on the left of the light with nothing behind her but sky.
   t.pad(go(hill, 184, 6.5), 1.7, 1.2, { edge: 1.2 }).road([slerp(hill, shoulder, 0.33), go(hill, 270, 8.8), go(hill, 232, 8.5), go(hill, 200, 7.8), go(hill, 182, 6.6), go(hill, 200, 5.1), go(hill, 230, 4.7), go(hill, 258, 4.4), go(hill, 285, 3)], 2, [0.42, 0.72, 0.86, 1.05, 1.2, 1.3, 1.46, 1.8, 2.05], { edge: 0.8 });

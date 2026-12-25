@@ -88,7 +88,7 @@ export const L06: LevelDef = {
   // None of them can be put out: tonight it is enough that the sea comes up round their feet. Hers is kept for last: whatever has been lit in whatever order, it ends there.
   lamps: [{ id: 'saltings', at: lampA, h: 3 }, { id: 'rock', at: lampB, h: 3 }, { id: 'mole', at: lampC, h: 3 }, { id: 'halfway', at: halfway, h: 3 }, { id: 'signe', at: signe, kind: 'shrine', h: 9, last: true }],
   camera: { at: ll(38, 12), zoom: 0 }, // the shell looks from 36° south of this: her door in the middle, the first lamp on one side of it and the reef on the other. All of the story is in that picture, so the eye need not go anywhere
-  closing: { tilt: 34, first: { yaw: 160, tilt: 56, zoom: 1.9, secs: 10.4 } }, // her face in the light of the lamp, while she looks up; then round behind her, to what she is looking at: from high enough that the moon, at the edge of her sky, stands clear of the world
+  closing: { moon: true, yaw: 0, tilt: 34, first: { moon: true, yaw: 180, tilt: 44, zoom: 1.9, secs: 9.8 } }, // her face in the light of the lamp, while she looks up; then round behind her, to what she is looking at: from high enough that the moon stands clear of the world. (She may have come over the bared sea with the moon at either pole of it: both are counted from there)
   props: [
     ...H.props,
     // the Saltings: summer grazing, if you count the tides
@@ -108,7 +108,7 @@ export const L06: LevelDef = {
     // Halfway: somebody used to tie up here
     { kind: 'pine_bent', at: go(halfway, 205, 3.4), rot: 60, solid: 0.8 }, { kind: 'mooring_post', at: S(HALF + 2.3, -7.6), s: 1.3 },
     // the reef
-    ...reef, { kind: 'wreck', at: G(-4.7, -2.9), rot: G(20, 6), s: 1.35, solid: 1.9 }, { kind: 'kelp', at: R(160, 7.6), v: 1 }, { kind: 'kelp', at: R(188, 8), s: 1.2 }, { kind: 'driftwood', at: G(3.4, -5.6), rot: 60, v: 1 }, { kind: 'crab', at: G(4.6, 3.4), rot: 200 }, { kind: 'shell', at: G(1.8, 2.8) },
+    ...reef, { kind: 'wreck', at: G(-4.7, -2.9), rot: G(20, 6), s: 1.35, solid: 1.9 }, { kind: 'kelp', at: R(160, 7.6), v: 1 }, { kind: 'kelp', at: R(188, 8), s: 1.2 }, { kind: 'driftwood', at: G(3.4, -5.6), rot: 60, v: 1 }, { kind: 'crab', at: G(11.5, 2.6), rot: 200 }, { kind: 'shell', at: G(1.8, 2.8) },
   ],
   beats: [
     { on: 'start', after: 0.8, say: "There's something I haven't said." },
@@ -134,7 +134,7 @@ export const L06: LevelDef = {
     { on: 'lamp:signe', after: 0.6, say: "Her mother's lantern was still in the bow." },
     // …and then nobody says anything for a while.
     { on: 'complete', after: 6.6, say: 'Ebba looked up for a long time.' },
-    { on: 'complete', after: 12.2, say: "I'd like to tell you I looked back." },
+    { on: 'complete', after: 12.8, say: "I'd like to tell you I looked back." },
   ],
   solution: [
     { wait: 4 }, { call: 'saltings' }, { wait: 6 }, { near: 0 }, { until: 'lit:saltings', max: 30 },

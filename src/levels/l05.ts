@@ -131,7 +131,7 @@ export const L05: LevelDef = {
     { id: 'dock', at: LOW, kind: 'stone' }, { id: 'stack', at: K.at(-20.2, 0.4), h: 3, last: true },
   ],
   camera: { at: ll(33, 28), zoom: 0 },   // the shell looks from 36° south of this
-  closing: { at: K.at(-9.7, -1.2), yaw: -20, tilt: 44, zoom: 1.1 },   // she and the last lamp in front, and across the raft the whole round of the bowl with the other one dry in it, the sea standing about it as far as the edge of the world
+  closing: { at: K.at(-11, -0.8), yaw: -20, tilt: 44, zoom: 1.1 },   // she and the last lamp in front, and across the raft the whole round of the bowl with the other one dry in it, the sea standing about it as far as the edge of the world
   props: [
     ...H.props,
     // the rock behind the Cup
@@ -160,17 +160,18 @@ export const L05: LevelDef = {
   after: [{ to: K.at(-18.4, 1.6), sit: true, face: dock }],   // she sits down by the last one and looks across at the bowl
   beats: [
     { on: 'start', after: 0.6, say: ['The sea forgets me the moment I look away.', 'But cup it in stone and it stays where I left it.'] },
-    { on: 'start', after: 9, unless: 'moved', hint: 'Drag the moon away, and watch the raft.', until: 'moved' },
+    { on: 'start', after: 9, unless: 'moved', hint: 'Drag the moon away, and watch the raft.', until: 'moved|lamp:cup' },
     { on: 'event:wait', after: 16, unless: 'lamp:cup', hint: 'Drag the moon well away. She can cross when the road is dry.', until: 'lamp:cup|seconds:14' },
     { on: by(C.at(0), 3), say: "It's the nearest I've come to giving anybody anything." },
-    { on: 'lamp:cup', after: 1.2, unless: 'lamp:pond', look: { at: works, zoom: 0.3, secs: 3.5 } },
-    { on: by(X.at(20), 3.5), after: 5, unless: 'lamp:pond', hint: 'Drag the moon over a bowl and it fills.', until: 'moved|lamp:pond' },
+    { on: 'lamp:cup', after: 1.2, unless: 'lamp:pond', look: { at: works, zoom: 0.8, secs: 3.5 } },
+    { on: by(X.at(20), 3.5), after: 5, unless: 'lamp:pond', hint: 'Drag the moon over this bowl and it fills.', mark: X.at(14.5), until: 'moved|lamp:pond' },   // (there are three of them in sight, and she stands before this one)
     { on: 'lamp:pond', after: 0.6, say: ["Somebody built this to keep the sea in after I'd gone.", "I'd like to have met them."] },
     { on: 'lamp:pond', after: 3.6, unless: 'call:weir|sluice:weir', look: { at: 'weir', zoom: 1.5, secs: 16 } },
     { on: 'lamp:pond', after: 4, unless: 'call:weir|sluice:weir', hint: 'Tap the wheel and she will turn it.', until: 'call:weir|seconds:14' },
-    { on: 'sluice:weir', after: 0.4, unless: 'lamp:well', look: { at: U.at(13, 1), zoom: 1.1, secs: 5 } },   // what it has done: one bowl running down into the next
-    { on: 'sluice:weir', after: 8, unless: 'lamp:well', hint: 'Tap the lamp and she will go on.', until: 'called|lamp:well|seconds:14' },
-    { on: 'lamp:well', after: 1, unless: 'lamp:dock', look: { at: dock, zoom: 0.3, secs: 3.5 } },
+    // What it does: one bowl running down into the next. From before she takes hold of the wheel until the raft in the lower one has come up, and from high enough to see in over the walls: the water is there two seconds after the gate, and a picture that only set out then came too late.
+    { on: by(U.at(9.6, -3.4), 8), when: (w) => w.walkers[0].goal?.target === 'weir', unless: 'sluice:weir', look: { at: U.at(12.6, -0.6), zoom: 1.15, tilt: 24, secs: 9.5 } },
+    { on: 'sluice:weir', after: 7, unless: 'lamp:well', hint: 'Tap the lamp and she will go on.', until: 'called|lamp:well|seconds:14' },
+    { on: 'lamp:well', after: 1, unless: 'lamp:dock', look: { at: dock, zoom: 0.8, secs: 3.5 } },
     { on: by(dock, 9.6), after: 6.6, unless: 'call:gate|sluice:gate', look: { at: 'gate', zoom: 1.3, secs: 12 } },
     { on: by(dock, 9.6), after: 7, unless: 'call:gate|sluice:gate', hint: 'Tap the wheel to let the water out.', until: 'call:gate' },
     { on: 'sluice:gate', after: 10, unless: 'lamp:dock', hint: 'Tap the lamp and she will go on.', until: 'called|lamp:dock|seconds:14' },

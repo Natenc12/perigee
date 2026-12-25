@@ -7,7 +7,7 @@ import type { LevelDef } from '../sim/types.ts';
 import type { Host, HudState, Ui } from '../game/api.ts';
 import { Almanac, ageAt } from './almanac.ts';
 import { ControlsPanel } from './controls.ts';
-import { Clock, Nav, cap, esc, h, took, typo, words, yearLine, type Ctx, type Panel } from './core.ts';
+import { Clock, Nav, cap, esc, h, took, typo, words, yearLine, type Ctx, type Panel, type Wait } from './core.ts';
 import { Ending } from './ending.ts';
 import { SEAL, figure, moon, phaseOf } from './glyphs.ts';
 import { Hud } from './hud.ts';
@@ -34,12 +34,12 @@ export function createUi(): Ui {
   /** The word stands at the same height whatever the menu has in it: the room is measured for three entries, and what a finished game adds hangs below. */
   const hang = () => { const bs = [...titleMenu.querySelectorAll('button')], st = titleMenu.style, many = bs.length > 3; st.marginBottom = ''; titleMenu.classList.remove('many'); if (!many) return; const mid = bs.slice(1, -2); for (const b of mid) b.hidden = true; const three = titleMenu.offsetHeight; for (const b of mid) b.hidden = false; titleMenu.classList.add('many'); const below = parseFloat(getComputedStyle(titleMenu.parentElement!).bottom); st.marginBottom = Math.max(three - titleMenu.offsetHeight, innerHeight > innerWidth ? 8 - below : -1e3) + 'px'; }; // (never out of the window: rather than that, the word gives way)
   const layWord = () => { if (!wordOn) return; hang(); const e = title.el.querySelector<HTMLElement>('.entry')!, w = e.clientWidth, left = e.getBoundingClientRect().left; word.layout(w, left, Math.max(30, Math.min(innerWidth - left - w, w * 0.34))); const r = word.el.getBoundingClientRect(); free_ = innerHeight > innerWidth ? { left: 0, right: innerWidth, top: 0, bottom: r.top + word.head } : { left: r.right, right: innerWidth, top: 0, bottom: innerHeight }; };
-  const note = h('p', 'note tab', '', { 'aria-hidden': 'true' }); let noteT = 0; let free_: { left: number; right: number; top: number; bottom: number } | null = null; /* what the word leaves of the window: measured with it, not sixty times a second */
+  const note = h('p', 'note tab', '', { 'aria-hidden': 'true' }); let noteT: Wait | null = null; let free_: { left: number; right: number; top: number; bottom: number } | null = null; /* what the word leaves of the window: measured with it, not sixty times a second */
   const age = () => ageAt(def ? def.n - 1 : lastPlayed()), openSettings = () => { settings.age(age()); open(settings); }, openControls = () => { controls.age(age()); open(controls); };
   /** The chapter somebody was in most recently. When the story has been told to its end the shell starts counting again from nought, and that end is where they were. */
   const lastPlayed = () => { const p = host.progress, n = host.levels.length - 1; return p.finished && !p.last ? n : Math.min(Math.max(0, p.last | 0), n); };
   /** Take the colours of this chapter for everything that is printed over it. */
-  const enter = (d: LevelDef | null) => { def = d; dark = false; const t = d ? tones(d.palette) : {}; for (const k of ['--key', '--say', '--say-w', '--deep']) t[k] ? root.style.setProperty(k, t[k]) : root.style.removeProperty(k); if (d) root.dataset.tone = pale(d.palette) ? 'day' : 'night'; else delete root.dataset.tone; };
+  const enter = (d: LevelDef | null) => { def = d; dark = false; const t = d ? tones(d.palette) : {}; for (const k of ['--key', '--say', '--say-w', '--sea', '--sea-w', '--foam', '--deep']) t[k] ? root.style.setProperty(k, t[k]) : root.style.removeProperty(k); if (d) root.dataset.tone = pale(d.palette) ? 'day' : 'night'; else delete root.dataset.tone; };
   /** At noon the light can go: while she stands before the sun, words are printed in paper-white on the violet of her shadow. (The renderer draws the dusk over the same few degrees.) */
   let dark = false; const dusk = () => { const w = host.world, s = w?.sun, on = !!s?.scorch && !!def && w!.moon.dir[0] * s.dir[0] + w!.moon.dir[1] * s.dir[1] + w!.moon.dir[2] * s.dir[2] > Math.cos(((dark ? 4.8 : 4.1) * Math.PI) / 180); if (on === dark) return; dark = on; if (!on) { if (def) enter(def); return; } const t = tones(def!.palette); root.dataset.tone = 'night'; root.style.setProperty('--say', PAPER); root.style.setProperty('--say-w', t['--deep']); };
   const openChapters = (at: number, wander = false) => { almanac.fill(Math.min(at, host.progress.unlocked), wander); almanac.settle(); open(almanac); };
@@ -52,10 +52,18 @@ export function createUi(): Ui {
     if (p.finished) titleMenu.append(button('Wander', () => openChapters(at, true), p.last > 0 ? 'minor' : '', null)); titleMenu.append(button('Chapters', () => openChapters(at), 'minor', null)); if (p.finished) titleMenu.append(button('Begin again', () => go(0), 'minor'));
     titleMenu.append(button('Settings', openSettings, 'minor', null)); word.aloof = p.finished ? 210 : 0;
   }
+  /** What the end plate says. It is set as soon as the last lamp burns, unseen, so that the closing words know what room it will leave them. */
+  let setFor: LevelDef | null = null; const set = (d: LevelDef, isLast: boolean, r?: Host['progress']['done'][string]) => {
+    setFor = d; const i = d.n - 1, leaf = doneP.el.querySelector<HTMLElement>('.leaf')!, nx = host.levels[i + 1], menu = h('nav', 'menu', '', { 'aria-label': 'What next' });
+    leaf.innerHTML = `${SEAL}${moon(phaseOf(i, host.levels.length || 13))}<h2 class="ti cn">${esc(typo(d.title))}</h2><p class="yr">${yearLine(d.year)}</p>${r ? `<p class="nt">${took(r.secs, r.swims, r.douses, d.walkers.length > 1 ? 'They' : 'She')}</p>` : ''}`;
+    menu.append(button(isLast || !nx ? 'Go on' : `Next: <i>${esc(typo(nx.title))}</i>`, () => host.next(), 'big'), button('Once more', () => host.restart()), button('Leave to title', () => host.toTitle(), 'leave')); leaf.append(menu);
+  };
+  /** The last chapter ends without one, and so does wandering about. */
+  const plate = () => { const w = host.world, d = w?.def; if (!w?.complete || !d || d.flora || free || wordOn) return null; if (setFor !== d) set(d, d.n >= host.levels.length, host.progress.done[d.id]); return doneP.el.querySelector('.slip')!.getBoundingClientRect(); };
   const ui: Ui = {
     mount(r, hst) {
       host = hst; root = h('div', 'pg'); const st = document.createElement('style'); st.textContent = css(); document.head.append(st); r.append(root); hand = matchMedia('(pointer:coarse)').matches ? 'touch' : 'mouse'; root.tabIndex = -1; root.style.outline = 'none';
-      c = { root, host, clock, nav, calm: () => host.settings.motion === 'calm' || still.matches, device: () => ((host.device ?? 'mouse') !== 'mouse' ? host.device : hand === 'touch' || (!pointed && hand !== 'mouse') ? hand : 'mouse'), marks: () => hud.boxes(), words: () => voice.boxes() }; nav.wire(root);
+      c = { root, host, clock, nav, calm: () => host.settings.motion === 'calm' || still.matches, device: () => ((host.device ?? 'mouse') !== 'mouse' ? host.device : hand === 'touch' || (!pointed && hand !== 'mouse') ? hand : 'mouse'), marks: () => hud.boxes(), words: () => voice.boxes(), plate }; nav.wire(root);
       root.append(note); hud = new Hud(c); voice = new Voice(c, (g) => hud.prompted(g));
       // title
       word = new Wordmark(clock, c.calm, { touchable: true }); const el = h('section', 'screen title night', '<div class="wash"></div>', { 'aria-label': 'Perigee' }), entry = h('div', 'entry'), h1 = h('h1', '', '<span class="vh">Perigee</span>'); h1.append(word.el); titleMenu = h('nav', 'menu', '', { 'aria-label': 'Title' }); titleMark = h('span', 'mark');
@@ -64,7 +72,7 @@ export function createUi(): Ui {
       const pe = h('section', 'screen modal pause night', '<div class="wash"></div>', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Paused' }), body = h('div', 'body', '<h2 class="ti cn"></h2><p class="yr"></p>'); pauseMenu = h('nav', 'menu', '', { 'aria-label': 'Paused' }); pauseMark = h('span', 'mark'); body.append(pauseMenu); pe.append(body);
       pauseP = { el: pe, first: () => pauseMenu.querySelector('button'), back: () => host.resume(), key: (k) => { if (k !== 'p' && k !== 'P') return false; host.sound('back'); host.resume(); return true; }, mark: (e) => { markOn(pauseMenu, pauseMark)(e); if (!nav.pointing) e.scrollIntoView({ block: 'nearest' }); } };
       // end plate
-      const de = h('section', 'screen done night', '<div class="wash"></div><div class="slip"><div class="leaf"></div></div>', { role: 'dialog', 'aria-label': 'Chapter finished' }); { const l = de.querySelector<HTMLElement>('.leaf')!; l.style.backgroundImage = paperTile(); trim(l, 31, 1.3); } doneP = { el: de, first: () => de.querySelector('.big'), mark: (e) => { de.querySelectorAll('.now').forEach((x) => x.classList.remove('now')); e.classList.add('now'); if (!nav.pointing) e.scrollIntoView({ block: 'nearest' }); } };
+      const de = h('section', 'screen done night', '<div class="wash"></div><div class="slip"><div class="leaf"></div></div>', { role: 'dialog', 'aria-label': 'Chapter finished' }); { const l = de.querySelector<HTMLElement>('.leaf')!; l.style.backgroundImage = paperTile(); trim(l, 31, 1.3); } doneP = { el: de, deaf: 1000, first: () => de.querySelector('.big'), mark: (e) => { de.querySelectorAll('.now').forEach((x) => x.classList.remove('now')); e.classList.add('now'); if (!nav.pointing) e.scrollIntoView({ block: 'nearest' }); } };
       almanac = new Almanac(c, () => close(almanac), () => window.setTimeout(leavePanels, 160)); settings = new SettingsPanel(c, () => { if (nav.stack.includes(title)) { fillTitle(); title.cur = titleMenu.querySelector<HTMLElement>('button:last-of-type'); } close(settings); }, look, openControls); controls = new ControlsPanel(c, () => close(controls), () => hand); ending = new Ending(c);
       plates = new Plates(c); root.append(el, pe, de, almanac.el, settings.el, controls.el, ending.el, plates.front); for (const s of root.querySelectorAll<HTMLElement>('.screen')) s.inert = true; hud.show(false);
 
@@ -81,7 +89,7 @@ export function createUi(): Ui {
       plates.abort(); const from = plates.moonAt(), again = nav.stack.length > 0; ending.stop(); leavePanels(); voice.clear(); hud.show(false); hud.reset(); free = false; enter(null); fillTitle(); title.el.classList.toggle('again', again); title.cur = null; nav.open(title); held(); wordOn = true; layWord();
       word.arrive(from); void plates.drop(!!from);
     },
-    async card(d) { def = d; free = false; voice.clear(); hud.show(false); hud.reset(); const p = plates.card(d, host.levels.length || 13); window.setTimeout(() => { if (def === d) leavePanels(); }, c.calm() ? 200 : 420); host.sound('page'); await p; if (def === d) enter(d); },
+    async card(d) { def = d; setFor = null; free = false; voice.clear(); hud.show(false); hud.reset(); const p = plates.card(d, host.levels.length || 13); window.setTimeout(() => { if (def === d) leavePanels(); }, c.calm() ? 200 : 420); host.sound('page'); await p; if (def === d) enter(d); },
     play() { leavePanels(); const d = host.levels[host.index ?? -1]; if (d && d !== def) enter(d); hud.show(true); // a wander has no card to say where it is
       void plates.drop(); },
     hud(s: HudState) { dusk(); if (s.free !== free) free = s.free; hud.update(s); voice.retune(); },
@@ -94,9 +102,7 @@ export function createUi(): Ui {
       pauseMenu.replaceChildren(pauseMark, button('Resume', () => host.resume(), '', 'back'), ...(host.alone ? [button('Just the picture', () => host.alone!(), 'minor')] : []), ...(host.full ? [button(host.full.on ? 'Leave full screen' : 'Full screen', () => host.full?.toggle(), 'minor full')] : []), button(free ? 'Wander elsewhere' : 'Chapters', () => openChapters(d ? d.n - 1 : 0, free), 'minor', null), button('Controls', openControls, 'minor', null), button('Settings', openSettings, 'minor', null), button(free ? 'Start over' : 'Restart chapter', () => host.restart(), 'minor'), button('Leave to title', () => host.toTitle(), 'minor')); pauseP.cur = null; nav.open(pauseP); held();
     },
     complete(d, isLast, run) {
-      const i = d.n - 1, r = run ?? host.progress.done[d.id], leaf = doneP.el.querySelector<HTMLElement>('.leaf')!, nx = host.levels[i + 1], menu = h('nav', 'menu', '', { 'aria-label': 'What next' }); voice.hint(null); if (innerWidth > innerHeight) voice.linger(doneP.el.querySelector('.slip')!.getBoundingClientRect().left);
-      leaf.innerHTML = `${SEAL}${moon(phaseOf(i, host.levels.length || 13))}<h2 class="ti cn">${esc(typo(d.title))}</h2><p class="yr">${yearLine(d.year)}</p>${r ? `<p class="nt">${took(r.secs, r.swims, r.douses, d.walkers.length > 1 ? 'They' : 'She')}</p>` : ''}`;
-      menu.append(button(isLast || !nx ? 'Go on' : `Next: <i>${esc(typo(nx.title))}</i>`, () => host.next(), 'big'), button('Once more', () => host.restart()), button('Leave to title', () => host.toTitle())); leaf.append(menu); doneP.cur = null; hud.show(false); nav.open(doneP); held(); window.setTimeout(() => { if (nav.top === doneP) host.sound('press'); }, 1080);
+      voice.hint(null); set(d, isLast, run ?? host.progress.done[d.id]); voice.linger(); doneP.cur = null; hud.show(false); nav.open(doneP); held(); window.setTimeout(() => { if (nav.top === doneP) host.sound('press'); }, 1080);
     },
     async ending() { voice.clear(); hud.show(false); leavePanels(); const p = ending.play(); held(); await p; held(); },
     clear() { voice.clear(); hud.show(false); if (!nav.stack.includes(title)) leavePanels(); },
@@ -104,7 +110,7 @@ export function createUi(): Ui {
       const o = { left: 0, right: 0, top: 0, bottom: 0 }; if (nav.top !== doneP) return o; const s = doneP.el.querySelector<HTMLElement>('.slip')!, r = s.getBoundingClientRect();
       if (innerWidth > innerHeight) o.right = Math.min(1, Math.max(0, (innerWidth - r.left) / innerWidth)); else o.bottom = Math.min(1, Math.max(0, (innerHeight - r.top) / innerHeight)); return o;
     },
-    bare(on) { root.classList.toggle('bare', on); window.clearTimeout(noteT); note.classList.remove('on'); if (!on) return; const d = c.device(); note.textContent = d === 'touch' ? 'Tap to come back' : d === 'keys' ? 'V to come back' : d === 'pad' ? 'A to come back' : 'Click to come back'; note.classList.add('on'); noteT = window.setTimeout(() => note.classList.remove('on'), 2600); },
+    bare(on) { root.classList.toggle('bare', on); noteT?.end(); noteT = null; note.classList.remove('on'); if (!on) return; const d = c.device(); note.textContent = d === 'touch' ? 'Tap to come back' : d === 'keys' ? 'V to come back' : d === 'pad' ? 'A to come back' : 'Click to come back'; note.classList.add('on'); const t = (noteT = clock.wait(3.4, true)); void t.p.then(() => { if (noteT === t) note.classList.remove('on'); }); }, // (told in pictures shown: on a slow card it would have been over before the menu had gone)
     room: () => (wordOn ? free_ : null),
     busy: () => nav.busy || plates.active,
   };

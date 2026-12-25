@@ -1,10 +1,10 @@
 // Weather and small events: sparks, smoke, spray, petals, birds. All of it cut from flat shapes, all of it falling toward the planet's centre.
 //   fx-print.ts  the shapes and the three draw calls     fx-pool.ts  particle motion     fx-air.ts  what each chapter's sky is made of
 // Also the marks that help somebody find their way: the bead of cold light on a lamp nobody has lit, the answer to a tap, the word over a walker's head.
-import { CELLS, R, cellAt, grid } from '../core/grid.ts';
-import { V3, lerp, rotate, sat, smooth, tangent } from '../core/math.ts';
+import { CELLS, R, cellAt, cellDir, grid } from '../core/grid.ts';
+import { DEG, V3, angle, go, lerp, rotate, sat, smooth, tangent } from '../core/math.ts';
 import type { GameEvent } from '../sim/types.ts';
-import { WADE, type Lamp, type Walker, type World } from '../sim/world.ts';
+import { WADE, type Lamp, type Walker, type Whale, type World } from '../sim/world.ts';
 import type { Camera } from './camera.ts';
 import { Air } from './fx-air.ts';
 import { F, G, MV, O, Pool, Wind, basis, isSea, lay, reseed, rnd, rr, smoothAt, topAt } from './fx-pool.ts';
@@ -26,8 +26,8 @@ const POTS: Record<string, V3> = { house: [0.25, 1.16, -0.05], house_1: [-0.2, 1
 const enum E { SPARKS, STEAM, SPOUT, DRIP, GATE, HULL, PLUME }
 interface Emit { on: boolean; kind: E; t: number; dur: number; acc: number; x: number; y: number; z: number; dx: number; dy: number; dz: number; ref: number; wait: number; seed: number }
 
-/** The paper token over a walker's head. t: since it was put up; out: how long yet to speak of a lantern gone out; held: how long she has been stopped; turn: the clock by which two words share one token; flip: 0 edge-on, 1 facing us; way: how long her road has been drawn; side: CSS pixels it stands aside for other marks; why: what keeps her, as last looked into, and look: seconds to the next look */
-interface Note { kind: number; a: number; t: number; out: number; held: number; turn: number; flip: number; way: number; side: number; why: number; next: number; look: number }
+/** The paper token over a walker's head. t: since it was put up; out: how long yet to speak of a lantern gone out; held: how long she has been stopped; turn: the clock by which two words share one token; flip: 0 edge-on, 1 facing us; way: how long her road has been drawn; side: CSS pixels it stands aside for other marks; why: what keeps her, as last looked into, and look: seconds to the next look; on: the water that stops her where her road has ended already, cell by cell toward the place she was sent to */
+interface Note { kind: number; a: number; t: number; out: number; held: number; turn: number; flip: number; way: number; side: number; why: number; next: number; look: number; on: number[] }
 
 export class Fx {
   /** Reduced motion: no lightning, thinner weather, and the marks hold still. */
@@ -244,7 +244,20 @@ export class Fx {
   private vessels(dt: number, w: World) {
     const H4 = this.hull; let i = 0;
     for (let j = 0; j < w.boats.length && i < 8; j++, i++) { const b = w.boats[j]; if (b.afloat) this.wake(dt, w, i, b.at, b.dir, b.alt, b.v, 0.13, 0.40, 1); if (b.afloat && b.rider && b.v > 0.03) this.oars(dt, w, i, b.at, b.dir, b.v); }
-    for (let j = 0; j < w.whales.length && i < 16; j++, i++) { const h = w.whales[j]; if (!h.stranded) { this.wake(dt, w, i, h.at, h.dir, h.alt, h.v, 0.34, 0.85, 1.9); H4[i * 4 + 3] -= dt; if (H4[i * 4 + 3] < 0) { H4[i * 4 + 3] = rr(1.4, 2.6); this.ring(h.at, w, 0.5, rr(1.1, 1.5), 2.2, 0.55); } } }
+    for (let j = 0; j < w.whales.length && i < 16; j++, i++) { const h = w.whales[j]; if (!h.stranded) { this.wake(dt, w, i, h.at, h.dir, h.alt, h.v, 0.34, 0.85, 1.9); H4[i * 4 + 3] -= dt; if (H4[i * 4 + 3] < 0) { H4[i * 4 + 3] = rr(1.4, 2.6); this.ring(h.at, w, 0.5, rr(1.1, 1.5), 2.2, 0.55); } } this.hem(dt, w, h, j); }
+  }
+  private hems = new Float32Array(8 * 3);
+  /** Dark blue in dark blue, under the glitter and under the moon: so while nobody rides him the sea draws a light line round him, in broken foam. Where somebody could walk down to him and get on, the line is whole and has lamplight in it. */
+  private hem(dt: number, w: World, h: Whale, j: number) {
+    if (j > 7) return; const Q = this.hems, o = j * 3, on = !h.stranded && !h.rider && !w.complete ? 1 : 0, C = this.r.col, a = h.at, d = h.dir; Q[o] += (on - Q[o]) * Math.min(1, dt * 1.6); if (Q[o] < 0.02) { Q[o + 1] = 0; return; }
+    if ((Q[o + 2] -= dt) < 0 || Q[o + 2] > 1) { Q[o + 2] = 0.6; this.near1[j] = on && this.nigh(w, h) ? 1 : 0; } const k = (Q[o + 1] += (this.near1[j] - Q[o + 1]) * Math.min(1, dt * 3)), y = R + topAt(w, a[0], a[1], a[2]) + 0.02;
+    this.press.quad(S.HEM | H.FLAT, a[0] * y, a[1] * y, a[2] * y, 1.62, 0.42, d[0], d[1], d[2], 0.37 + j * 0.21, lerp(C.foam[0], LANTERN[0], k), lerp(C.foam[1], LANTERN[1], k), lerp(C.foam[2], LANTERN[2], k), Q[o] * lerp(0.72, 1, k), k, lerp(0.5, 1.15, k));
+  }
+  private near1 = new Uint8Array(8);
+  /** Could anybody get on from the shore as he lies? */
+  private nigh(w: World, h: Whale) {
+    let land = false; for (let i = 0; i < 120 && !land; i++) { const c = cellAt(go(h.at, i * 15 + (i / 24 | 0) * 7, (0.7 + (i / 24 | 0) * 0.65) / R / DEG)); land = !w.block[c] && w.wetAt(c) <= WADE && Math.abs(w.floorAt(c) - h.alt) < 1.1; } // (out at sea there is nothing to look for a way to)
+    return land && w.walkers.some((q) => !q.vessel && q.state !== 'swim' && w.nears(q, h));
   }
   /** Two lines of torn foam opening behind a hull. */
   private wake(dt: number, w: World, i: number, at: V3, d: V3, _alt: number, v: number, half: number, back: number, s: number) {
@@ -269,7 +282,7 @@ export class Fx {
   /** How much there is to be seen of everything that is not in the world itself but written over it: nothing behind the title, and nothing for somebody who has asked for just the picture. */ marks = 1;
   private plain = 0; private page: Element | null = null; /** s left in which the line about the child by the stove may yet be spoken: other words can stand before it */ private due = 0; private zoom = 0; private star = -1; private starT = 0; private bk: string | null = null; private bkT = 0; private bkAll = 0; private away = false;
   private taps: { k: Tap; at: V3; id?: string; t: number }[] = [];
-  private notes = Array.from({ length: 4 }, (): Note => ({ kind: 0, a: 0, t: 0, out: 0, held: 0, turn: 0, flip: 1, way: 0, side: 0, why: 0, next: 0, look: 0 }));
+  private notes = Array.from({ length: 4 }, (): Note => ({ kind: 0, a: 0, t: 0, out: 0, held: 0, turn: 0, flip: 1, way: 0, side: 0, why: 0, next: 0, look: 0, on: [] }));
   /** Make one thing shine hard for about three seconds: `fx.beckon = 'b'`. A lamp, a boat, a wheel, 'hearth', a walker. Setting the same id again while it shines does nothing. */
   get beckon() { return this.bk; }
   set beckon(id: string | null) { if (id === this.bk) return; this.bk = id; this.bkT = this.bkAll = 0; }
@@ -396,34 +409,39 @@ export class Fx {
     const g = q.goal, C = this.r.col, P = q.path, p = q.pos, near = (u: ArrayLike<number>) => u[0] * p[0] + u[1] * p[1] + u[2] * p[2]; n.out = Math.max(0, n.out - dt); let lack = 0, stop = 0, first = -1;
     // Her lantern matters when it has just gone out, when she has been sent to light something, and when she stands idle beside a lamp she has nothing to light with.
     if (!q.flame && q.state !== 'swim' && (n.out > 0 || (g ? g.then || (g.target && w.lamps.some((l) => l.id === g.target && !l.lit)) : q.state === 'idle' && w.lamps.some((l) => !l.lit && near(l.at) > 0.994)))) lack = M.LANTERN;
-    if (q.state === 'wait') { // what is in the way, a few steps on?
+    const still = q.state === 'wait' || !!w.lacks(q); // (or she sits in a boat that lies dry, or on his back too far from the shore)
+    if (still) { // what is in the way, a few steps on?
       n.held += dt; const D = grid().dir; for (let k = q.pi; k < P.length && first < 0; k++) { const c = P[k]; if (w.wetAt(c) > WADE * 0.85) first = k; else if (w.sun?.scorch && w.sunlit(this.at3(D[c * 3], D[c * 3 + 1], D[c * 3 + 2]))) { first = k; } }
-      if (n.held > 0.7) { if ((n.look -= dt) <= 0) { n.look = 0.4; const k = this.why(w, q, first); if (k === n.next || (!n.why && k !== M.DOTS)) n.why = k; n.next = k; /* (looked at twice: one swell is no reason to change her mind, nor a road that is just being thought over a reason to say nothing) */ } stop = n.why; }
+      if (n.held > 0.7) { if ((n.look -= dt) <= 0) { n.look = 0.4; const k = this.why(w, q, first); n.on.length = 0; for (const c of this.wets) n.on.push(c); if (k === n.next || !n.why) n.why = k; n.next = k; /* (looked at twice: one swell is no reason to change her mind, nor a road that is just being thought over a reason to fall silent) */ } stop = n.why; }
     } else n.why = n.next = n.look = 0;
-    if (q.state !== 'wait' && n.held > 0) n.held = Math.max(0, Math.min(n.held, 1.2) - dt * 2); // a moment's hesitation is not a change of mind
-    if (lack && stop && stop !== M.DOTS) { n.turn += dt; if (n.turn % 5 < 3.1) lack = 0; } else n.turn = 0; // what stops her comes first: it is there that something can be done
-    let kind = lack || stop; if (q.state !== 'wait' && n.held > 0 && !kind && n.kind !== M.LANTERN) kind = n.kind;
+    if (!still && n.held > 0) n.held = Math.max(0, Math.min(n.held, 1.2) - dt * 2); // a moment's hesitation is not a change of mind
+    if (lack && stop) { n.turn += dt; if (n.turn % 5 < 3.1) lack = 0; } else n.turn = 0; // what stops her comes first: it is there that something can be done
+    let kind = lack || stop; if (!still && n.held > 0 && !kind && n.kind !== M.LANTERN) kind = n.kind;
     if (kind && kind !== n.kind) { if (!n.kind || n.a < 0.05) { n.kind = kind; n.t = n.way = 0; n.flip = 1; } else if (this.calm || (n.flip -= dt * 7) <= 0) { n.kind = kind; n.flip = Math.max(0, n.flip); } } else n.flip = Math.min(1, n.flip + dt * 7);
     const want = kind && this.marks > 0.5 && !w.complete ? 1 : 0; n.a += (want - n.a) * Math.min(1, dt * (want ? 12 : 9)); if (!want && n.a < 0.02) { n.a = n.kind = n.way = 0; return; } n.t += dt;
     const f = this.face(p); if (f < -0.12) return; const h = R + q.alt + (q.age === 'child' ? 0.56 : 0.70), x = p[0] * h, y = p[1] * h, z = p[2] * h, m = this.ppu(x, y, z), pop = this.calm ? 1 : 1 + 0.35 * Math.exp(-n.t * 5) * Math.cos(n.t * 14), s = 16 * K * lerp(1.18, 1, smooth(1.6, 2.6, n.t)) * pop * (0.6 + 0.4 * n.a), o = (s + 3 + (this.calm ? 0 : 1.2 * Math.sin(t * 2.1))) / m, T = cam.top, X = cam.right; this.gp[0] = x; this.gp[1] = y; this.gp[2] = z; this.flat2(this.gp, cam); const Y = this.sy + o * m, aside = this.clear(this.sx, Y, s, p, n.side); // the lamp beside her, or the wheel, is the thing to be seen
     n.side += (aside - n.side) * Math.min(1, dt * 7); const j = n.side / m; this.press.sign(n.kind & 31, x + T[0] * o + X[0] * j, y + T[1] * o + X[1] * j, z + T[2] * o + X[2] * j, s, PAPER, n.a, C.ink, 0.6 * smooth(-0.12, 0, f), Math.sin(n.flip * 1.5708), 0.3 + (n.kind >> 5)); this.busy.push(this.sx + n.side, Y, s, p[0], p[1], p[2]);
-    if (((stop & 31) === M.WAVES || stop === M.ICE || stop === M.SUN) && first >= 0) { n.way += dt; this.road(t, w, P, first, stop === M.SUN, n.a * smooth(0, 0.3, n.way), this.calm ? 9 : n.way, m); } else n.way = 0;
+    const on = first >= 0 ? P : n.on; if (((stop & 31) === M.WAVES || stop === M.ICE || stop === M.SUN) && on.length) { n.way += dt; this.road(t, w, on, Math.max(0, first), stop, n.a * smooth(0, 0.3, n.way), this.calm ? 9 : n.way, m); } else n.way = 0;
   }
+  /** the water she stands at the end of her road for, as `why` came upon it */ private wets: number[] = [];
   /** What it is that keeps her, and which way it would have to move. Her road is walked ahead of her from step to step, and on toward the place itself if the road ends short of it: the first step she cannot take has the answer. */
   private why(w: World, q: Walker, first: number): number {
+    const on = this.wets; on.length = 0; const sea = w.lacks(q); if (sea) return sea === 'fall' ? M.WAVES + M.DOWN : M.BOAT + (sea === 'lift' ? M.UP : 0);
     const P = q.path, p = q.pos, D = grid().dir, W = w.water, here = cellAt(p); if (this.bud(w, p, P, first)) return M.BLOSSOM; if (first >= 0 && w.wetAt(P[first]) <= WADE * 0.85) return M.SUN;
-    const raft = (c: number) => w.rafts.some((r) => r.cells.includes(c)), frost = (c: number) => W.open[c] === 0; let a = here, seen = false;
+    const raft = (c: number) => w.rafts.some((r) => r.cells.includes(c)), frost = (c: number) => W.open[c] === 0; let a = here, seen = false, stop = 0;
+    /** Too high for her. Where the sea freezes it is ice that has to take her up there: while there is open water about her, it has yet to freeze; else it froze too low. */ const high = () => !w.def.ice ? M.STEP : this.thawed(w, p) ? M.ICE : M.WAVES + M.UP;
     /** 0: she can. */ const step = (b: number, beyond: boolean): number => {
-      if (b === a || w.block[b]) return 0; const c = Math.min(1, D[a * 3] * D[b * 3] + D[a * 3 + 1] * D[b * 3 + 1] + D[a * 3 + 2] * D[b * 3 + 2]), run = Math.max(0.2, Math.acos(c) * R), rise = w.floorAt(b) - w.floorAt(a), up = rise > 1.35 * run + 0.05, down = -rise > 1.35 * run * (w.dyn[a] | w.dyn[b] ? 1.25 : 1) + 0.05, on = raft(b), off = raft(a); if (on || off) seen = true;
+      if (b === a) return 0; const c = Math.min(1, D[a * 3] * D[b * 3] + D[a * 3 + 1] * D[b * 3 + 1] + D[a * 3 + 2] * D[b * 3 + 2]), run = Math.max(0.2, Math.acos(c) * R), rise = w.floorAt(b) - w.floorAt(a), up = rise > 1.35 * run + 0.05, down = -rise > 1.35 * run * (w.dyn[a] | w.dyn[b] ? 1.25 : 1) + 0.05, on = raft(b), off = raft(a); if (w.block[b]) return beyond && up ? high() : 0; /* (a cliff; what merely stands about is no answer) */ if (on || off) seen = true;
       if ((up || down) && on !== off) { const lift = up === off; /* the pontoon would have to come up */ return !lift ? M.RAFT + M.DOWN : this.closer(w, p) ? M.NEARER : M.RAFT + M.UP; }
       if (w.wetAt(b) > WADE * 0.85) { if (w.def.ice) return M.ICE; if (!beyond) return M.WAVES + M.DOWN; const v = w.boats.filter((x) => !x.rider); return v.length ? M.BOAT + (v.some((x) => x.afloat) ? 0 : M.UP) : w.whales.length ? M.BOAT : M.WAVES + M.DOWN; }
-      if (!up && !down) return 0; const A = frost(a), B = frost(b); return A !== B ? M.WAVES + (up === A ? M.UP : M.DOWN) /* ice that froze too low, or too high */ : up ? M.STEP : M.DOTS;
+      if (!up && !down) return 0; const A = frost(a), B = frost(b); return A !== B ? M.WAVES + (up === A ? M.UP : M.DOWN) /* ice that froze too low, or too high */ : up ? high() : w.def.ice ? M.WAVES + M.UP /* an empty dock below her: the sea has to come in there before it can freeze */ : M.STEP + M.DOWN;
     };
     for (let k = q.pi; k < P.length; k++) { const s = step(P[k], false); if (s) return s; a = P[k]; }
-    if (!q.reach && q.goal) { const e = this.at3(D[a * 3], D[a * 3 + 1], D[a * 3 + 2]), x = e[0], y = e[1], z = e[2], g = q.goal.at, l = Math.hypot(g[0] - x, g[1] - y, g[2] - z), n = Math.min(24, Math.floor((l * R) / 0.09)); for (let i = 1; i <= n; i++) { const k = (i * 0.09) / (l * R), u = this.ut; u[0] = x + (g[0] - x) * k; u[1] = y + (g[1] - y) * k; u[2] = z + (g[2] - z) * k; const m = 1 / Math.hypot(u[0], u[1], u[2]); u[0] *= m; u[1] *= m; u[2] *= m; const b = cellAt(u), s = step(b, true); if (s) return s; if (!w.block[b]) a = b; } }
-    const id = q.goal?.then?.target ?? q.goal?.target, l = w.lamps.find((x) => x.id === id); if (l && !l.lit && (w.t - l.under < 2 || (frost(l.cell) && w.deck[l.cell] > l.ground + Math.min(l.h, 0.5)))) return M.WAVES + M.DOWN; // she is there: it is the flame that has the sea over it, or the ice
-    return seen ? M.RAFT + M.UP : M.DOTS;
+    if (!q.reach && q.goal) { const e = this.at3(D[a * 3], D[a * 3 + 1], D[a * 3 + 2]), x = e[0], y = e[1], z = e[2], g = q.goal.at, l = Math.hypot(g[0] - x, g[1] - y, g[2] - z), n = Math.min(24, Math.floor((l * R) / 0.09)); for (let i = 1; i <= n; i++) { const k = (i * 0.09) / (l * R), u = this.ut; u[0] = x + (g[0] - x) * k; u[1] = y + (g[1] - y) * k; u[2] = z + (g[2] - z) * k; const m = 1 / Math.hypot(u[0], u[1], u[2]); u[0] *= m; u[1] *= m; u[2] *= m; const b = cellAt(u), s = step(b, true), wet = w.wetAt(b) > WADE && !w.block[b]; if (stop && !wet) return stop; if (s && !wet) return s; if (s) { stop ||= s; if (b !== on[on.length - 1]) on.push(b); } if (!w.block[b]) a = b; } if (stop) return stop; }
+    const id = q.goal?.then?.target ?? q.goal?.target, l = w.lamps.find((x) => x.id === id); if (w.def.sluices?.find((x) => x.id === q.goal?.target)?.hold?.(w)) return M.WAVES + M.DOWN; /* (the sea stands against that gate) */ if (l && !l.lit && (w.t - l.under < 2 || (frost(l.cell) && w.deck[l.cell] > l.ground + Math.min(l.h, 0.5)))) return M.WAVES + M.DOWN; // she is there: it is the flame that has the sea over it, or the ice
+    if (seen) return M.RAFT + M.UP; if (w.def.ice) return q.reach ? 0 : high(); if (q.reach && q.age === 'old' && P.length - q.pi > 1) return M.WAVES + M.DOWN; /* (dry, and she lets the swell run out first) */ const d = q.goal && !q.reach ? w.floorAt(q.goal.cell) - w.floorAt(here) : 0; return d > 0.3 ? M.STEP : d < -0.3 ? M.STEP + M.DOWN : 0; // (nothing that keeps her: then she only thinks it over, and nothing is said. Three dots were: nobody could read them)
   }
+  private thawed(w: World, p: V3) { for (let i = 0; i < 32; i++) { const c = cellAt(go(p, i * 22.5, i < 16 ? 7 : 14)); if (w.water.open[c] > 0.5 && w.water.d[c] > 0.1) return true; } return false; }
   /** The moon stands over her already, the sea has come to rest, and it is not enough: then she has to come nearer, where that is to be had. */
   private closer(w: World, p: V3) { const m = w.moon, d = m.dir; return m.range[1] - Math.max(m.near, m.nearTarget) > 0.08 && w.still > 1.2 && d[0] * p[0] + d[1] * p[1] + d[2] * p[2] > 0.9; }
   /** Is it a closed flower that stops her? One hangs beside her, and its other end is where her way would come out of the water, or she has no way at all. */
@@ -434,14 +452,25 @@ export class Fx {
     } return false;
   }
   /** The part of her road she cannot use yet: a broken line where the sea lies on it, shaking air where the sun does. It draws back as the way clears. */
-  private road(t: number, w: World, P: number[], first: number, sun: boolean, a: number, age: number, m: number) {
-    const D = grid().dir, C = this.r.col, W = w.water, step = Math.max(2, Math.ceil((sun ? 19 : 9) / (m * 0.19)) + (sun ? 1 : 0)), last = Math.min(P.length - 1, first + 110); let i = 0;
+  private road(t: number, w: World, P: number[], first: number, stop: number, a: number, age: number, m: number) {
+    const sun = stop === M.SUN, ice = stop === M.ICE, D = grid().dir, C = this.r.col, W = w.water, step = Math.max(2, Math.ceil((sun ? 19 : 9) / (m * 0.19)) + (sun ? 1 : 0)), last = Math.min(P.length - 1, first + 110); let i = 0;
+    if (ice) { // it is this water that has to freeze: the flower of it lies there already, in the middle, or in a row if it is a long way over
+      let b = first, e = first; while (b <= last && w.wetAt(P[b]) <= WADE) b++; e = b; while (e < last && w.wetAt(P[e + 1]) > WADE) e++; if (b <= last) { const r = Math.max(0.25, 14 / m), n = Math.min(6, Math.max(1, Math.round(((e - b) * 0.16) / Math.max(1.7, 5 * r))));
+        for (let j = 0; j < n; j++) { const c = P[this.seen(b + ((e - b) * j) / n, b + ((e - b) * (j + 1)) / n, P, r * m)], u = this.at3(D[c * 3], D[c * 3 + 1], D[c * 3 + 2]), T = tangent(this.cam!.top, u), h = R + W.surf[c] + 0.05, s = smooth(0, 0.5, age - 0.3 - j * 0.12); if (s > 0) this.press.quad(S.FROST | H.FLAT, u[0] * h, u[1] * h, u[2] * h, r * (0.6 + 0.4 * s) * (this.calm ? 1 : 1 + 0.05 * Math.sin(t * 2.1 - j)), 1, T[0], T[1], T[2], 0.3, RIME[0], RIME[1], RIME[2], a * s, 0, 1); } }
+    }
     for (let k = first; k <= last; k++) {
       if (k % step) continue; const c = P[k]; i++; const show = smooth(0, 0.35, age * 1.5 - i * 0.045); if (show <= 0) break; let x = 0, y = 0, z = 0, hx = 0, hy = 0, hz = 0; for (let j = -3; j <= 3; j++) { const o = P[Math.max(0, Math.min(P.length - 1, k + j))] * 3; x += D[o]; y += D[o + 1]; z += D[o + 2]; hx += D[o] * j; hy += D[o + 1] * j; hz += D[o + 2] * j; } let l = 1 / Math.hypot(x, y, z); x *= l; y *= l; z *= l;
       if (sun) { if (!w.sunlit(this.at3(x, y, z))) continue; const s = Math.max(0.27, 13 / m), h = R + topAt(w, x, y, z) + s * 0.9; this.press.quad(S.HEAT | H.AXIS, x * h, y * h, z * h, s, 0.75, x, y, z, (k * 0.61803) % 1, HOT[0], HOT[1], HOT[2], 0.95 * a * show, 0, 1); continue; }
       const deep = w.wetAt(c); if (deep <= WADE * 0.85) continue; const d = hx * x + hy * y + hz * z; hx -= x * d; hy -= y * d; hz -= z * d; l = Math.hypot(hx, hy, hz); if (l < 1e-5) continue; l = 1 / l; const h = R + W.surf[c] + 0.035, s = Math.max(step * 0.056, 2.6 / m) * smooth(WADE * 0.7, WADE * 2.2, deep);
       this.press.quad(S.DASH | H.FLAT, x * h, y * h, z * h, s, 0.30, hx * l, hy * l, hz * l, (k * 0.61803) % 1, C.foam[0], C.foam[1], C.foam[2], a * show * (this.calm ? 0.88 : 0.82 + 0.12 * Math.sin(t * 2.4 - i * 0.5)), 0, 0.75);
     }
+  }
+  /** The cell of this stretch, the nearest to its middle, where the mark of a lamp does not hide what lies there, z px across to either side; or the one that has the most room. (Her own, the last of them, says the same thing: that may.) */
+  private seen(a: number, b: number, P: number[], z: number) {
+    const mid = Math.round((a + b) / 2), B = this.busy, D = grid().dir, W = this.w!.water; let best = mid, room = -1e9; for (let i = 0; i <= b - a + 1; i++) {
+      const k = mid + (i & 1 ? (i + 1) >> 1 : -(i >> 1)); if (k < a || k > b) continue; const c = P[k], h = R + W.surf[c] + 0.05; this.flat2(this.at3(D[c * 3] * h, D[c * 3 + 1] * h, D[c * 3 + 2] * h), this.cam!); let free = 1e9; for (let q = 0; q < B.length - 6; q += 6) free = Math.min(free, Math.hypot(this.sx - B[q], this.sy - B[q + 1]) - B[q + 2]);
+      if (free > room) { room = free; best = k; } if (free > 0.8 * z) break; }
+    return best;
   }
   /** Where something behind the world would come up over the edge of it, nearest the eye. */
   private rim(u: ArrayLike<number>, out: V3, up = 0.35) { const A = this.air, d = u[0] * A.ex + u[1] * A.ey + u[2] * A.ez, q = Math.sqrt(1 - A.horizon * A.horizon) / (Math.sqrt(1 - d * d) || 1), h = R + up; out[0] = ((u[0] - A.ex * d) * q + A.ex * A.horizon) * h; out[1] = ((u[1] - A.ey * d) * q + A.ey * A.horizon) * h; out[2] = ((u[2] - A.ez * d) * q + A.ez * A.horizon) * h; return out; }

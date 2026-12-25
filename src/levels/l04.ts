@@ -1,6 +1,7 @@
 import { DEG, V3, angle, dot, go, lerp, ll, noise3, sat, smooth } from '../core/math.ts';
 import type { Terrain } from '../sim/terrain.ts';
 import type { LevelDef, PropDef } from '../sim/types.ts';
+import type { World } from '../sim/world.ts';
 import { by, homestead, trail } from './l01.ts';
 
 // The Boat — teaches: the sea has a height, and so does a boat on it. Once round the world, eastward:
@@ -34,6 +35,8 @@ const prof = (a: number, k: [number, number][]) => { for (let i = 1; i < k.lengt
 /** A rock with sheer sides: no cell is ever half way up, so there is no scrambling onto it. */
 const crag = (t: Terrain, c: V3, r: number, h: number, wob = 0.9) => t.custom(c, r + 2, (p, g, pt) => { const a = angle(p, c) / DEG + wob * noise3(p[0] * 9, p[1] * 9, p[2] * 9 + 4); if (a > r) return g; pt[1] = Math.max(pt[1], 0.5 * smooth(r - 1.2, r - 0.4, a)); return Math.max(g, h); });
 
+/** She stands on some shore with nothing to do. */
+const ashore = (w: World) => { const a = w.walkers[0]; return !w.complete && !a.vessel && !a.goal; };
 const posts = (at: V3[], o: Partial<PropDef> = {}): PropDef[] => at.map((p) => ({ kind: 'mooring_post', at: p, ...o }));
 
 export const L04: LevelDef = {
@@ -102,7 +105,7 @@ export const L04: LevelDef = {
     { kind: 'pebbles', at: fold, solid: 2.1 },
     { kind: 'gatepost', at: go(F(0, 14.2), GATE + 90, 3.3), solid: 0.4 }, { kind: 'gatepost', at: go(F(0, 14.2), GATE - 90, 3.3), solid: 0.4 },
     ...[6.2, 11.2].flatMap((d) => [-90, 90].map((s) => ({ kind: 'fence', at: F(s > 0 ? d * 4 : -d * 4, 14.2), rot: GATE + (s > 0 ? d * 4 : -d * 4) }))),
-    { kind: 'hut', at: F(165, 13.6), rot: GATE + 345, solid: 1.8 }, { kind: 'willow', at: F(284, 13.2), solid: 0.9 }, { kind: 'scarecrow', at: F(109, 13.4), rot: GATE + 60 },
+    { kind: 'hut', at: F(165, 13.6), rot: GATE + 345, solid: 1.8 }, { kind: 'willow', at: F(284, 13.2), solid: 0.9 },
     { kind: 'stone_wall', at: F(86, 14), rot: GATE + 84 }, { kind: 'reeds', at: F(46, 10.4) }, { kind: 'reeds', at: F(84, 10.2) }, { kind: 'reeds', at: F(126, 10.4) }, { kind: 'reeds', at: F(196, 10.3) },
     ...[[62, 13], [70, 13.9], [66, 12.2], [118, 13.8], [126, 13.2], [220, 13.4]].map(([b, d], i) => ({ kind: 'sheep', at: F(b, d), rot: i * 77, v: i % 2 })),
     // elsewhere
@@ -112,8 +115,9 @@ export const L04: LevelDef = {
     { on: 'start', after: 0.6, say: "She's built a boat. It took two summers and it leans a little to the left." },
     { on: 'start', after: 1, unless: 'called|moved', look: { at: 'boat', zoom: 0.8, secs: 5.4 } }, // what the words are about; then her, the dry road and the boat, in one window however narrow
     { on: 'start', after: 6, unless: 'called|moved', look: { at: H.at(E, 25), zoom: 0.42, secs: 14 } },
-    { on: 'start', after: 6.5, unless: 'call:boat', hint: 'Tap the boat and she will go to it.', until: 'called' },
-    { on: 'lamp:yard', after: 2, unless: 'call:boat', hint: 'Tap the boat and she will go to it.', until: 'boarded' },
+    // The lamp first: she can walk to it tonight, and left for the end it would be no end at all.
+    { on: 'start', after: 6.5, unless: 'called', hint: 'Tap the lamp by the boat and she will walk to it.', until: 'called' },
+    { on: 'lamp:yard', after: 2, unless: 'call:boat|boarded|complete', hint: 'Tap the boat and she will go to it.', until: 'boarded' },
     { on: 'event:aground', after: 2.2, every: 20, hint: 'The boat is aground. Bring the moon over it.', until: 'moved' },
     { on: 'event:float', after: 0.6, say: 'For once the thing to do was come closer.' },
     { on: 'event:float', after: 4.5, unless: 'call:candle|call:quay|call:fold', hint: 'Tap a lamp or a shore. While she is in the boat, she will row there.', until: 'called|seconds:8' },
@@ -122,11 +126,8 @@ export const L04: LevelDef = {
     { on: by(candle, 14.5), after: 0.3, look: { at: 'boat', zoom: 0.7, secs: 5 } },
     { on: by(candle, 14.5), after: 0.3, say: 'That cliff is too steep for anybody.' },
     { on: 'lamp:candle', after: 0.6, say: 'So I picked her up and put her on it.' },
-    // (the boat lies close under the cliff, and then below the steps: from the other side of either there is nothing to tap)
-    { on: 'lamp:candle', after: 4.4, unless: 'call:quay|call:fold', look: { at: 'boat', zoom: 0.5, secs: 12 } }, { on: 'lamp:quay', after: 4.4, unless: 'call:fold', look: { at: 'boat', zoom: 0.5, secs: 12 } },
-    { on: 'event:alight', after: 7, every: 10, unless: 'complete', hint: 'Tap the boat and she will climb back in.', until: 'boarded' },
-    // (at once in the Field: whoever brings the moon back over her there before she is in the boat makes her swim)
-    { on: 'lamp:fold', after: 1.5, unless: 'complete', hint: 'Tap the boat and she will climb back in.', until: 'boarded' },
+    // Once, and when the boat is in the picture, which lies close under a cliff or below some steps: from the other side of either there is nothing to tap. (After that everybody knows, and she finds it by herself besides, whatever she is sent to.)
+    { on: 'lamp:candle|lamp:quay|lamp:fold', after: 3.2, when: ashore, look: { at: 'boat', zoom: 0.5, secs: 10 } }, { on: 'lamp:candle|lamp:quay|lamp:fold', after: 4.8, when: ashore, hint: 'Tap the boat and she will climb back in.', until: 'called|boarded|seconds:9' },
     { on: by(quay, 18), after: 11, unless: 'lamp:quay', say: "If I stand right over a town, I'm in its streets. A little to one side of it, I'm at its steps." },
     { on: 'lamp:quay', after: 0.8, say: 'The whole town was indoors. Nobody saw her land but me.' },
     // As she comes to the ring: from well above it, with the whole world and the moon in the picture, so that what looks like over it is over it. And the ring again as she goes in, wherever the moon had to be fetched from meanwhile.
@@ -137,7 +138,8 @@ export const L04: LevelDef = {
     { on: 'complete', after: 1.6, say: ['So now I can be right overhead and she can still get across.', 'I thought that would be the end of the worrying.'] },
   ],
   // She stays by the last one. On the table in the lake she goes round the light, away from the boat, so that each of the three has the water to itself: to the one side of it that is dry whichever way the moon has gone.
-  after: [{ to: F(88, 2.9), sit: true, face: home }],
+  // On the other shores she sits down where she can be seen too: at the top of the slip, over her boat; on the bench on the Candle; on the edge of the square.
+  after: [{ to: F(88, 2.9), sit: true, face: home }, { to: Y(-28, 6.6), sit: true, face: Y(-20, 40) }, { to: C(120, 2.4), sit: true }, { to: Q(196, 6.4), sit: true, face: Q(196, 40) }],
   solution: [
     { wait: 6 }, { call: 'yard' }, { until: 'lit:yard', max: 30 }, { wait: 2 }, { call: 'boat' }, { until: 'aboard:ebba', max: 15 }, { wait: 3 }, { moon: yard }, { until: 'afloat:boat', max: 12 }, { wait: 4 },
     { call: 'candle' }, { wait: 9 }, { moon: candle }, { until: 'lit:candle', max: 40 }, { wait: 3 }, { call: 'boat' }, { until: 'aboard:ebba', max: 12 },

@@ -1,6 +1,7 @@
 // The contract between level authors, the simulation, and everything that draws, sounds or explains it.
 import type { V3 } from '../core/math.ts';
 import type { Terrain } from './terrain.ts';
+import type { World } from './world.ts';
 
 export type Age = 'child' | 'youth' | 'woman' | 'elder' | 'old';
 export type PaletteId = 'prussian' | 'farside' | 'kelp' | 'dusk' | 'locks' | 'wreck' | 'whale' | 'garden' | 'ice' | 'noon' | 'maple' | 'storm' | 'dawn';
@@ -13,22 +14,26 @@ export interface RaftDef { id: string; at: V3; /** as in LampDef */ name?: strin
 /** Moon-blossom bridge: a span that unfolds only while the moon stands within `angle`° of it (default 50). */
 export interface BloomDef { id: string; from: V3; to: V3; w?: number; angle?: number; h?: number }
 /** Gate she can crank. Cells along from→to are bed-raised to `closed` when shut, `openH` when open. */
-export interface SluiceDef { id: string; at: V3; /** as in LampDef */ name?: string; from: V3; to: V3; closed: number; openH: number; w?: number; open?: boolean; /** whoever turns it stays beside it till she is sent somewhere, and does not go on to the lamp she had in mind before */ stay?: boolean }
+export interface SluiceDef { id: string; at: V3; /** as in LampDef */ name?: string; from: V3; to: V3; closed: number; openH: number; w?: number; open?: boolean; /** whoever turns it stays beside it till she is sent somewhere, and does not go on to the lamp she had in mind before */ stay?: boolean; /** nobody opens it while this is so (the sea stands against it): she waits beside the wheel (fires `event:held`) */ hold?: (w: World) => boolean }
 export interface WhaleDef { id: string; at: V3; /** as in LampDef */ name?: string; heading?: V3 }
 export interface PropDef { kind: string; at: V3; /** degrees clockwise from north, or a point to face */ rot?: number | V3; s?: number; /** blocked radius in degrees */ solid?: number; /** variant seed */ v?: number; /** extra lift above ground */ up?: number }
 
-export interface Closing { at?: V3 | string; zoom?: number; tilt?: number; yaw?: number }
+export interface Closing { at?: V3 | string; zoom?: number; tilt?: number; yaw?: number; /** `yaw` is counted from where the moon stands for her, and not from the north: 0 = the eye is behind her and the moon before them both, 180 = it looks from the moon's side, into her face. In the last picture it also means that the moon has to be seen: she comes up over the edge for it (World.rise) */ moon?: boolean }
 export interface Beat {
   /** 'start' | 'time:12' | 'lamp:id' | 'lamps:3' | 'douse:id' (that one went out) | 'event:relit' (one that had gone out burns again) | 'near:id' (walker reaches entity) | 'at:lat,lon,deg' | 'event:type' | 'idle:20' | 'complete' | 'call:id' (somebody is sent to it) | 'sluice:id'. Several joined with | mean: whichever comes first. */
   on: string;
   /** Dropped, unspoken, if any of these (joined with |) has already happened when its moment comes. */
   unless?: string;
+  /** …and only while this is so: `time`, `idle` and `at` wait for it; any beat is dropped if it is not so when it comes to be spoken. */
+  when?: (w: World) => boolean;
   /** May come round again, at most once in this many seconds. Without it a beat is spoken once. */
   every?: number;
   /** The moon's narration. An array is spoken line by line. */
   say?: string | string[];
+  /** For so many seconds from its first word on, the dashed ring of low water on the globe is what this line speaks of, and what the eye must find (`World.ring`): drawn though nobody drags the moon, and more strongly than while somebody does. */
+  ring?: number;
   /** A short control prompt (UI voice, not the moon's). `until` clears it: 'moved' | 'called' | 'lamp' | 'boarded' | 'near' | 'seconds:6'; several joined with | */
-  hint?: string; until?: string;
+  hint?: string; until?: string; /** what the prompt means, if the words alone do not tell it from its neighbours: the ring of the help lies round it as long as the prompt stands */ mark?: V3;
   /** Look at something for a moment. `tilt`: as in `camera`, 0 = from straight above, 60 = low over the horizon; without it the shell chooses. What is given by its id shines meanwhile. */
   look?: { at: string | V3; zoom?: number; secs?: number; tilt?: number };
   after?: number;
@@ -68,9 +73,9 @@ export interface LevelDef {
   /** Opening shot. zoom 0 = whole globe … 1 = close; yaw degrees around the focus */
   camera?: { at?: V3; zoom?: number; tilt?: number; yaw?: number; /** how far the picture leans from her toward where she is sent: 1 as usual, 0 not at all */ lead?: number };
   /** Where they go of their own accord once the chapter is complete, before the last lines: e.g. to a bench, to sit and face the water. Of several places for one of them, the first she has a dry way to. */
-  after?: { who?: string; to: V3; sit?: boolean; face?: V3; /** no hurry any more: units a second, instead of her usual walk */ pace?: number; /** somebody who was not in the chapter comes in here, on her own feet and nobody's to send (she needs no `who`) */ join?: WalkerDef }[];
+  after?: { who?: string; to: V3; sit?: boolean; face?: V3; /** only if she is no more than so many degrees from there */ within?: number; /** no hurry any more: units a second, instead of her usual walk */ pace?: number; /** somebody who was not in the chapter comes in here, on her own feet and nobody's to send (she needs no `who`) */ join?: WalkerDef }[];
   /** The closing picture held under the last lines and beside the end plate. Default: low and close on her. */
-  closing?: Closing & { /** another picture before it, for so many seconds after the last lamp */ first?: Closing & { secs: number } };
+  closing?: Closing & { /** another picture before it, for so many seconds after the last lamp */ first?: Closing & { secs: number }; /** the last line and this picture have so many seconds more to themselves before the plate comes */ hold?: number };
   /** A scripted solution. The test suite plays it; the hint system reads it. */
   solution: BotStep[];
 }
@@ -87,5 +92,5 @@ export type GameEvent =
   /** She will not do it: that lamp is kept for the end. */ | { type: 'refuse'; who: string; at: V3; target?: string }
   /** Asked to go by sea, but the boat she would use lies dry. */ | { type: 'aground'; who: string; id: string; at: V3 }
   | { type: 'sit'; who: string; at: V3 }
-  | { type: 'say'; lines: string[] } | { type: 'hint'; text: string; until?: string } | { type: 'look'; at: V3; zoom?: number; secs?: number; /** degrees away from straight above */ tilt?: number; /** who or what it is, if it has a name */ id?: string }
+  | { type: 'say'; lines: string[] } | { type: 'hint'; text: string; until?: string; mark?: V3 } | { type: 'look'; at: V3; zoom?: number; secs?: number; /** degrees away from straight above */ tilt?: number; /** who or what it is, if it has a name */ id?: string }
   | { type: 'complete' };

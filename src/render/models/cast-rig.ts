@@ -62,6 +62,8 @@ export class Figure {
   /** Nothing happens while the game is held: what she was going to do is put off by as much. */ wait(dt: number) { if (this.laughT > 0) this.laughT += dt; }
   finish(t: number, hush = false, laugh = false) { this.cheer = t; this.hush = hush; this.laughT = laugh ? t + 8 : -1; if (!hush && (this.who === 'child' || this.who === 'youth')) this.waveT = t + 1.4; }
   private hush = false;
+  /** A line has just said what she looks at: so that is where she looks, the sea before her or the moon, until the next line or for a good while. */
+  regard(t: number, what: 'sea' | 'moon') { this.eyes = what; this.eyesT = t + (what === 'sea' ? 15 : 60); this.att.until = 0; } private eyes = ''; private eyesT = -1;
   /** At her mother's boat. How long since the lamp burned: below BOWED her head is down over it; then, in the time a breath takes to come back, it goes up, and stays up. −1 at any other time. */
   private quiet(t: number) { return this.hush && t > this.cheer ? t - this.cheer : -1; }
   /** Where she looks then: at the moon if it stands high enough to be looked up at. If it hangs at the edge of her sky or below it, the way it went, and up. */
@@ -264,13 +266,13 @@ export class Figure {
   private bench(S: Stage, e: Walker): Seat | null {
     let q: { at: V3; rot?: number | V3; s?: number; up?: number } | null = null, near = 0.95; for (const p of S.w.def.props ?? []) if (p.kind === 'bench') { const d = angle(p.at, e.pos) * R; if (d < near) { near = d; q = p; } } if (!q) return null;
     const at = q.at, k = q.s ?? 1, f = Array.isArray(q.rot) ? tangent(sub(q.rot, at), at) : rotate(tangent([0, 1, 0], at), at, -(q.rot ?? 0) * DEG), b = this.b, B = frame(scale(at, R + S.w.terrain.height(at) + (q.up ?? 0) - 0.02), at, f, 1);
-    const o = S.w.walkers.find((x) => x !== e && angle(x.pos, at) * R < 1.4), side = o ? (S.w.walkers.indexOf(o) > S.w.walkers.indexOf(e) ? -1 : 1) : -1, x = side * (o ? 0.12 : 0.07) * k, hip = 0.182 * k + 0.028, legL = (b.thigh + b.shin) * 0.97, drop = hip - b.ankle - 0.02, reach = legL * legL - drop * drop;
+    const two = S.w.walkers.length > 1, side = two && S.w.walkers.indexOf(e) ? 1 : -1, x = side * (two ? 0.12 : 0.07) * k /* (hers whoever comes first: the end the world has sent her to) */, hip = 0.182 * k + 0.028, legL = (b.thigh + b.shin) * 0.97, drop = hip - b.ankle - 0.02, reach = legL * legL - drop * drop;
     const foot: V3 = reach > 0.003 ? [0, 0.02, Math.min(0.02 + Math.sqrt(reach), 0.19)] : [0, hip - b.ankle - legL * 0.72, 0.02 + legL * 0.68], p = xform(B, [side * 0.335 * k, 0.0, 0.03]);
     return { m: mul4(B, trs([x, 0, 0.012], [0, 0, 0])), kind: 'bench', hip, feet: [[b.foot, foot[1], foot[2]], [-b.foot, foot[1], foot[2] - 0.012]], go: 0, step: { p, d: norm(sub(xform(B, [side * 0.52 * k, 1, 0.2]), xform(B, [side * 0.335 * k, 0, 0.03]))) } };
   }
   /** What she is looking at while nothing is asked of her: mostly the moon. */
   private attention(S: Stage, e: Walker, moonUp: number): V3 | null {
-    const t = S.time, A = this.att; if (this.held) return this.held; if (this.hush && t > this.cheer) { A.kind = 'done'; A.until = t + 1; return (A.p = this.quiet(t) < BOWED ? this.last3 ?? A.p : this.aloft(S, e)); } if (t - this.cheer < (this.laughT > 0 ? 17 : 9) && t > this.cheer && moonUp > -0.1) { A.kind = 'moon'; A.until = t + 1; }
+    const t = S.time, A = this.att; if (this.held) return this.held; if (this.hush && t > this.cheer) { A.kind = 'done'; A.until = t + 1; return (A.p = this.quiet(t) < BOWED ? this.last3 ?? A.p : this.aloft(S, e)); } if (t < this.eyesT) { const q = this.rt!; A.kind = 'done'; A.until = t; return (A.p = this.eyes === 'moon' ? this.aloft(S, e) : mad(mad(q.p, q.f, 4), q.u, 0.22)) /* (out over it: with her eyes on the water itself her face was gone) */; } if (t > this.cheer && (this.laughT > 0 /* (she has laughed at the moon: she stays with her, however long the page lies there) */ || t - this.cheer < 9) && moonUp > -0.1) { A.kind = 'moon'; A.until = t + 1; }
     if (S.w.walkers.some((x) => x !== e && x.state === 'light' && (x.doing ?? x.goal?.target) === e.id)) { A.kind = 'friend'; A.until = t + 2.5; } // someone is giving her a light
     if (A.until < t || (A.kind === 'moon' && moonUp < -0.12)) {
       const o = S.w.walkers.find((x) => x !== e && angle(x.pos, e.pos) * R < 3.2), r = this.rnd() * (o ? 11 : 9); const at = this.rt!.p;

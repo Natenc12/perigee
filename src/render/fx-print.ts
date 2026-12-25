@@ -5,15 +5,15 @@ import { FRAME, NOISE } from './glsl.ts';
 
 /** Shapes, cut in the fragment shader. Local space: x across, y along; both −1..1. */
 export const S = {
-  DOT: 0, GLOW: 1, STREAK: 2, PUFF: 3, RING: 4, PETAL: 5, LEAF: 6, FLAKE: 7, WING: 8, SHAFT: 9, DROP: 10, FOOT: 11, GLINT: 12, STAR: 13, WISP: 14, HEAT: 15, BODY: 16, CROWN: 17, FOAM: 18, TRAIL: 19, SMOKE: 20, SPOUT: 21, DRAGON: 22, ARC: 23, DASH: 24, FLOE: 25,
+  DOT: 0, GLOW: 1, STREAK: 2, PUFF: 3, RING: 4, PETAL: 5, LEAF: 6, FLAKE: 7, WING: 8, SHAFT: 9, DROP: 10, FOOT: 11, GLINT: 12, STAR: 13, WISP: 14, HEAT: 15, BODY: 16, CROWN: 17, FOAM: 18, TRAIL: 19, SMOKE: 20, SPOUT: 21, DRAGON: 22, ARC: 23, DASH: 24, FLOE: 25, HEM: 26, FROST: 27,
 } as const;
 /** How the quad is held. BILL faces the eye with y toward the local zenith; AXIS turns about its own y; FLAT lies on the globe, y = heading; FREE carries a quaternion. */
 export const H = { BILL: 0, AXIS: 32, FLAT: 64, FREE: 96 } as const;
 /** Band kinds. HAZE and CLOUD hang in the sky a long way behind the planet, like the stars, and always lie level in the picture. */
 export const B = { HAZE: 0, CLOUD: 1, AURORA: 2, SHEET: 3 } as const;
 /** Signs: marks with a size on the screen rather than in the world, so that they can be found from any distance. LAMP and STAR belong to unlit lamps and to nothing else; HERE is for people, CLASP for whatever is to be tapped.
- *  From WAVES to DOTS and from RAFT on they are words on a paper token. Those that speak of a height carry an arrow, UP or DOWN: added to the kind here, and handed to the press as the whole part of the seed. */
-export const M = { LAMP: 0, STAR: 1, RING: 2, WAVES: 3, SUN: 4, LANTERN: 5, BLOSSOM: 6, DOTS: 7, HERE: 8, CLASP: 9, WHEEL: 10, RAFT: 11, BOAT: 12, ICE: 13, STEP: 14, NEARER: 15, UP: 32, DOWN: 64 } as const;
+ *  From WAVES to BLOSSOM and from RAFT on they are words on a paper token. Those that speak of a height carry an arrow, UP or DOWN: added to the kind here, and handed to the press as the whole part of the seed. */
+export const M = { LAMP: 0, STAR: 1, RING: 2, WAVES: 3, SUN: 4, LANTERN: 5, BLOSSOM: 6, HERE: 8, CLASP: 9, WHEEL: 10, RAFT: 11, BOAT: 12, ICE: 13, STEP: 14, NEARER: 15, UP: 32, DOWN: 64 } as const;
 
 /** floats per quad instance: pos.xyz size | axis.xyzw | rgb a | code aspect param k */
 export const QF = 16;
@@ -93,9 +93,9 @@ void main(){
     case 20: { // chimney smoke: a steady ribbon, widening and coming apart as it climbs
       float h=(y+1.)*.5; float p=h*6.4-t*1.15+sd*6.283; float cx=pow(h,1.15)*(.46*sin(p)+.16*sin(p*2.3+1.)); float w=mix(.045,.24,pow(h,.8))*(.78+.34*sin(p*1.7+.7)); float n=vn2(vec2(x*2.2+sd*9.,h*5.-t*.95))*.65+vn2(vec2(x*5.,h*11.-t*1.6)+sd*31.)*.35;
       a=cut(abs(x-cx)-w+smoothstep(.25,1.05,h)*max(0.,n-.18)*.55)*smoothstep(1.,.55,h)*smoothstep(0.,.03,h); c*=mix(.76,1.08,cut((x-cx)+w*(.25-.5*n))); break; }
-    case 21: { // whale: water thrown up in arches to either side, turning to beads as it falls
-      float h=(y+1.)*.5, asp=vA.y; a=0.; float sh=0.; for(int i=0;i<8;i++){ float s1=(i&1)==0?1.:-1., f=float(i>>1), hs=h21(vec2(float(i),sd*61.)); float Rr=(.20+.245*f)*(.86+.24*hs), Hh=(.95-.10*f-.075*f*f)*(.84+.16*hs), u=x*s1/Rr; if(u<-.12||u>1.05) continue; float yc=4.*Hh*max(u,0.)*(1.-u), sl=8.*Hh*(1.-2.*u)/(Rr*asp);
-        float d=abs(h-yc)*2./sqrt(1.+sl*sl), lo=(t-.34)*1.75+.10*hs, hi=t*3.0-.03, bead=max(smoothstep(.56,.88,u),smoothstep(.42,.62,t)*smoothstep(.2,.5,u)); float w=(mix(.036,.030,u)+.022*smoothstep(.2,.6,u))*(1.-.75*bead*(1.+cos((h+t*1.6)*41.+float(i)*2.)))*smoothstep(hi,hi-.16,u)*smoothstep(lo-.02,lo+.14,u+step(lo,0.)); float m=w>.002?cut(d-w):0.; a=max(a,m); sh=max(sh,m*step(h,yc-w*.10*sqrt(1.+sl*sl))); }
+    case 21: { // whale: a bush of water, in arches to either side that open from the first moment (while they still climbed side by side they were a narwhal's tusk) and turn to beads as they fall
+      float h=(y+1.)*.5, asp=vA.y, up=1.-sq(1.-min(1.,t*3.6)); a=0.; float sh=0.; for(int i=0;i<8;i++){ float s1=(i&1)==0?1.:-1., f=float(i>>1), hs=h21(vec2(float(i),sd*61.)); float Rr=(.30+.20*f)*(.84+.24*hs)*(.58+.42*up), Hh=(.90-.05*f-.055*f*f)*(.80+.20*hs)*(.34+.66*up), u=x*s1/Rr; if(u<-.12||u>1.05) continue; float yc=4.*Hh*max(u,0.)*(1.-u), sl=8.*Hh*(1.-2.*u)/(Rr*asp);
+        float d=abs(h-yc)*2./sqrt(1.+sl*sl), lo=(t-.30)*1.75+.10*hs, hi=.42+t*2.4, bead=max(smoothstep(.56,.88,u),smoothstep(.36,.56,t)*smoothstep(.2,.5,u)); float w=(mix(.030,.030,u)+.022*smoothstep(.2,.6,u))*(1.-.75*bead*(1.+cos((h+t*1.6)*41.+float(i)*2.)))*smoothstep(hi,hi-.16,u)*smoothstep(lo-.02,lo+.14,u+step(lo,0.)); float m=w>.002?cut(d-w):0.; a=max(a,m); sh=max(sh,m*step(h,yc-w*.10*sqrt(1.+sl*sl))); }
       c*=mix(1.,.74,sh); break; }
     case 22: { // dragonfly
       float ax=abs(x); a=cut(max(ax-(y>.30?.13:.055),abs(y+.16)-.80)); float wg=0.; for(int i=0;i<2;i++){ float an=i==0?.30:-.16, y0=i==0?.34:.12; vec2 e=vec2(ax*cos(an)+(y-y0)*sin(an),(y-y0)*cos(an)-ax*sin(an)); wg=max(wg,cut(length(vec2((e.x-.50)/.48,e.y/.115))-1.)); }
@@ -107,6 +107,12 @@ void main(){
     case 25: { // a floe: broken straight along five or six edges, with the side it sinks by in shadow. It wears away from the corners in
       float d=-9., m=-9.; int n=5+int(sd*1.99); for(int i=0;i<n;i++){ float h=h21(vec2(float(i)+.5,sd*83.)), g=(float(i)+.7*h)*6.2832/float(n)+sd*40.; vec2 e=vec2(cos(g),sin(g)); float R1=.60+.26*h21(vec2(float(i)+9.,sd*29.)); d=max(d,dot(q,e)-R1); m=max(m,dot(q-vec2(.05,.15),e)-R1); }
       a=cut(max(d,r-mix(1.02,.70,t))); c*=mix(.58,1.,cut(m)); break; }
+    case 26: { // where the sea lies against a whale: a line of foam cut round him, broken, with a thinner one outside it. t: it closes, and swells
+      vec2 e=vec2(x*vR*vA.y,y*vR); float g=clamp((e.y+1.10)/2.05,0.,1.), d=length(vec2(e.x,e.y-mix(-1.10,.95,g)))-mix(.09,.35,pow(sin(g*1.5708),1.35)), n=vn2(vec2(e.x*3.1+sd*31.,e.y*2.3+T*uLive*.22))*.7+vn2(vec2(e.x*8.-T*uLive*.15,e.y*7.+sd*9.))*.3, b=.012*sin(T*uLive*1.1+sd*9.)+.05*(vn2(e*2.4+sd*7.)-.5), px=.45*fwidth(d); // (never thinner than the block can hold)
+      a=max(cut(abs(d-.075-b)-(px+(.012+.040*n)*mix(.8,1.25,t))*smoothstep(mix(.30,-.4,t),mix(.44,-.2,t),n)),mix(.55,.9,t)*cut(abs(d-.185-b*2.)-(px*.7+.004+.018*n)*smoothstep(mix(.48,.2,t),mix(.62,.4,t),n))); break; }
+    case 27: { // the flower the frost would make of this water, with a rim of dark round it to hold it on glitter and on ice
+      float d=9.; for(int i=0;i<3;i++){ float g=float(i)*1.0472; vec2 e=vec2(cos(g)*x+sin(g)*y,cos(g)*y-sin(g)*x); e.y=abs(e.y); e.x=abs(e.x); d=min(d,max(e.x-.075,e.y-.88)); vec2 b=vec2(e.x,e.y-.44); d=min(d,max(abs(b.y-b.x*.75)*.8-.062,b.x-.27)); }
+      float ed=cut(d-.085), f=cut(d); a=max(f,ed*.62); c=mix(c*.13,c,f); break; }
     case 19: { float h=(y+1.)*.5; a=cut(abs(x)-pow(h,1.5)*sqrt(max(0.,1.-sq(max(0.,(h-.96)/.04)))))*pow(h,1.8); c*=mix(.7,1.4,smoothstep(.8,1.,h)); break; }
   }
   a*=vC.a; if(a<.003) discard; o=vec4(c*a,a*(1.-vA.w));
@@ -180,12 +186,11 @@ void main(){
     else if(vS==11){ d=min(box(u+vec2(0,.24),vec2(.80,.10)),min(length(vec2(abs(u.x)-.46,u.y+.44))-.12,wave(u+vec2(0,.82),.66,now))); d=min(d,arrow((u-vec2(0,.46))/.98,w)*.98); } // a pontoon: a plank on its barrels
     else if(vS==12){ d=min(max(max(u.y+.16,-u.y-.60),abs(u.x)-.86-(u.y+.16)*.75),wave(u+vec2(0,.88),.56,now)); d=min(d,w>.5?arrow((u-vec2(0,.50))/.92,w)*.92:max(max(.05-u.x,-u.y-.02),dot(u-vec2(.05,1.02),vec2(.86,.51)))); if(w<.5) d=min(d,box(u-vec2(-.07,.40),vec2(.055,.62))); } // a boat; with a sail when she only wants fetching
     else if(vS==13){ float a=atan(u.x,u.y), k=floor(a/1.0472+.5)*1.0472; vec2 v=vec2(cos(k)*u.x-sin(k)*u.y,cos(k)*u.y+sin(k)*u.x); v.x=abs(v.x); d=min(seg(v,vec2(0),vec2(0,.98))-.085,seg(v,vec2(0,.48),vec2(.24,.76))-.07); } // frost
-    else if(vS==14){ d=min(box(u-vec2(-.42,-.72),vec2(.50,.14)),box(u-vec2(.46,-.14),vec2(.38,.72))); d=min(d,arrow((u-vec2(-.42,-.02))/.86,1.)*.86); } // too high a step
+    else if(vS==14){ d=min(box(u-vec2(-.42,-.72),vec2(.50,.14)),box(u-vec2(.46,-.14),vec2(.38,.72))); d=min(d,arrow((u-vec2(-.42,-.02))/.86,w>1.5?2.:1.)*.86); } // too high a step, or too deep
     else if(vS==15){ d=max(length(u-vec2(-.05,.70))-.42,.36-length(u-vec2(.16,.82))); d=min(d,arrow((u-vec2(0,-.13))/.80,2.)*.80); d=min(d,length(u-vec2(0,-1.72))-1.06); } // the moon, nearer to the world
     else if(vS==4){ d=length(u)-.38; float a=atan(u.y,u.x), k=floor(a/.7854+.5)*.7854; vec2 v=vec2(cos(k)*u.x+sin(k)*u.y,cos(k)*u.y-sin(k)*u.x); d=min(d,box(v-vec2(.80,0.),vec2(.16,.075))); }
     else if(vS==5){ d=abs(box(u-vec2(0,-.10),vec2(.33,.40)))-.075; d=min(d,box(u-vec2(0,.44),vec2(.50,.085))); d=min(d,box(u-vec2(0,-.62),vec2(.46,.08))); d=min(d,max(abs(length(u-vec2(0,.56))-.25)-.06,.52-u.y)); float f=fract(now*.42+.6), k=.21*smoothstep(0.,.10,f)*(1.-smoothstep(.30,.52,f)); if(k>.03) d=min(d,flame((u+vec2(0,.13))/k)*k); } // hers: a flame in it that flares up, sinks, and leaves it empty
-    else if(vS==6){ d=length(u)-.15; for(int i=0;i<5;i++){ float g=float(i)*1.2566+1.5708; vec2 v=u-vec2(cos(g),sin(g))*.50; vec2 w=vec2(cos(g)*v.x+sin(g)*v.y,cos(g)*v.y-sin(g)*v.x); d=min(d,length(w/vec2(1.25,.86))-.26); } }
-    else for(int i=0;i<3;i++) d=min(d,length(u-vec2((float(i)-1.)*.56,0.))-.17);
+    else { d=length(u)-.15; for(int i=0;i<5;i++){ float g=float(i)*1.2566+1.5708; vec2 v=u-vec2(cos(g),sin(g))*.50; vec2 w=vec2(cos(g)*v.x+sin(g)*v.y,cos(g)*v.y-sin(g)*v.x); d=min(d,length(w/vec2(1.25,.86))-.26); } }
     float g=clamp(.5-d*s/px,0.,1.); vec3 c=mix(vI,vC.rgb,rim); c=mix(c,vI,g*rim); r=vec4(c,1.)*disc;
   }
   r*=vC.a; if(r.a<.004) discard; o=r;

@@ -20,10 +20,10 @@ export function inks(p: Palette, id: string): Inks {
 /** Is this chapter's sky pale enough at the foot of the picture to print on in dark ink? */
 export const pale = (id: string) => { const p = PALETTES[id as keyof typeof PALETTES]; return !!p && lum(mix(p.skyLow, p.sky, 0.5)) > 0.36; };
 const rgb = (c: string) => hex(c).join(',');
-/** Colours for everything that lies over the scene, as CSS variables: `key`, the ink line round every mark; `say` and `say-w`, the ink of the words and the wash behind them; `deep`, the slips of dark
- *  paper. One ink to a chapter, whatever the words happen to fall on: a sentence that is dark on the snow and white on the sea beside it reads as two people speaking. */
+/** Colours for everything that lies over the scene, as CSS variables: `key`, the ink line round every mark; `say` and `say-w`, the ink of the words and the wash behind them; `sea` and `sea-w`, the same where the words lie
+ *  on open water; `deep`, the slips of dark paper. One ink to a chapter, whatever the words happen to fall on: a sentence that is dark on the snow and white on the sea beside it reads as two people speaking. */
 export function tones(id: string): Record<string, string> {
   const p = PALETTES[id as keyof typeof PALETTES], light = pale(id), ink = mix(p.ink, '#0b1430', id === 'noon' ? 0 : 0.35), deep = until(mix(light ? p.deep : inks(p, id).ground, ink, light ? 0.35 : 0.12), ink, PAPER, 9);
   const say = light ? (id === 'ice' ? '#16264d' : mix(p.ink, '#0b1430', 0.2)) : PAPER, wash = light ? until(mix(p.skyLow, PAPER, 0.35), '#fffaf0', say, 8) : deep;
-  return { '--key': rgb(ink), '--say': say, '--say-w': rgb(wash), '--deep': rgb(light ? until(mix(p.shade, ink, 0.55), ink, PAPER, 9) : deep) };
+  return { '--key': rgb(ink), '--say': say, '--say-w': rgb(wash), '--sea': light ? PAPER : say, '--sea-w': rgb(deep), '--foam': rgb(light ? until(mix(p.sea, '#ffffff', 0.62), '#ffffff', say, 8) : wash), '--deep': rgb(light ? until(mix(p.shade, ink, 0.55), ink, PAPER, 9) : deep) };
 }

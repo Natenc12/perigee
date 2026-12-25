@@ -37,10 +37,11 @@ export interface Panel {
   /** the marker follows the focus */ mark?: (to: HTMLElement) => void;
   /** first refusal on keys; true = handled */ key?: (k: string, at: HTMLElement | null) => boolean;
   /** the last focused control */ cur?: HTMLElement | null;
+  /** for so long after it has opened nothing on it can be pressed, ms: it came by itself, and the press was meant for what lay there before */ deaf?: number; /** when it opened */ since?: number;
 }
 /** A rectangle on the screen, CSS px. */
 export interface Box { left: number; top: number; right: number; bottom: number }
-export interface Ctx { root: HTMLElement; host: Host; clock: Clock; nav: Nav; calm(): boolean; /** what is in the player's hand */ device(): Device; /** the marks along the edges, for the words to keep clear of */ marks(): Box[]; /** the words, for the marker of the moon to keep clear of */ words(): Box[] }
+export interface Ctx { root: HTMLElement; host: Host; clock: Clock; nav: Nav; calm(): boolean; /** what is in the player's hand */ device(): Device; /** the marks along the edges, for the words to keep clear of */ marks(): Box[]; /** the words, for the marker of the moon to keep clear of */ words(): Box[]; /** once the last lamp burns: where the end plate is going to lie, though it is not there yet */ plate(): Box | null }
 
 const sea = () => document.getElementById('sea');
 /** A mark in play is a button, but a drag that begins on it belongs to the world behind: once the finger has plainly set off, the canvas is given the press as if
@@ -61,17 +62,19 @@ export function letWheelThrough(el: HTMLElement) { el.addEventListener('wheel', 
 
 /** A stack of panels. Arrow keys go to whatever is nearest in that direction, so the same rule serves a menu, a form and the almanac. */
 export class Nav {
-  stack: Panel[] = []; private quiet = 0; /** the focus is following a mouse, so nothing should move under it */ pointing = false;
+  stack: Panel[] = []; private quiet = 0; /** where the mouse is, and where it lay when the page under it last changed: until it has plainly moved from there it is pointing at nothing */ private at: [number, number] = [-99, -99]; private rest: [number, number] | null = null; /** the focus is following a mouse, so nothing should move under it */ pointing = false;
   constructor(private host: () => Host) {}
   get top(): Panel | undefined { return this.stack[this.stack.length - 1]; }
   /** Stays true for a moment after closing so that the key which closed a panel is not also a move in the game. */
   get busy() { return this.stack.length > 0 || performance.now() < this.quiet; }
+  /** Too soon after a panel has come up of itself to take a press for an answer. */
+  private get deaf() { const p = this.top; return !!p?.deaf && performance.now() - (p.since ?? 0) < p.deaf; }
   open(p: Panel, focus = true) {
     if (this.stack.includes(p)) return; const under = this.top; if (under) { under.el.classList.remove('on'); under.el.inert = true; }
-    this.stack.push(p); p.el.inert = false; p.el.classList.add('on'); if (focus) this.focus(p.first?.() ?? this.items(p)[0], true);
+    p.since = performance.now(); this.rest = this.at; this.stack.push(p); p.el.inert = false; p.el.classList.add('on'); if (focus) this.focus(p.first?.() ?? this.items(p)[0], true);
   }
   close(p = this.top) {
-    if (!p) return; const was = this.top === p; this.stack = this.stack.filter((q) => q !== p); p.el.classList.remove('on'); p.el.inert = true; this.quiet = performance.now() + 140;
+    if (!p) return; const was = this.top === p; this.stack = this.stack.filter((q) => q !== p); this.rest = this.at; p.el.classList.remove('on'); p.el.inert = true; this.quiet = performance.now() + 140;
     if (was && this.top) { this.top.el.inert = false; this.top.el.classList.add('on'); this.focus(this.top.cur ?? this.items(this.top)[0], true); } else if (!this.top) (document.activeElement as HTMLElement | null)?.blur?.();
   }
   clear() { while (this.stack.length) { const p = this.stack.pop()!; p.el.classList.remove('on'); p.el.inert = true; this.quiet = performance.now() + 140; } if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.pg')) document.activeElement.blur(); }
@@ -80,7 +83,12 @@ export class Nav {
   wire(root: HTMLElement) {
     addEventListener('focus', () => { const e = this.top?.cur; if (e && !root.contains(document.activeElement)) this.focus(e, true); });
     root.addEventListener('focusin', (ev) => { const e = (ev.target as HTMLElement).closest<HTMLElement>('[data-f]'), p = this.top; if (e && p && p.el.contains(e) && p.cur !== e) this.focus(e); });
-    root.addEventListener('pointerover', (ev) => { if (ev.pointerType !== 'mouse' || ev.buttons) return; const e = (ev.target as HTMLElement).closest<HTMLElement>('[data-f]'), p = this.top; if (e && p && p.el.contains(e) && !(e as HTMLButtonElement).disabled && p.cur !== e) { this.pointing = true; this.focus(e); this.pointing = false; } });
+    // The browser also says "over" when something slides in under a mouse that lies still. Only a hand that moves means it.
+    for (const k of ['pointerover', 'pointermove'] as const) addEventListener(k, (ev) => {
+      if (ev.pointerType !== 'mouse') return; const x = ev.clientX, y = ev.clientY, still = x === this.at[0] && y === this.at[1]; if (!still) this.at = [x, y]; const p = this.top; if (still || ev.buttons || !p) return; if (this.rest && Math.hypot(x - this.rest[0], y - this.rest[1]) < 6) return; this.rest = null;
+      const e = ev.target instanceof Element ? ev.target.closest<HTMLElement>('[data-f]') : null; if (e && p.el.contains(e) && !(e as HTMLButtonElement).disabled && p.cur !== e) { this.pointing = true; this.focus(e); this.pointing = false; }
+    }, { capture: true, passive: true });
+    root.addEventListener('click', (ev) => { if (this.deaf) { ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
   }
   /** Returns true when the key was used. */
   key(ev: KeyboardEvent): boolean {
@@ -89,7 +97,7 @@ export class Nav {
     if (k === 'Tab') { if (!items.length) return true; const i = at ? items.indexOf(at) : 0; this.focus(items[(i + (ev.shiftKey ? -1 : 1) + items.length) % items.length]); return true; }
     if (k === 'Escape' || k === 'Backspace' || k === 'BrowserBack') { if (!p.back || ev.repeat) return !!p.back; this.host().sound('back'); p.back(); return true; }
     if (p.key?.(k, at)) return true;
-    if (k === 'Enter') { if (!ev.repeat && at) { if (document.activeElement !== at) this.focus(at, true); const f = at.onclick; at.click(); at.onclick = null; setTimeout(() => (at.onclick ??= f)); } return true; } // a gamepad's Enter is followed by a click of its own: one press, one action
+    if (k === 'Enter') { if (!ev.repeat && at && !this.deaf) { if (document.activeElement !== at) this.focus(at, true); const f = at.onclick; at.click(); at.onclick = null; setTimeout(() => (at.onclick ??= f)); } return true; } // a gamepad's Enter is followed by a click of its own: one press, one action
     const d = k === 'ArrowUp' ? [0, -1] : k === 'ArrowDown' ? [0, 1] : k === 'ArrowLeft' ? [-1, 0] : k === 'ArrowRight' ? [1, 0] : null;
     if (d) { if (at) this.focus(this.toward(items, at, d[0], d[1]) ?? at); return true; }
     if (k === 'Home' || k === 'End') { this.focus(items[k === 'Home' ? 0 : items.length - 1]); return true; }

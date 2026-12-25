@@ -10,7 +10,7 @@ export interface Settings {
   text: 'normal' | 'large'; motion: 'full' | 'calm'; rings: 'dragging' | 'always' | 'never'; hints: boolean;
 }
 export const DEFAULTS: Settings = { music: 0.8, sound: 0.9, quality: 'auto', text: 'normal', motion: 'full', rings: 'dragging', hints: true };
-export interface Progress { /** highest chapter index unlocked (0-based) */ unlocked: number; /** how each chapter went when it was last played to its end */ done: Record<string, { secs: number; douses: number; swims: number }>; finished: boolean; last: number }
+export interface Progress { /** highest chapter index unlocked (0-based) */ unlocked: number; /** how each chapter went when it was last played to its end */ done: Record<string, { secs: number; douses: number; swims: number }>; finished: boolean; last: number; /** what is said once in a player's life and has been said (firsts.ts) */ told?: string[] }
 
 /** What the interface can ask the shell to do. */
 export interface Host {

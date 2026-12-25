@@ -1,6 +1,7 @@
-// node tools/finale.mjs [size]  — plays the last chapter and its ending at true speed, with pictures along the way (shots/fin-*.png). ~3 min: run it in the background.
+// node tools/finale.mjs [size] [prefix] [up|left|right|down|fling|scale]  — plays the last chapter and its ending at true speed, with pictures along the way (shots/fin-*.png). ~3 min: run it in the background.
+// She is let go of as a player does it: a pointer takes her by her disc and carries her off the world, that way; or flings her; or the scale is used.
 import { build } from 'esbuild'; import { open } from './drive.mjs';
-const size = process.argv[2] ?? '1280x720', tag = process.argv[3] ?? 'fin', b = await build({ stdin: { contents: "import { check } from './src/sim/bot.ts'; window.__check = check;", resolveDir: '.', loader: 'ts' }, bundle: true, format: 'iife', write: false, logLevel: 'error' });
+const size = process.argv[2] ?? '1280x720', tag = process.argv[3] ?? 'fin', way = process.argv[4] ?? 'up', b = await build({ stdin: { contents: "import { check } from './src/sim/bot.ts'; window.__check = check;", resolveDir: '.', loader: 'ts' }, bundle: true, format: 'iife', write: false, logLevel: 'error' });
 const g = await open({ size, touch: size.startsWith('390'), save: { progress: { unlocked: 12, done: {}, finished: false, last: 0 }, settings: { quality: 'medium' } } }), live = async (s) => { for (let i = 0; i < s * 5; i++) { const t = Date.now(); await g.ff(0.2); await new Promise((f) => setTimeout(f, Math.max(0, 200 - (Date.now() - t)))); } };
 const text = () => g.js(() => document.querySelector('.voice')?.innerText?.replace(/\s+/g, ' ') + ' | ' + document.querySelector('.hint.on')?.innerText + ' | ' + window.perigee.finale?.phase + ' ' + window.perigee.finale?.progress.toFixed(2) + ' ' + window.perigee.mode);
 try {
@@ -9,7 +10,12 @@ try {
     for (const s of w.def.solution) { if ('moon' in s) { w.steer(s.moon); await tick(20, () => ang(w.moon.dir, s.moon) < 0.01); await tick(s.settle ?? 1.5); } else if ('near' in s) { p.near(s.near); await tick(2); } else if ('call' in s) { w.call(s.call, s.who); await tick(1); await tick(s.wait ?? 60, () => w.lamps.find((l) => l.id === s.call)?.lit); } else if ('wait' in s) await tick(s.wait); else if ('until' in s) await tick(s.max ?? 40, () => window.__check(w, s.until)); } p.r.render = draw; });
   let k = 0, n = 0; const snap = async (l) => { await g.shot(`${tag}-${String(n++).padStart(2, '0')}-${l}`); console.log(k, await text()); };
   for (; k < 90; k += 4) { await live(4); await snap('a'); if (await g.js(() => window.perigee.finale?.phase === 'letgo')) break; }
-  await g.js(() => window.perigee.near(0.5)); await live(3); await snap('b'); await g.js(() => window.perigee.near(0)); 
+  if (way === 'scale') { await g.js(() => window.perigee.near(0.5)); await live(3); await snap('b'); await g.js(() => window.perigee.near(0)); }
+  else {
+    const at = () => g.js(() => { const p = window.perigee, d = p.r.disc(p.world, p.cam); return [((d.x + 1) * innerWidth) / 2, ((1 - d.y) * innerHeight) / 2]; }), send = (type, [x, y]) => g.js(([type, x, y]) => { (type === 'pointerdown' ? window.perigee.canvas : window).dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: innerWidth < 600 ? 'touch' : 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, bubbles: true })); }, [type, x, y]);
+    const [W, H] = size.split('x').map(Number), a = await at(), [u, v] = { up: [0.05, -1], fling: [0.1, -1], left: [-1, -0.1], right: [1, 0.05], down: [0.1, 1] }[way]; let k = 0; while (a[0] + u * k > 12 && a[0] + u * k < W - 12 && a[1] + v * k > 12 && a[1] + v * k < H - 12) k += 2;
+    const N = way === 'fling' ? 5 : 40; await send('pointerdown', a); for (let i = 1; i <= N; i++) { await send('pointermove', [a[0] + (u * k * i) / N, a[1] + (v * k * i) / N]); await g.ff(0.05, 1 / 60); if (i === 8 || i === 20 || i === 30) await snap('push'); } if (way !== 'fling') { await snap('held'); await live(0.4); } await send('pointerup', [a[0] + u * k, a[1] + v * k]); await snap('let-go'); for (let i = 0; i < 4; i++) { await live(0.6); await snap('goes'); }
+  }
   for (let j = 0; j < 40; j++) { await live(5); k += 5; await snap('c'); if (await g.js(() => window.perigee.mode === 'ending')) break; }
   for (let j = 0; j < 14; j++) { await live(5); k += 5; await snap('d'); if (await g.js(() => window.perigee.mode === 'title')) break; }
 } catch (e) { console.log('FAIL', String(e).slice(0, 400)); } finally { await g.close(); }

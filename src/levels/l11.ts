@@ -1,7 +1,9 @@
 import { DEG, V3, angle, cross, dot, go, lerp, ll, noise3, norm, sat, scale, slerp, smooth, sub, tangent, add } from '../core/math.ts';
 import type { Terrain } from '../sim/terrain.ts';
 import type { LevelDef, PropDef } from '../sim/types.ts';
+import type { World } from '../sim/world.ts';
 import { by, homestead, trail } from './l01.ts';
+import { lasting } from './l09.ts';
 
 // Two Lanterns — teaches: two people, one sky. Two roads cross on the sea floor, a quarter of the world from either door.
 //   Ebba's:   home, the Milestone, the Garden, and straight on to the Quarter Bell.   Bare when the moon stands over Flora's house.
@@ -147,12 +149,13 @@ export const L11: LevelDef = {
   ],
   beats: [
     { on: 'start', after: 0.6, say: ["Flora goes ahead now. Ebba says it's her knees.", "It isn't her knees."] },
-    { on: 'start', after: 8, unless: 'called', look: { at: 'flora', zoom: 0.42, secs: 4.5 }, hint: 'Tap Flora, or her name, to call her instead.', until: 'seconds:6' },
     { on: 'event:lantern-out', after: 0.3, unless: 'complete', say: 'I put a lantern out. Any fire will light it again.' }, // (spoken, for a prompt would wait behind the help, and by then nobody knows what it is about)
     { on: 'lamp:mile', after: 0.8, say: ['Whichever one I bring along, I have to stand over the other.', "I can't be fair. I can take turns."] },
     // Ebba, before a shut gate
     { on: by(Gh.at(OUT + 5), 3), after: 1.6, unless: 'sluice:door', look: { at: 'door', zoom: 0.9, secs: 5 }, say: 'The wheel for that gate is on the inside.' },
-    { on: by(Gh.at(OUT + 5), 3), after: 15, unless: 'call:door|sluice:door|lamp:garden', look: { at: 'door', zoom: 0.9, secs: 8 }, hint: 'Send Flora to the wheel inside the wall.', until: 'call:door|seconds:9' },
+    // (Only now is there anything for the other one to do: and that she can be called, too, only for whoever has not found it out.)
+    { on: 'time:5', unless: 'call:door|sluice:door|lamp:garden', when: lasting(8, (w) => w.active === 0 && w.walkers[0].state === 'wait' && angle(w.walkers[0].pos, Gh.at(OUT + 3)) < 5 * DEG), look: { at: 'flora', zoom: 0.42, secs: 4.5 }, hint: 'Tap Flora, or her name, to call her instead.', until: 'called|seconds:8' },
+    { on: by(Gh.at(OUT + 5), 3), after: 24, unless: 'call:door|sluice:door|lamp:garden', look: { at: 'door', zoom: 0.9, secs: 8 }, hint: 'Send Flora to the wheel inside the wall.', until: 'call:door|seconds:9' },
     { on: by(Gf.at(OUT + 6), 3), after: 0.4, unless: 'sluice:door|lamp:garden', hint: 'The raft rides as high as the sea does.', until: 'sluice:door|lamp:garden|seconds:8' },
     // (Sent to a dark lamp with a dark lantern, she makes for the nearest fire: across the sea, if it must be.)
     { on: 'event:fetch', after: 1.2, unless: 'event:lantern-out|event:lantern-lit|lamp:garden', hint: "Flora needs a light, from Ebba's lantern or from any lamp.", until: 'event:lantern-lit|seconds:9' },
@@ -167,6 +170,8 @@ export const L11: LevelDef = {
     { on: `lamps:4|${by(T.at(10), 3.4)}|${by(T.at(-10), 3.4)}`, after: 0.7, look: { at: 'table', zoom: 0.44, secs: 4 }, say: ["Each wheel opens the other one's door.", 'Whoever built it had a sister.'] },
     { on: 'lamps:4', after: 10, unless: WHEELS, look: { at: 'bell-door', zoom: 0.8, secs: 3.4 }, hint: 'Send each of them to the wheel by her door.', until: TURNED },
     { on: 'lamps:4', after: 13.2, unless: WHEELS, look: { at: 'orchard-door', zoom: 0.8, secs: 5 } },
+    // Both of them at the wheels, and one of the two lamps on the shores behind them is out.
+    ...['bell', 'orchard'].map((id, i) => ({ on: 'time:5', every: 50, unless: 'complete', when: lasting(3, (w: World) => { const dark = (l: string) => !w.lamps.find((x) => x.id === l)!.lit; return dark(id) && !(i && dark('bell')) && [W1, W2].every((q) => w.walkers.some((x) => x.state !== 'walk' && angle(x.pos, q) < 6 * DEG)); }), look: { at: id, zoom: 0.5, secs: 5 }, say: 'Behind them a lamp was dark. Only I could see it.' })),
     // Sent to the lamp while the doors are shut; and later, when they are open, the picture stays close: this is what they came for.
     { on: 'call:table', after: 0.4, unless: TURNED, hint: 'The doors are shut. Send each of them to the wheel by her door.', until: TURNED },
     { on: 'call:table', after: 0.2, every: 0.5, look: { at: 'table', zoom: 0.8, secs: 5 } },

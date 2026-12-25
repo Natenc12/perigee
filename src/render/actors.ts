@@ -58,6 +58,7 @@ export class Actors {
   event(e: GameEvent, w: World) {
     if (e.type === 'call') { if (w.complete && e.who === this.r.fx.beckon) return; /* the ending shows us somebody setting out: nobody tapped */ const at = e.target ? w.entityAt(e.target) ?? e.at : e.at; this.marks = this.marks.filter((m) => m.who !== e.who).slice(-3); this.marks.push({ at: [...at] as V3, t: this.now, target: e.target, who: e.who, h: [] }); }
     else if (e.type === 'refuse') { const x = w.walkers.find((q) => q.id === e.who), at = e.target ? this.fires.get(e.target) : null; if (x) this.figs.get(x)?.refuse(this.now, at ?? scale(e.at, R + w.terrain.spot(e.at) + 0.4)); }
+    else if (e.type === 'say' && w.complete) { const l = e.lines.join(' '), what = /look\w* (at me|up)\b/i.test(l) ? 'moon' : /(look|watch)\w* (at )?the (water|sea)\b/i.test(l) ? 'sea' : null; if (what) for (const x of w.walkers) this.figs.get(x)?.regard(this.now, what); } // (they do what they are said to do, while it is being said)
     else if (e.type === 'complete') for (const x of w.walkers) this.figs.get(x)?.finish(this.now + 0.4, w.def.id === 'the-wreck', w.def.id === 'noon');
   }
 

@@ -86,7 +86,7 @@ export class Director {
   }
   /** Turn the world until this place can be seen, with her in the picture too if she is near, and stay there. */
   find(w: World, at: V3) {
-    const near = angle(at, this.her_) < 60 * DEG, L: Look = { focus: norm(at), zoom: near ? 0 : Math.max(0.2, Math.min(this.zoom, 0.4)), until: this.t + KEEP, tall: 1, keep: true }; this.sought++; this.what = at; this.job = null;
+    const near = angle(at, this.her_) < 60 * DEG, L: Look = { focus: norm(at), zoom: near ? 0 : Math.max(0.2, Math.min(this.zoom, 0.4)), until: this.t + KEEP, tall: 1, keep: true }; this.sought++; this.used = true; this.what = at; this.job = null;
     if (near) L.shot = this.hunt(w, [{ ...this.tall(w, at), k: 9, mid: true }, { ...this.her(w), k: 4 }], this.far(1), (s) => { L.shot = s; }, 9, [0.8 * this.far(1), this.far(1)]); this.look = L; this.asked = this.pend = null; this.held = 0;
   }
   /** Turn the view until the moon is in it, and her with it: from somewhere both can always be seen. */

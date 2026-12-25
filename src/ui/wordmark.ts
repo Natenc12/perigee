@@ -43,6 +43,7 @@ export class Wordmark {
   }
   /** The Moon arrives. `from` is a client-space disc it should grow out of (the loading moon). */
   arrive(from?: { x: number; y: number; r: number } | null) {
+    if (!(this.s > 0)) from = null; // (the page has no size yet)
     this.aloof = Math.max(0, this.aloof); if (this.calm()) { this.flight = null; this.m = { x: REST.x, y: REST.y - this.aloof, vx: 0, vy: 0 }; this.water = { x: REST.x, v: 0, a: 1, va: 0 }; this.run(); return; }
     const r = this.el.getBoundingClientRect(), a = from ? [(from.x - r.left) / this.s + X0, (from.y - r.top) / this.s - UP, from.r / this.s / R_MOON] : [REST.x + 900, REST.y - 2100, 0.45];
     this.flight = { t: 0, secs: from ? 2.6 : 3.4, from: a, to: [REST.x, REST.y - this.aloof, 1], out: false, up: from ? 760 : 0 }; this.m.x = a[0]; this.m.y = a[1]; this.water = { x: REST.x, v: 0, a: 0, va: 0 }; this.run();

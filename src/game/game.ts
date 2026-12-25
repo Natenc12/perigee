@@ -150,7 +150,7 @@ export class Game implements Host {
   };
   /** One rendered frame. Public so tests can drive the game without a clock. Every part is run on its own: a gamepad, a sound card or a prompt that fails must not take the picture with it. */
   tick(dt: number) {
-    this.time += dt; this.guard('input', () => this.input.poll(this.paused || this.ui.busy() || this.mode === 'title' || this.mode === 'complete')); const w = this.world; if (!w || this.busyLoading) { this.fade = damp2(this.fade, this.fadeTo, this.fadeRate, dt); return; }
+    if (!(this.vw > 1 && this.vh > 1)) return; /* folded away by whoever shows the page: a picture of no width has no middle, and the eye would never find back from there */ this.time += dt; this.guard('input', () => this.input.poll(this.paused || this.ui.busy() || this.mode === 'title' || this.mode === 'complete')); const w = this.world; if (!w || this.busyLoading) { this.fade = damp2(this.fade, this.fadeTo, this.fadeRate, dt); return; }
     const live = !this.paused && this.mode !== 'loading', H = this.hands, play = this.inPlay;
     if (live) {
       this.guard('hands', () => H.hold(dt)); if (this.mode === 'title') this.attract(dt); this.guard('finale', () => this.finale?.update(dt)); if (this.mode === 'free') this.guard('finale', () => { if (w.def.flora) Finale.again(w, dt); Finale.hold(this); }); this.acc = Math.min(this.acc + dt, STEP * 4); let n = 0; while (this.acc >= STEP && n < 4) { this.acc -= STEP; n++; this.guard('world', () => H.step(w)); this.drain(); }

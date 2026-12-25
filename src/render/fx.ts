@@ -453,8 +453,8 @@ export class Fx {
   /** What she would say if she could: no fire, no road, no shade. With no fire and no road she says first the one, then the other, and the token turns over between them. */
   private note(dt: number, t: number, w: World, me: number, n: Note, K: number, cam: Camera) {
     const q = w.walkers[me], chief = this.notes[w.active], g = q.goal, C = this.r.col, P = q.path, p = q.pos, near = (u: ArrayLike<number>) => u[0] * p[0] + u[1] * p[1] + u[2] * p[2]; n.out = Math.max(0, n.out - dt); let lack = 0, stop = 0, first = -1;
-    // Her lantern matters when it has just gone out, when she has been sent to light something, and when she stands idle beside a lamp she has nothing to light with.
-    if (!q.flame && q.state !== 'swim' && (n.out > 0 || (g ? g.then || (g.target && w.lamps.some((l) => l.id === g.target && !l.lit)) : q.state === 'idle' && w.lamps.some((l) => !l.lit && near(l.at) > 0.994)))) lack = M.LANTERN; n.cold = lack ? 1 : 0;
+    // Her lantern matters when it has just gone out, when she has been sent to light something, and when she stands idle beside a lamp she has nothing to light with; and to somebody who is alone, as long as there is a lamp to light: she stood there wet and dark, and nobody could tell what she was waiting for.
+    if (!q.flame && q.state !== 'swim' && (n.out > 0 || (w.walkers.length < 2 && w.lamps.some((l) => !l.lit)) || (g ? g.then || (g.target && w.lamps.some((l) => l.id === g.target && !l.lit)) : q.state === 'idle' && w.lamps.some((l) => !l.lit && near(l.at) > 0.994)))) lack = M.LANTERN; n.cold = lack ? 1 : 0;
     const still = q.state === 'wait' || !!w.lacks(q); // (or she sits in a boat that lies dry, or on his back too far from the shore)
     if (still) { // what is in the way, a few steps on?
       n.held += dt; const D = grid().dir; for (let k = q.pi; k < P.length && first < 0; k++) { const c = P[k]; if (w.wetAt(c) > WADE * 0.85) first = k; else if (w.sun?.scorch && w.sunlit(this.at3(D[c * 3], D[c * 3 + 1], D[c * 3 + 2]))) { first = k; } }

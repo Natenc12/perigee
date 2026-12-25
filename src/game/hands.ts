@@ -210,8 +210,8 @@ export class Hands {
     if (u.id) return this.send(u.id); if (done || !this.everDry(at)) { fx.ripple(at, 'miss'); g.audio.ui('miss'); return; }
     const l = this.besideDark(at)?.id ?? this.amiss(X, Y, at); if (l) this.send(l); else w.call(at);
   }
-  /** The mark at the edge of the world under a point: on it, or, with nothing else there, a little beside it. */
-  private offAt(x: number, y: number, M: Snap['M'], other: boolean): string | null { let id: string | null = null, low = other ? 0 : this.touch ? 14 : 7; for (const q of M) if (q.off) { const d = Math.hypot(q.x - x, q.y - y) - q.r; if (d < low) { low = d; id = q.id; } } return id; }
+  /** The mark at the edge of the world under a point: on it (and not on the mark of something that is there itself), or, with nothing else there, a little beside it. */
+  private offAt(x: number, y: number, M: Snap['M'], other: boolean): string | null { if (other && M.some((q) => !q.off && Math.hypot(q.x - x, q.y - y) < q.r)) return null; let id: string | null = null, low = other ? 0 : this.touch ? 14 : 7; for (const q of M) if (q.off) { const d = Math.hypot(q.x - x, q.y - y) - q.r; if (d < low) { low = d; id = q.id; } } return id; }
   /** Something that cannot be seen has a mark that can, and that was pressed: she goes there, and the world turns with her. A lamp that burns, and that the sea is about to put out, is only shown. */
   go(id: string) { const g = this.g, w = g.world; if (w.complete && g.mode === 'play') return; if (w.lamps.some((l) => l.id === id && l.lit)) { g.findLamp(id); g.audio.ui('hit'); } else this.send(w.walkers.some((q) => q.id === id) ? '@' + id : id); }
   /** A dark lamp within a few steps of the place: whoever points there means the lamp, or she would stand beside it with her flame and do nothing. */

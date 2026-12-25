@@ -289,6 +289,8 @@ export class Planner {
     const key = b.id + ' ' + (id ?? 'spot'), L = this.lampOf(to), boat = w.boats.some((x) => x.id === to), C = new Calm(w); C.set(w.moon.target, w.moon.nearTarget); if (w.still < 6 && !(L && C.douses(L)) && C.reach(cellAt(b.pos), at, boat ? 1.05 : REACH, 0.06, w['ebb'] as number) === 0) return { kind: 'watch', who, at, id }; /* (it will be open when the sea has come to rest) */
     const s = yield* this.search(b, at, boat ? 1.05 : REACH, this.now, L, this.duds.filter((d) => d.key === key), 9); return s && { ...base, ...s };
   }
+  /** The same for a word nobody asked for (Guide.nudge), where there are two of them: what the other one, or a lamp, would have to pay for it is known before it is said. */
+  *spare(who: number, to: string | V3): Generator<void, Answer | null> { const a = yield* this.opens(who, to), t = this.then; if (a?.kind !== 'moon') return a; const p = yield* this.priced(a); this.then = t; return p; }
   /** Her lantern is out, and that lamp is dark: first to where there is a fire, or, if she can get to none, the moon that lets her; or it is for the other one, who has hers. (Whoever is sent to a dark lamp goes for fire by herself, but not everybody knows that, and she may not get there.) */
   private *light(who: number, l: World['lamps'][number]): Generator<void, Answer | null> {
     const w = this.w, b = w.walkers[who], g = b.goal, F = (w['fires'](b) as { id: string; at: V3 }[]).sort((p, q) => +(q.id === g?.target) - +(p.id === g?.target) || angle(p.at, b.pos) - angle(q.at, b.pos)), open = w['nearestFire'](b) as { id: string; at: V3; open: boolean } | null, base = { who, fire: true }; if (!F.length) return null;

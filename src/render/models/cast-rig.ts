@@ -148,7 +148,8 @@ export class Figure {
       if (hush >= 0) { // the light she brought sinks to her side, and her hands hang: nothing about her does anything but look
         const up = smooth(BOWED, BOWED + 3.4, hush), low = smooth(0.3, 2.2, hush); P.lean = lerp(b.lean + 0.13, b.lean - 0.11, up); P.hx *= 0.4; P.roll *= 0.4; P.hz = 0.008 * up; look = up > 0 ? mix3(this.last3 ?? this.att.p, this.aloft(S, e), up) : this.last3 ?? this.att.p;
         hr = mix3(hr, chest(-(b.sho + 0.026), -0.9, 0.03), low); pd = norm(mix3(pd, [-0.2, 0.16, 0.95], low)); hl = chest(b.sho + 0.02, -0.93, 0.012); wL = 4; wR = 4; slow = 2.6; }
-      if (squat > 0.02) { hl = st === 'sit' ? [0.052, 0.098, 0.115] /* on her knee */ : [0.035, 0.16 + b.r * 0.4, 0.13]; hr = [-(b.sho + 0.05), 0.13, 0.08]; pd = [-0.12, 1, 0.12]; }
+      if (squat > 0.02) { hl = st === 'sit' ? [0.052, 0.098, 0.115] /* on her knee */ : [0.035, 0.16 + b.r * 0.4, 0.13]; hr = [-(b.sho + 0.05), 0.13, 0.08]; pd = [-0.12, 1, 0.12];
+        if (w.complete && st !== 'sit') { const q = into(root, S.eye), d = Math.hypot(q[0], q[2]) || 1, x = q[2] / d, z = -q[0] / d, off = hr[0] * x + hr[2] * z, k = (off < 0 ? -1 : 1) * smooth(0.24, 0.12, Math.abs(off)); hr = [hr[0] + 0.05 * k * x, hr[1], hr[2] + 0.05 * k * z]; pd = [pd[0] + 0.95 * k * x, pd[1], pd[2] + 0.95 * k * z]; } } // (in the last picture her light leans out of the way of her face)
     }
     if (st === 'walk' || st === 'flee') {
       const v = sat(e.v / 1.6), fl = st === 'flee'; P.lean = b.lean + (fl ? 0.3 : 0.13) * v; P.twist = (fl ? 0.1 : 0.2) * C1 * v * (b.mult > 1 ? 0.6 : 1); P.roll = 0.035 * S1 * v; P.gather = fl ? 1 : e.wet > 0.03 ? 0.6 : 0; const sw = (this.who === 'youth' ? 0.105 : this.who === 'child' ? 0.075 : 0.085) * v;

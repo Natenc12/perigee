@@ -10,7 +10,8 @@ export type Gesture = 'drag' | 'tap' | 'near' | 'turn' | 'zoom' | 'who';
 const ORDER: Device[] = ['touch', 'mouse', 'keys', 'pad'];
 
 /** What the hand is being asked to do, read from the author's words before they are translated. */
-export function gestureOf(text: string): Gesture | null {
+export function gestureOf(text: string, dev?: Device): Gesture | null {
+  if (/^\{drag the world\b/i.test(text) && (dev === 'mouse' || dev === 'touch')) return 'drag'; // (two fingers or the right button do it as well, but one is what the words say)
   const t = text.replace(/[{}|]/g, ' ').toLowerCase();
   if (/\b(two fingers|turn the (world|view)|look round|right-drag)\b/.test(t)) return 'turn';
   if (/\b(pinch|scroll|zoom)\b/.test(t)) return 'zoom';

@@ -106,7 +106,7 @@ export const L01: LevelDef = {
     { on: 'lamp:a', after: 4.2, unless: 'call:b|call:c', go: 'b' },
     { on: 'event:wait', after: 0.3, hint: 'Drag the moon. The sea goes with it.', until: 'moved|lamps:2', unless: 'moved|lamps:2' },
     { on: 'moved', after: 1.4, say: "I can't touch anything down there. Only the sea. I lean, and it leans." },
-    { on: 'event:wait', after: 20, hint: 'Drag the moon away from the road.', until: 'moved|lamps:2', unless: 'lamps:2' },
+    { on: 'event:wait', after: 20, when: (w) => angle(w.moon.target, eastAt(29)) < 60 * DEG /* (from further round it would only come back over it, or cannot be seen to: then the help finds its own words) */, hint: 'Drag the moon away from the road.', until: 'moved|lamps:2', unless: 'lamps:2' },
     // The rule, where it is wanted: she stands before the second road, and the moon is over it, in the picture.
     { on: by(shore, 5.6), after: 1, look: { at: gate, zoom: 0.02, secs: 40 } },
     { on: by(shore, 5.6), after: 2, say: "It's highest right underneath me. If I go and stand at the edge of her sky, it lies down.", ring: 16 }, { on: 'lamps:3', ring: 0.01 }, // (what the dashed line is, said while it is brightest; and it is gone from the last picture)

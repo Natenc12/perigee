@@ -37,6 +37,8 @@ const inside = (w: World) => { const P = w.whales[0].path; return P.length > 0 &
 const JETTY = H.at(COVE, 16), first = (w: World, there: boolean) => w.has('event:freed') && !w.has('boarded') && !w.whales[0].stranded && (angle(w.whales[0].at, JETTY) < 24 * DEG && w.nears(w.walkers[0], w.whales[0])) === there;
 /** …and that is where he is wanted: the lamp in there comes last. */
 const last = (w: World) => inside(w) && w.litCount > 2;
+/** She is on his back, on her way to that lamp, and he has stopped short of it. */
+const bound = (w: World) => !!w.walkers[0].vessel && w.walkers[0].goal?.target === 'kettle' && w.lacks(w.walkers[0]) === 'near';
 /** He lies in the pool behind the ring wall, and she wants him somewhere else. */
 const shut = (w: World) => angle(w.whales[0].at, kettle) < 13.5 * DEG && !w.lamps[3].lit && (off(w) || shore(w));
 /** She sits on his back, with a lamp in mind that is not the last, and he lies too far out for her; or she stands on a shore and waits for him. */
@@ -140,6 +142,7 @@ export const L07: LevelDef = {
     { on: 'event:board', after: 8, unless: 'call:saw|call:holm|call:kettle', hint: 'Tap a lamp. She steps off when he passes close to it.', until: 'called|event:alight' },
     ...([['saw', ahead(BAYSIDE, saw, 28)], ['holm', ahead(saw, holm, 20)], ['kettle', ahead(holm, kettle, 26)]] as [string, V3][]).map(([id, at]): Beat => ({ on: 'call:' + id, after: 0.2, unless: 'lamp:' + id, look: { at, zoom: 0.2, secs: 8 } })),
     { on: 'time:20', every: 25, when: (w) => off(w) && !shut(w) && w.whales[0].rest > 5, hint: 'Drag the moon on past the lamp, until he is beside it.', until: 'lamp' },
+    { on: 'time:20', every: 25, when: (w) => bound(w) && !inside(w) && w.whales[0].rest > 5, hint: 'Bring the moon over the crater lamp. He comes in at the gate.', until: 'lamp:kettle' },
     { on: 'time:20', every: 25, when: (w) => w.has('lamp:saw|lamp:holm') && shore(w) && !shut(w) && w.walkers[0].t > 5, hint: 'Bring the moon over her. He comes in to the shore.', until: 'boarded' },
     { on: 'time:20', every: 25, when: (w) => shut(w) && w.whales[0].rest > 3, hint: 'He is inside the wall. Bring the moon outside the gate and he comes out.', mark: K(22, 0), until: 'lamp' },
     { on: 'lamp:saw', after: 1.4, say: 'Nobody lives on that one but gulls. They moved up for her.' },
@@ -150,7 +153,8 @@ export const L07: LevelDef = {
     { on: by(K(33, 0), 24), after: 0.2, unless: 'lamp:kettle|call:kettle', look: { at: ahead(holm, kettle, 26), zoom: 0.2, secs: 8 } }, // (led here before anybody has said where to: this is a cove, and that is its gate)
     { on: by(K(6, 0), 7), after: 0.3, unless: 'lamp:kettle', when: last, look: { at: K(-1, 0), zoom: 0.42, secs: 22 } },
     { on: by(K(5, 0), 6), after: 1.2, unless: 'lamp:kettle', when: last, say: "I left him in a hurry once. This time it's on purpose." },
-    { on: by(K(5, 0), 6), after: 9, every: 25, unless: 'lamp:kettle', when: (w) => last(w) && angle(w.moon.target, kettle) < 45 * DEG, hint: 'Now drag the moon a long way from the gate, quickly. The pool stays full.', until: 'lamp:kettle' },
+    { on: by(K(5, 0), 6), after: 9, every: 25, unless: 'lamp:kettle', when: (w) => last(w) && angle(w.moon.target, kettle) < 45 * DEG, hint: 'Now drag the moon a long way from the gate, quickly. The sea goes out, and leaves him a small pool.', until: 'lamp:kettle' },
+    { on: by(K(5, 0), 6), after: 9, every: 25, unless: 'lamp:kettle', when: (w) => last(w) && angle(w.moon.target, kettle) > 60 * DEG && w.still > 3 && !w.walkers[0].goal && !!w.walkers[0].vessel, hint: 'Tap the crater lamp and she will go to it.', until: 'called|lamp:kettle' },
     { on: 'call:kettle', after: 40, unless: 'lamp:kettle', hint: 'Lead him in at the gate, then drag the moon a long way from it, quickly.', until: 'lamp:kettle' },
     { on: 'complete', after: 4, till: (w) => !w.walkers[0].goal && w.whales[0].v < 0.12, say: 'He came back every winter to be scratched.' },
   ],

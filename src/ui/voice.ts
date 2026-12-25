@@ -52,7 +52,7 @@ export class Voice {
         e.dataset.at = side + row + (slim ? ' slim' : ''); e.style.margin = ''; const high = row === ' top'; let q = e.getBoundingClientRect(), vt = ''; if (high && !P) { px('--vt', this.roof(q.left, q.right)); vt = e.style.getPropertyValue('--vt'); q = e.getBoundingClientRect(); }
         // (a step or two further in, over the moon or under her, if it is she who hangs there)
         for (let i = 0; i < 3; i++) {
-          const d = i * 44 * (high ? 1 : -1), b = { left: q.left, top: q.top + d, right: q.right, bottom: q.bottom + d }, h = hides(b), v = h + i * 2 + (slim ? 2.5 : 0) + (!P ? (row ? (tall ? 4 : 5) : 0) : !tall ? (row ? 9 : 0) : high ? 1.5 : row ? 0 : 12) + (side === 'r' ? 1.2 : 0) + (side !== this.side ? (fresh ? 0.6 : 3) : 0) + (!fresh && row !== this.row ? (P ? 2.5 : 3.5) : 0) + onWorld(this.c.host, b, false, this.c.host.coming ?? undefined) * 3 + (slip && cross(b, slip) > 0 ? 4 : 0) /* (an answer on its slip makes way for them) */ + (q.right > room ? 99 : 0);
+          const d = i * 44 * (high ? 1 : -1), b = { left: q.left, top: q.top + d, right: q.right, bottom: q.bottom + d }, h = hides(b), v = h + i * 2 + (slim ? 2.5 : 0) + (!P ? (row ? (tall ? 4 : 5) : 0) : !tall ? (row ? 9 : 0) : high ? 1.5 : row ? 0 : 12) + (side === 'r' ? 1.2 : 0) + (side !== this.side ? (fresh ? 0.6 : 3) : 0) + (!fresh && row !== this.row ? (P ? 2.5 : 3.5) : 0) + onWorld(this.c.host, b, false, this.c.host.coming ?? undefined) * 3 + (slip && cross(b, slip) > 0 ? 14 : 0) /* (an answer on its slip would make way for them; but it is being read, and there is mostly another place) */ + (q.right > room ? 99 : 0);
           if (v < best) { best = v; pick = [e.dataset.at!, w, vt, d ? (high ? d + 'px 0 0' : '0 0 ' + -d + 'px') : '']; } if (h < 1) break;
         }
       }
@@ -89,7 +89,7 @@ export class Voice {
   }
   private giveWay() { this.asked = false; this.settle(); }
   private renew() { if (this.shown === null) return; this.life?.end(); const l = (this.life = this.c.clock.wait(PROMPT_SECS)); void l.p.then(() => { if (this.life === l && this.shown !== null && this.shown === this.want) this.hint(null); }); }
-  private print() { const t = this.shown!, g = gestureOf(t); this.dev = this.c.device(); this.hintEl.innerHTML = (g ? gesture(g, this.dev) : '') + `<p>${esc(typo(forDevice(t, this.dev)))}</p>`;
+  private print() { this.dev = this.c.device(); const t = this.shown!, g = gestureOf(t, this.dev); this.hintEl.innerHTML = (g ? gesture(g, this.dev) : '') + `<p>${esc(typo(forDevice(t, this.dev)))}</p>`;
     // The slip is cut to its longest line, not to the measure; and in two narrower ways, of a line or two more, for a low window where a long strip would lie across the whole world.
     const e = this.hintEl, q = e.lastElementChild as HTMLElement, r = document.createRange(); r.selectNodeContents(q); let n = 0, all = 0; this.cuts = [];
     for (let i = 0; i < 3; i++) {

@@ -121,16 +121,20 @@ export class Hands {
   /** Turning the world: what is under the finger stays under it, near or far. */
   orbit(dx: number, dy: number, x: number, y: number) { if (this.ended) return; [x, y] = this.canvasXY(x, y); this.under_ = null; const [X, Y] = this.ndc(x, y); this.g.dir.grab(this.ground(x - dx, y - dy), X, Y); }
   private ndc(x: number, y: number): [number, number] { return [(x / this.vw) * 2 - 1, 1 - (y / this.vh) * 2]; }
-  /** What lies on the sphere under a point of the canvas; beside the world, its nearest edge. */
-  private ground(x: number, y: number): V3 { const c = this.g.cam; return scale(c.hit(...this.ndc(x, y), R, true) ?? c.focus, R); }
+  /** What lies under a point of the canvas, land or sea; beside the world, its nearest edge. */
+  private ground(x: number, y: number): V3 {
+    const c = this.g.cam, w = this.g.world, [X, Y] = this.ndc(x, y), d = c.ray(X, Y), b = dot(c.eye, d), q = b * b - dot(c.eye, c.eye) + (R + 5) * (R + 5); if (q > 0) for (let s = Math.max(0.1, -b - Math.sqrt(q)), n = 0; n < 220 && s < -b + 1; n++, s += 0.07) { const p = mad(c.eye, d, s), r = Math.hypot(...p), k = cellAt(scale(p, 1 / r)); if (r < R + w.water.surf[k]) return p; if (r > R + 5.1) break; }
+    return scale(c.hit(X, Y, R, true) ?? c.focus, R);
+  }
   /** Closer, and what is under the fingers (or the arrow) stays there, for that is what is being looked at. A key has no place: it goes in where the picture stands. Further off it is the whole that is wanted, and the globe goes back to its place. */
   zoom(f: number, x?: number, y?: number) {
-    const g = this.g; if (this.ended) return; if (x !== undefined && y !== undefined && g.inPlay && !this.dragging && f > 1) { [x, y] = this.canvasXY(x, y); const [X, Y] = this.ndc(x, y), p = this.ground(x, y); if (!this.under_) g.dir.toward(p); this.under_ = { p, x: X, y: Y, t: 0 }; } else if (f < 1) this.under_ = null;
+    const g = this.g; if (this.ended) return; if (x !== undefined && y !== undefined && g.inPlay && !this.dragging && f > 1) { [x, y] = this.canvasXY(x, y); const [X, Y] = this.ndc(x, y), u = this.under_; if (u && Math.hypot((u.x - X) * this.vw, (u.y - Y) * this.vh) < 12) u.t = 0; /* (the same place still, whatever has come in front of it) */
+      else { const near = g.world.walkers.map((a) => ({ p: scale(a.pos, R + a.alt + 0.35), d: 0 })).map((q) => { const s = g.cam.see(q.p); q.d = s[2] > 0.5 && dot(norm(q.p), norm(g.cam.eye)) > 0.1 ? Math.hypot(((s[0] - X) / 2) * this.vw, ((s[1] - Y) / 2) * this.vh) : 1e9; return q; }).sort((a, b) => a.d - b.d)[0], him = near && near.d < 26, p = him ? near.p : this.ground(x, y) /* (somebody is meant, and not the hill behind them) */; if (!u) g.dir.toward(p); const s = g.cam.see(p); this.under_ = { p, x: him ? s[0] : X, y: him ? s[1] : Y, t: 0 }; } } else if (f < 1) this.under_ = null;
     g.dir.zoomBy(f); g.finale?.zoomed(f);
   }
   private fresh = 0; /** the place that is being looked at more closely, and where in the window it was */ private under_: { p: V3; x: number; y: number; t: number } | null = null;
   /** (A wheel comes in lumps, and the camera takes them slowly: until it is there the place is held where it was.) */
-  steady(dt: number) { const u = this.under_, D = this.g.dir; if (!u) return; if ((u.t += dt) > 0.7 || !D.own || this.dragging || this.ended) { this.under_ = null; return; } D.grab(u.p, u.x, u.y, false); }
+  steady(dt: number) { const u = this.under_, D = this.g.dir; if (!u) return; if ((u.t += dt) > (D.nearing ? 4 : 0.5) || !D.own || this.dragging || this.ended) { this.under_ = null; return; } D.grab(u.p, u.x, u.y, false); }
   /** s that the hand has wanted her further than she can go */ private strain = 0;
   /** The hand pulls her past her outline, or up against the edge of the window: then the world goes on turning under her, slowly at first, and there is no end to her way. */
   private onward(dt: number) {
@@ -139,7 +143,7 @@ export class Hands {
       const c = place(L, [0, 0, 0]), l = Math.hypot(x - c[0], y - c[1]) || 1, [fx, fy] = this.finger, edge = (d: number, out: number) => (out > 0.35 ? 1 - smooth(5, 30, d) : 0); u = (x - c[0]) / l; v = (y - c[1]) / l;
       k = Math.max(smooth(10, 110, spot(L, w.moonR, x, y, this.trip.back).over), edge(fx, -u), edge(L.w - fx, u), edge(fy, -v), edge(L.h - fy, v));
     }
-    this.strain = k > 0 ? Math.min(1, this.strain + dt / 0.5) : Math.max(0, this.strain - dt / 0.15); if (k > 0 && this.strain > 0.3) g.dir.onward(w, u, -v, 1.05 * k * smooth(0.3, 1, this.strain) * dt);
+    this.strain = k > 0 ? Math.min(1, this.strain + dt / 0.7) : Math.max(0, this.strain - dt / 0.15); if (k > 0 && this.strain > 0.3) g.dir.onward(w, u, -v, 1.05 * k * smooth(0.3, 1, this.strain) * dt);
   }
 
   // ------------------------------------------------------------ pointing

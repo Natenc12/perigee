@@ -31,7 +31,7 @@ const SLICE = 0.14; // of a frame may go into looking for a better picture (2 to
 const SOON = 0.35; // s after the hand has done something before the picture may
 const WORLD = 7.5; // a picture of more than this half-height is one of the world, and that hangs in its place; one of less, of somebody
 const FREE: Rect = [-0.7, 0.7, -0.5, 0.64]; // where she may walk about without its moving; and so far round the world:
-const ROUND = 68 * DEG;
+const ROUND = 57 * DEG;
 /** Why another picture may be wanted. */
 type Reason = 'first' | 'sent' | 'stop' | 'next' | 'other' | 'lost';
 /** How tall and how wide the solid things are that she can be lost behind. */
@@ -206,7 +206,7 @@ export class Director {
   private compose(s0: Shot, things: Thing[], h: number, max: number, /** it moves over only as far as it must */ stay = false): { shot: Shot; ok: boolean; lay: Lay } {
     const c = this.cam, S = this.safe, at = this.home, s: Shot = { ...s0, seat: [...s0.seat], zoom: c.zoomFor(Math.min(h, max)) }; let l = c.lay(s), ok = false;
     for (let n = 0; n < 14; n++) {
-      const G = this.globe(l), lo = [-9, -9], hi = [9, 9], m0 = [0, 0], m1 = [0, 0]; for (const g of things) { const p = Camera.on(l, g.p); if (p[2] <= 0.5) continue; const y = this.girth(l, g, p[2]), e = [(y * l.ty) / l.tx, y], sky = Math.hypot(...g.p) > R + 4; for (const i of [0, 1]) { const d = p[i] - G[i]; lo[i] = Math.max(lo[i], (sky ? -0.97 : S[2 * i]) + e[i] - d); hi[i] = Math.min(hi[i], (sky ? 0.97 : S[2 * i + 1]) - e[i] - d); if (sky) { m0[i] = Math.min(m0[i], d - e[i]); m1[i] = Math.max(m1[i], d + e[i]); } } }
+      const G = this.globe(l), lo = [-9, -9], hi = [9, 9], m0 = [0, 0], m1 = [0, 0]; for (const g of things) { const p = Camera.on(l, g.p); if (p[2] <= 0.5) continue; const y = this.girth(l, g, p[2]), e = [(y * l.ty) / l.tx, y], sky = Math.hypot(...g.p) > R + 4; for (const i of [0, 1]) { const d = p[i] - G[i]; const free = sky && !(i && (g as Part).hand /* (what is pointed out does not lie under the words that do it) */); lo[i] = Math.max(lo[i], (free ? -0.97 : S[2 * i]) + e[i] - d); hi[i] = Math.min(hi[i], (free ? 0.97 : S[2 * i + 1]) - e[i] - d); if (sky) { m0[i] = Math.min(m0[i], d - e[i]); m1[i] = Math.max(m1[i], d + e[i]); } } }
       let k = 1, by = 0; ok = true; for (const i of [0, 1]) { const [a, b] = this.berth(G[2 + i], at[i], m0[i], m1[i]), A = Math.max(a, lo[i]), B = Math.min(b, hi[i]); if (A > B + 0.004) { ok = false; k = Math.max(k, 1 + 0.6 * (A - B)); } const to = clamp(A > B ? (A + B) / 2 : clamp(stay ? G[i] : at[i], A, B), a, b); s.seat[i] += to - G[i]; by = Math.max(by, Math.abs(to - G[i])); }
       if (ok && by < 0.012) break; if (!ok) { if (l.h > max * 0.998) { l = c.lay(s); break; } s.zoom = c.zoomFor(Math.min(max, l.h * clamp(k, 1.025, 1.3))); } l = c.lay(s);
     }
@@ -236,7 +236,7 @@ export class Director {
     const home = (w.def.camera?.yaw ?? 0) * DEG, slant = (dir: V3, up: V3) => { const n = tangent([0, 1, 0], dir), q = Math.atan2(dot(cross(n, up), dir), dot(n, up)) - home; return Math.abs(Math.atan2(Math.sin(q), Math.cos(q))); }, lean = (dir: V3, up: V3) => { const q = slant(dir, up); return 0.16 * q + 1.6 * Math.max(0, q - 65 * DEG); }, lean0 = lean(n0.dir, n0.top) * 0.5, turn = this.calm ? 1.7 : 1;
     const price = (dir: V3, up: V3) => { const t = Math.acos(clamp((dot(dir, n0.dir) + dot(up, n0.top) + dot(cross(up, dir), n0.right) - 1) / 2, -1, 1)); return t > most ? 1e9 : 0.95 * turn * t + (t > 0.01 ? Math.max(0, lean(dir, up) - lean0) : 0); };
     const look = (dir: V3, up0: V3, sum: number, h1: number) => {
-      let base = sum; const seen: Part[] = []; for (const g of parts) { const r = Math.hypot(...g.p), k = dot(g.p, dir) / r, gone = g.hand ? smooth(0.62, 0.42, k) : r < R + 4 ? smooth(0.46, 0.32, k) : sunk(g.p, dir) /* (whole beside the world, better than half behind it) */; base += g.k * gone + 0.35 * (1 - k); if (gone < 1) seen.push(g); } if (base >= low) return;
+      let base = sum; const seen: Part[] = []; for (const g of parts) { const r = Math.hypot(...g.p), k = dot(g.p, dir) / r, gone = g.hand ? smooth(0.62, 0.42, k) : r < R + 4 ? smooth(0.46, 0.32, k) : sunk(g.p, dir) /* (whole beside the world, better than half behind it) */; base += g.k * gone + (g.who ? 1 : 0.35) * (1 - k); if (gone < 1) seen.push(g); } if (base >= low) return;
       // The focus must lie in the upright plane through the middle of the picture: take the foot of the last thing (her) on it.
       const right = cross(up0, dir), foot = norm(mad(subj, right, -dot(subj, right))), F = dot(foot, dir) > 0.22 ? foot : dir /* (she is round the other side: then on the middle of what is seen) */, tilt = Math.atan2(dot(F, up0), dot(F, dir)), up = tangent(norm(add(scale(up0, Math.cos(tilt)), scale(dir, -Math.sin(tilt)))), F), s: Shot = { focus: F, up, tilt, zoom: c.zoomFor(h1), seat: [at[0], at[1] + ((R + 0.3) * Math.sin(tilt)) / h1], rise: 0.3 };
       let lost = 0; for (let set = seen; set.length; ) {

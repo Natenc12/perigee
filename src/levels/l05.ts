@@ -166,9 +166,9 @@ export const L05: LevelDef = {
   after: [{ to: K.at(-18.4, 1.6), sit: true, face: dock }],   // she sits down by the last one and looks across at the bowl
   beats: [
     { on: 'start', after: 0.6, say: ['The sea forgets me the moment I look away.', 'But cup it in stone and it stays where I left it.'] },
-    { on: 'start', after: 9, unless: 'moved', hint: 'Drag the moon over the open sea, far from the bowl, and her road falls dry.', mark: AWAY, until: 'lamp:cup' }, // (where that is, ringed: and the hand on the page goes there, if it can be reached from where I hang)
+    { on: 'start', after: 18, unless: 'moved', hint: 'Drag the moon over the open sea, far from her, and her road falls dry.', mark: AWAY, until: 'lamp:cup' }, // (where that is, ringed: and the hand on the page goes there, if it can be reached from where I hang)
     { on: 'start', after: 7.6, unless: 'called|moved', look: { at: SEE, zoom: 0, secs: 300 } }, { on: 'event:wait', after: 0.5, unless: 'moved|lamp:cup', look: { at: SEE, zoom: 0, secs: 300 } }, // her, me, the road, and the place I am wanted at, before the words are about it
-    { on: 'event:wait', after: 5, every: 20, unless: 'lamp:cup', when: (w) => w.walkers[0].state === 'wait', hint: 'Drag the moon over the open sea, far from the bowl, and her road falls dry.', mark: AWAY, until: 'lamp:cup' },
+    { on: 'event:wait', after: 11, every: 20, unless: 'lamp:cup', when: (w) => w.walkers[0].state === 'wait', hint: 'Drag the moon over the open sea, far from her, and her road falls dry.', mark: AWAY, until: 'lamp:cup' }, // (not before there has been time to try; and far from her, not from a bowl: there are five of those)
     { on: by(C.at(0), 3), say: "It's the nearest I've come to giving anybody anything." },
     { on: 'lamp:cup', after: 1.2, unless: 'lamp:pond', look: { at: works, zoom: 0.8, secs: 3.5 } },
     { on: by(X.at(20), 3.5), after: 5, unless: 'lamp:pond', hint: 'Drag the moon over this bowl and it fills.', mark: X.at(14.5), until: 'moved|lamp:pond' },   // (there are three of them in sight, and she stands before this one)

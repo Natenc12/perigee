@@ -117,7 +117,7 @@ export const L04: LevelDef = {
     { on: 'start', after: 6, unless: 'called|moved', look: { at: H.at(E, 25), zoom: 0.42, secs: 14 } },
     // The lamp first: she can walk to it tonight, and left for the end it would be no end at all.
     { on: 'start', after: 6.5, unless: 'called', hint: 'Tap the lamp by the boat and she will walk to it.', until: 'called' },
-    { on: 'lamp:yard', after: 2, unless: 'call:boat|boarded|complete', hint: 'Tap the boat and she will go to it.', until: 'boarded' },
+    { on: 'lamp:yard', after: 2, unless: 'call:boat|boarded|complete', look: { at: 'boat', zoom: 0.8, secs: 6 }, hint: 'Tap the boat and she will go to it.', until: 'boarded' }, // (it is small and brown, and lies in the light of the lamp: seen from near by)
     { on: 'event:aground', after: 2.2, every: 20, hint: 'The boat is aground. Bring the moon over it.', until: 'moved' },
     { on: 'event:float', after: 0.6, say: 'For once, the thing to do was to come closer.' },
     { on: 'event:float', after: 4.5, unless: 'call:candle|call:quay|call:fold', hint: 'Tap a lamp or a shore. While she is in the boat, she will row there.', until: 'called|seconds:8' },

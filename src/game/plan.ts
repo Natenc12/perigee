@@ -198,7 +198,7 @@ export class Planner {
   /** how often in a row there was only something to wait for */ private lull = 0;
   /** what the script would have had them sent to already, and there was no way to it yet: they go as soon as there is */ private later = new Set<Act>();
   private owed(): Answer | null {
-    const w = this.w; for (const c of [...this.later]) { const l = this.legs.find((x) => x.acts.includes(c)), i = w.walkers.findIndex((x) => x.id === c.who), b = w.walkers[i], at = this.place(c.to!); this.later.delete(c); if (!l || l.over || !at || this.met(c)) continue; if ((!b.goal || b.state === 'wait') && (b.flame || !this.lampOf(c.to)) && this.can(b, c.to!)) return { kind: this.lampOf(c.to) ? 'go' : 'send', who: i, to: c.to, at, id: str(c.to) }; this.later.add(c); } return null;
+    const w = this.w; for (const c of [...this.later]) { const l = this.legs.find((x) => x.acts.includes(c)), i = w.walkers.findIndex((x) => x.id === c.who), b = w.walkers[i], at = this.place(c.to!); this.later.delete(c); if (!l || l.over || !at || this.met(c)) continue; if ((!b.goal || b.state === 'wait') && (b.flame || !this.lampOf(c.to)) && !w.lamps.some((x) => x.id === c.to && !x.lit && w.saved(x)) /* (that one she would not even set out for) */ && this.can(b, c.to!)) return { kind: this.lampOf(c.to) ? 'go' : 'send', who: i, to: c.to, at, id: str(c.to) }; this.later.add(c); } return null;
   }
   /** what was last asked for, until it has come of it */ private bid: { who: number; to: string | V3; /** what had the ring round it */ on?: string; lamp?: string; fire?: boolean; /** a wheel: how its gate stood then */ open?: boolean; /** it was a moon, and nobody has been sent on the strength of it yet */ moon: boolean } | null = null;
   private gate(to?: string | V3) { return this.w.sluices.find((x) => x.id === to); }
@@ -215,7 +215,7 @@ export class Planner {
   private freeze(): Answer | null { const F = this.frost, m = this.w.moon.target; if (!F) return null; if (angle(m, F.over) < 0.1) return F.a; if (angle(m, F.from) > 0.1) this.frost = null; return null; }
   /** A lamp that takes both of them, and one is there: then the other one, by whatever door stands open, though the chapter had thought of two. */
   private *second(): Generator<void, Answer | null> {
-    const w = this.w; for (const d of w.def.lamps) { const l = d.both && this.lampOf(d.id); if (!l) continue; const far = (_: Walker, k: number) => !this.there(k, l.id), i = w.walkers.findIndex(far), b = w.walkers[i]; if (i < 0 || w.walkers.every(far) || b.vessel || !b.flame || UNDER.has(b.state)) continue;
+    const w = this.w; for (const d of w.def.lamps) { const l = d.both && this.lampOf(d.id); if (!l || w.saved(l) /* (nobody sets out for that one yet) */) continue; const far = (_: Walker, k: number) => !this.there(k, l.id), i = w.walkers.findIndex(far), b = w.walkers[i]; if (i < 0 || w.walkers.every(far) || b.vessel || !b.flame || UNDER.has(b.state)) continue;
       if (this.can(b, l.id)) { if (b.goal?.target !== l.id) return { kind: 'go', who: i, to: l.id, at: l.at, id: l.id }; } else { const s = (yield* this.opens(i, l.id)) ?? (yield* this.ferry(i, l.at, l.id, l, true)); if (s && !(s.kind === 'send' && !this.can(b, s.to!))) return s; } } return null;
   }
   /** It goes on with what it has begun; and where it has to turn to somebody else, or to another place, before that has been done, it says why. */

@@ -65,6 +65,8 @@ const again = (r: number) => {
   const of = new WeakMap<World, { at: V3[]; in: Set<string>; yes: boolean }>();
   return (w: World) => { let o = of.get(w); if (!o) of.set(w, (o = { at: [], in: new Set(), yes: false })); for (const x of w.walkers) if (x.state !== 'swim') o.in.delete(x.id); else if (!o.in.has(x.id)) { o.in.add(x.id); if (o.at.some((p) => angle(p, x.pos) < r * DEG)) o.yes = true; o.at.push([...x.pos]); } return o.yes; };
 };
+/** Inside the Table's wall, wants to be out on that side of it. */
+const shutOut = (x: World['walkers'][number], side: number) => !!x.goal && T.xy(x.pos)[0] * side > 3 && angle(x.pos, table) < 7.3 * DEG && T.xy(x.goal.at)[0] * side > 7.3;
 /** The two of them have come to the same end of the Table, and its door is shut. */
 const same = (w: World) => { const [a, b] = w.walkers.map((x) => (angle(x.pos, table) < 50 * DEG ? Math.sign(T.xy(x.pos)[0]) : 0)); return a !== 0 && a === b && !w.sluices[a > 0 ? 1 : 2].open; };
 const P = (kind: string, at: V3, rot: number | V3 = 0, o: Partial<PropDef> = {}): PropDef => ({ kind, at, rot, ...o });
@@ -118,8 +120,8 @@ export const L11: LevelDef = {
   rafts: [{ id: 'pontoon', at: Gf.at(R0), to: Gf.at(R1), r: 1.6 }],
   sluices: [
     { id: 'door', name: 'Wheel for the gate', at: W0, from: Gh.at(11.2, -1.7), to: Gh.at(11.2, 1.7), closed: DOOR, openH: RING, w: 1.9, first: (w, x) => !w.sluices[0].open && angle(x.pos, Gh.at(OUT + 3)) < 5 * DEG },
-    { id: 'bell-door', name: 'Wheel for the other door', at: W1, from: T.at(7.3, -1.7), to: T.at(7.3, 1.7), closed: DOOR, openH: COURT, w: 1.9, first: (w, x) => !w.sluices[1].open && angle(x.pos, T.at(10)) < 4 * DEG, court: { at: table, r: 13 } },
-    { id: 'orchard-door', name: 'Wheel for the other door', at: W2, from: T.at(-7.3, -1.7), to: T.at(-7.3, 1.7), closed: DOOR, openH: COURT, w: 1.9, first: (w, x) => !w.sluices[2].open && angle(x.pos, T.at(-10)) < 4 * DEG, court: { at: table, r: 13 } },
+    { id: 'bell-door', name: 'Wheel for the other door', at: W1, from: T.at(7.3, -1.7), to: T.at(7.3, 1.7), closed: DOOR, openH: COURT, w: 1.9, first: (w, x) => !w.sluices[1].open && (angle(x.pos, T.at(10)) < 4 * DEG || shutOut(x, 1)), court: { at: table, r: 13 } },
+    { id: 'orchard-door', name: 'Wheel for the other door', at: W2, from: T.at(-7.3, -1.7), to: T.at(-7.3, 1.7), closed: DOOR, openH: COURT, w: 1.9, first: (w, x) => !w.sluices[2].open && (angle(x.pos, T.at(-10)) < 4 * DEG || shutOut(x, -1)), court: { at: table, r: 13 } },
   ],
   lamps: [
     { id: 'mile', name: 'Milestone lamp', at: LM, h: 0.62 }, { id: 'garden', name: 'Garden lamp', at: garden, h: 0.75 },

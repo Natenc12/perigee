@@ -130,7 +130,7 @@ export class Director {
   private spin(ax: V3, a: number) { if (Math.abs(a) > 1e-7) for (const s of this.stand ? [this.cam, this.stand] : [this.cam]) { const f = norm(rotate(s.focus, ax, a)); s.up = tangent(rotate(s.up, ax, a), f); s.focus = f; } }
   /** The hand has the moon, and wants her further that way (x right, y up, unit length) than she can go in this picture: the world goes on turning under her, by `a` radians, until that would take the girl out of sight. How much of it was done. */
   onward(w: World, x: number, y: number, a: number): number {
-    const c = this.cam, l = c.lay(c), ax = norm(cross(l.dir, add(scale(l.right, x), scale(l.top, y)))), at = w.walkers[w.active].pos, k = dot(at, l.dir); if (k > 0.1 && dot(at, rotate(l.dir, ax, 0.02)) < k) a *= smooth(0.24, 0.42, k); if (a < 1e-5) return 0; this.stand ??= this.now(); this.spin(ax, a); this.yaw = this.facing(this.her_); return a;
+    const c = this.cam, l = c.lay(c), ax = norm(cross(l.dir, add(scale(l.right, x), scale(l.top, y)))), at = w.walkers[w.active].pos, k = dot(at, l.dir); if (k > 0.1 && dot(at, rotate(l.dir, ax, 0.02)) < k) a *= smooth(0.24, 0.42, k); if (a < 1e-5) return 0; const P = (this.stand ??= this.now()), h = c.field(P.zoom); this.spin(ax, a); if (!this.mine && h > WORLD * 0.8) { const [X, Y] = this.compose(P, [], h, h).shot.seat, k = 1 - Math.exp(-2.4 * a); P.seat = [lerp(P.seat[0], X, k), lerp(P.seat[1], Y, k)]; } /* (it had made room for her on the other side) */ this.yaw = this.facing(this.her_); return a;
   }
   /** The hand has taken her to the edge of a picture that is a close one: a step back, by a part `a` of what it shows, under the hand and not after it. Is there room for that? */
   back(a: number): boolean {

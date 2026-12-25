@@ -118,7 +118,8 @@ export class Hands {
   /** The last lamp burns, and the pictures of the end have begun: those are not the player's. */
   private get ended() { const g = this.g, w = g.world; return g.mode === 'play' && w.complete && !w.def.flora && w.completeT > 0.9; }
   /** Turning the world: what is under the finger stays under it, near or far. */
-  orbit(dx: number, dy: number, x: number, y: number) { if (this.ended) return; [x, y] = this.canvasXY(x, y); this.under_ = null; const [X, Y] = this.ndc(x, y); this.g.dir.grab(this.ground(x - dx, y - dy), X, Y); }
+  orbit(dx: number, dy: number, x: number, y: number) { if (this.ended) return; [x, y] = this.canvasXY(x, y); this.under_ = null; const [X, Y] = this.ndc(x, y), G = this.grasp, e = this.g.cam.eye, same = G && Math.hypot(G.x - x + dx, G.y - y + dy) < 1.5 && dot(norm(G.p), norm(e)) > 0.35, p = same ? G.p : this.ground(x - dx, y - dy); this.grasp = { p, x, y }; this.g.dir.grab(p, X, Y); }
+  /** the place the hand has the world by */ private grasp: { p: V3; x: number; y: number } | null = null;
   private ndc(x: number, y: number): [number, number] { return [(x / this.vw) * 2 - 1, 1 - (y / this.vh) * 2]; }
   /** What lies under a point of the canvas, land or sea; beside the world, its nearest edge. */
   private ground(x: number, y: number): V3 {
@@ -135,17 +136,16 @@ export class Hands {
   /** (A wheel comes in lumps, and the camera takes them slowly: until it is there the place is held where it was.) */
   steady(dt: number) { const u = this.under_, D = this.g.dir; if (!u) return; if ((u.t += dt) > (D.nearing ? 4 : 0.5) || !D.own || this.dragging || this.ended) { this.under_ = null; return; } D.grab(u.p, u.x, u.y, false); }
   /** s that the hand has wanted her further than she can go */ private strain = 0;
-  /** The hand pulls her past her outline, or up against the edge of the window: then the world goes on turning under her, slowly at first, and there is no end to her way. */
+  /** The hand pulls her past her outline, or up against the edge of the window. A close picture steps back for her; the whole world goes on turning under her, slowly at first, and there is no end to her way. */
   private onward(dt: number) {
-    const g = this.g, w = g.world, L = this.lens, x = this.finger[0] + this.grip[0], y = this.finger[1] + this.grip[1]; let k = 0, u = 0, v = 0;
-    if (this.dragging && !this.afar && g.inPlay && !g.finale?.running && !g.guide.showing && !this.ended) {
-      const c = place(L, [0, 0, 0]), l = Math.hypot(x - c[0], y - c[1]) || 1, [fx, fy] = this.finger, edge = (d: number, out: number) => (out > 0.35 ? 1 - smooth(5, 30, d) : 0); u = (x - c[0]) / l; v = (y - c[1]) / l;
-      k = Math.max(smooth(10, 110, spot(L, w.moonR, x, y, this.trip.back).over), edge(fx, -u), edge(L.w - fx, u), edge(fy, -v), edge(L.h - fy, v));
+    const g = this.g, w = g.world, L = this.lens, keys = !this.dragging && !!this.push; let k = 0, cut = 0, u = 0, v = 0;
+    if ((keys || (this.dragging && !this.afar)) && g.inPlay && !g.finale?.running && !g.guide.showing && !this.ended) {
+      const s = this.moonSight(L), c = place(L, [0, 0, 0]), [fx, fy] = this.finger, x = keys ? s.x : fx + this.grip[0], y = keys ? s.y : fy + this.grip[1], l = Math.hypot(x - c[0], y - c[1]) || 1, m = g.input.moon; u = (x - c[0]) / l; v = (y - c[1]) / l; const seen = !s.covered && s.z > 0.5, out = smooth(-2.05 * s.px, -1.2 * s.px, s.outside);
+      if (keys) { if (seen && m.x * u - m.y * v > 0.2) { k = cut = out; if (k > 0) this.strain = 1; } }
+      else { const edge = (d: number, away: number) => (away > 0.35 ? 1 - smooth(5, 30, d) : 0); k = Math.max(smooth(10, 110, spot(L, w.moonR, x, y, this.trip.back).over), edge(fx, -u), edge(L.w - fx, u), edge(fy, -v), edge(L.h - fy, v)); cut = seen ? out : 0; }
     }
-    else if (this.push && g.inPlay && !g.finale?.running && !g.guide.showing && !this.ended) { // a key takes her out of the picture: the picture goes along
-      const s = this.moonSight(L), c = place(L, [0, 0, 0]), l = Math.hypot(s.x - c[0], s.y - c[1]) || 1, m = g.input.moon; u = (s.x - c[0]) / l; v = (s.y - c[1]) / l; if (!s.covered && s.z > 0.5 && m.x * u - m.y * v > 0.2) { k = smooth(-2.3 * s.px, -1.2 * s.px, s.outside); if (k > 0) this.strain = 1; }
-    }
-    this.strain = k > 0 ? Math.min(1, this.strain + dt / 0.7) : Math.max(0, this.strain - dt / 0.15); if (k > 0 && this.strain > 0.3) g.dir.onward(w, u, -v, 1.05 * k * smooth(0.3, 1, this.strain) * dt);
+    const pull = Math.max(k, cut); this.strain = pull > 0 ? Math.min(1, this.strain + dt / 0.7) : Math.max(0, this.strain - dt / 0.15); if (this.strain < 0.3 && !keys) return; const by = smooth(0.2, 1, this.strain) * dt;
+    if (!(cut > 0 && g.dir.back(1.1 * cut * by)) && k > 0) g.dir.onward(w, u, -v, 1.05 * k * by);
   }
 
   // ------------------------------------------------------------ pointing

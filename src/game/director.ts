@@ -131,6 +131,10 @@ export class Director {
   onward(w: World, x: number, y: number, a: number): number {
     const c = this.cam, l = c.lay(c), ax = norm(cross(l.dir, add(scale(l.right, x), scale(l.top, y)))), at = w.walkers[w.active].pos, k = dot(at, l.dir); if (k > 0.1 && dot(at, rotate(l.dir, ax, 0.02)) < k) a *= smooth(0.24, 0.42, k); if (a < 1e-5) return 0; this.stand ??= this.now(); this.spin(ax, a); this.yaw = this.facing(this.her_); return a;
   }
+  /** The hand has taken her to the edge of a picture that is a close one: a step back, by a part `a` of what it shows, under the hand and not after it. Is there room for that? */
+  back(a: number): boolean {
+    const c = this.cam, P = (this.stand ??= this.now()), h = c.field(P.zoom), most = this.far(this.tallWindow ? 1.12 : 1.06); if (this.mine || h > most * 0.995) return false; const to = Math.min(most, h * Math.exp(a)); P.zoom = c.zoomFor(to); P.seat = this.compose(P, [], to, to, true).shot.seat; return true;
+  }
   /** …and their own closeness: 1:1 with a pinch, and the picture stays with whatever they are looking at. A wheel comes in lumps, and those are smoothed. */
   zoomBy(f: number) {
     const P = this.claim(), c = this.cam; this.zoomed += Math.log(f); this.zoom = P.zoom = clamp(c.zoomFor(c.field(P.zoom) / f), c.zoomFor(this.far(1.28)), 1); this.v.zoom = 0; c.zoom = lerp(c.zoom, P.zoom, lerp(1, 0.35, smooth(0.06, 0.14, Math.abs(Math.log(f)))));

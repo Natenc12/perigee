@@ -158,7 +158,7 @@ export const L05: LevelDef = {
     { kind: 'pillar', at: U.at(19.6, 2.9), solid: 0.5 }, { kind: 'pillar', at: U.at(19.6, -2.9), solid: 0.5 }, { kind: 'pine_bent', at: U.at(25, 3.8), rot: 120, solid: 0.7 },
     // the Dock, and the boat at the bottom of it
     { kind: 'rowboat_old', at: K.at(-3.4, 1.2), rot: K.brg + 60, solid: 1.4 }, { kind: 'hut', at: K.at(-1.5, 10.8), rot: K.c, solid: 1.7 }, { kind: 'bell', at: K.at(4.4, 7.2), rot: K.c, solid: 0.6 }, { kind: 'anchor', at: K.at(7.4, 4.4), rot: 40, solid: 0.7 },
-    ...[-150, -116, 150, 40].map((b) => ({ kind: 'stone_wall', at: go(dock, K.brg + b, 9.1), rot: K.brg + b })), ...[-150, 150].map((b) => ({ kind: 'stone_wall', at: go(dock, K.brg + b, 9.1), rot: K.brg + b, up: 0.2 })),   // one higher, on either side of the raft
+    ...[-150, -116, 150, 40].map((b) => ({ kind: Math.abs(b) === 150 ? 'mended_wall' : 'stone_wall', at: go(dock, K.brg + b, 9.1), rot: K.brg + b })),   // one higher, and the new course still pale, on either side of the raft
     { kind: 'rock_tall', at: K.at(-21, -2.4), s: 0.8, solid: 0.6 }, { kind: 'gull', at: K.at(-18.6, -2.6), rot: 200, s: 1.4 },
     // far off
     { kind: 'chapel', at: ll(44, -120), rot: 90 }, { kind: 'pine', at: ll(48, -128), s: 1.2, v: 2 }, { kind: 'standing_stone', at: ll(-20, -100) }, { kind: 'pine', at: ll(-46, 146) },

@@ -177,8 +177,8 @@ export class Hands {
   private thingAt(x: number, y: number, L = this.lens, T = this.things(), M = this.g.r.fx.shown): Thing | null {
     const slack = this.touch ? 27 : 14; let best: Thing | null = null, low = 1.2;
     for (const t of T) {
-      const { a, b, px, seen, v } = this.stand(L, t); if (!seen) continue; const ux = b[0] - a[0], uy = b[1] - a[1], k = clamp(((x - a[0]) * ux + (y - a[1]) * uy) / Math.max(1e-6, ux * ux + uy * uy), 0, 1), m = M.find((q) => q.id === t.id && !q.off), e = m ? Math.hypot(m.x - x, m.y - y) : 1e9 /* (its mark may have stepped aside for another) */, D = Math.hypot(a[0] + ux * k - x, a[1] + uy * k - y), d = Math.min(D, e), wide = t.half * px, out = Math.min((D - wide) / slack, m ? (e - m.r) / (0.5 * slack) : 9); if (out > 1) continue;
-      const s = Math.max(0, out) * 0.7 + t.last * 0.6 + (0.2 * d) / (wide + slack) + (this.behindHill(t, v) ? 0.25 : 0); if (s < low) { low = s; best = t; }
+      const { a, b, px, seen, v } = this.stand(L, t), m = M.find((q) => q.id === t.id && !q.off); if (!seen && !m) continue; const ux = b[0] - a[0], uy = b[1] - a[1], k = clamp(((x - a[0]) * ux + (y - a[1]) * uy) / Math.max(1e-6, ux * ux + uy * uy), 0, 1), e = m ? Math.hypot(m.x - x, m.y - y) : 1e9 /* (its mark may have stepped aside for another, or look over the edge of the world) */, D = seen ? Math.hypot(a[0] + ux * k - x, a[1] + uy * k - y) : 1e9, d = Math.min(D, e), wide = t.half * px, out = Math.min((D - wide) / slack, m ? (e - m.r) / (0.5 * slack) : 9); if (out > 1) continue;
+      const s = Math.max(0, out) * 0.7 + t.last * 0.6 + (0.2 * d) / (wide + slack) + ((!m || e > m.r) && this.behindHill(t, v) ? 0.25 : 0); if (s < low) { low = s; best = t; }
     }
     return best;
   }

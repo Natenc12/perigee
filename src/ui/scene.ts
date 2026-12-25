@@ -40,7 +40,7 @@ export function rings(host: Host): Box[] {
   if (q.at) { const p = project(c.vp, scale(q.at, R + w.terrain.height(q.at) + 0.35)); if (p[2] > 0.5) box(((p[0] + 1) / 2) * innerWidth, ((1 - p[1]) / 2) * innerHeight, 24); } if (q.moon) { const g = disc(host, q.moon); if (g) box(g.x, g.y, g.r); } return out;
 }
 /** Is the world between the eye and this? */
-const behind = (e: V3, p: V3) => { const v: V3 = [p[0] - e[0], p[1] - e[1], p[2] - e[2]], d = Math.hypot(...v), t = -dot(v, e) / d; return t > 0 && t < d && dot(e, e) - t * t < (R - 0.3) ** 2; };
+export const behind = (e: V3, p: V3) => { const v: V3 = [p[0] - e[0], p[1] - e[1], p[2] - e[2]], d = Math.hypot(...v), t = -dot(v, e) / d; return t > 0 && t < d && dot(e, e) - t * t < (R - 0.3) ** 2; };
 export const cross = (a: Box, b: Box) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
 /** What printing over `b` would cost. */
 export function cost(b: Box, S: Spot[]): number {

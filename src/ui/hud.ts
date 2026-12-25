@@ -2,10 +2,11 @@
 // the edge when the real one is out of the picture. All of them are buttons, none of them lets a press through to the world, and a drag that begins on one still moves the moon.
 import { lampName } from '../game/plan.ts';
 import type { HudState } from '../game/api.ts';
+import { scale } from '../core/math.ts';
 import { ageAt } from './almanac.ts';
 import { ASK, LAMP, LANTERN, PAUSE, POST, litPath, palm, person } from './glyphs.ts';
 import { cap, esc, h, handOver, letWheelThrough, words, type Box, type Ctx, type Wait } from './core.ts';
-import { clearOf, cost, cross, disc, edgeAt, inPicture, onWorld, rings, spots } from './scene.ts';
+import { behind, clearOf, cost, cross, disc, edgeAt, inPicture, onWorld, rings, spots } from './scene.ts';
 import type { Gesture } from './verbs.ts';
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v)), NTH = 'first second third fourth fifth sixth seventh eighth ninth tenth'.split(' ');
@@ -99,9 +100,10 @@ export class Hud {
     this.near.classList.toggle('told', typeof s.near?.mark === 'number'); if (this.el.classList.contains('done') !== !!s.done) { this.el.classList.toggle('done', !!s.done); this.box = null; }
     const D = this.c.device(), L = s.lead && m && (D === 'touch' || D === 'mouse') ? s.lead : null; this.lead.classList.toggle('on', !!L); if (L && m) { if (this.led !== D) { this.led = D; this.lead.firstElementChild!.innerHTML = '<i></i>' + palm(D); } const st = this.lead.style; st.transform = `translate(${m.x.toFixed(1)}px,${m.y.toFixed(1)}px)`; st.setProperty('--r', m.r.toFixed(1) + 'px'); st.setProperty('--dx', L[0].toFixed(0) + 'px'); st.setProperty('--dy', L[1].toFixed(0) + 'px'); }
     this.near.classList.toggle('asked', !!s.near && !s.walkers.length && !s.free); // the last act: letting go is the only thing left to do, so the scale never rests
-    // On her bright face white names cannot be read: there the slips are solid. What else may pass behind them (a wheel, a lamp, one of the two) is small, and worth seeing: for that they turn to glass.
+    // Whatever lies across the moon, or across the noon sun, turns to glass there, a name, a lamp of the row or the news: she may have to stand in just that corner, and has to be seen and taken hold of (a drag that begins on a name goes to her). The same for what else may pass behind the names: a wheel, a lamp, one of the two.
     const S = this.who.hidden && this.near.hidden ? [] : spots(this.c.host).filter((p) => !p.moon), gap = (b: Box, p: { x: number; y: number }) => Math.hypot(Math.max(b.left - p.x, 0, p.x - b.right), Math.max(b.top - p.y, 0, p.y - b.bottom));
-    if (!this.who.hidden) { const b = (this.whoBox ??= boxOf(this.who)), over = !!m && !s.moonAway && gap(b, m) < m.r + 3; this.who.classList.toggle('over', over); this.who.classList.toggle('thin', !over && S.some((p) => gap(b, p) < Math.max(12, p.r * 0.7))); }
+    const w0 = this.c.host.world, eye = this.c.host.cam?.eye, sun = w0?.sun?.scorch && eye && !behind(eye, scale(w0.sun.dir, w0.moonR)) ? disc(this.c.host, w0.sun.dir) : null, sky = [...(m && !s.moonAway ? [m] : []), ...(sun ? [{ ...sun, r: sun.r * 0.75 }] : [])], glass = [...this.lamps.children, ...this.who.children, this.tell], at = (this.bits ??= glass.map((e) => (e.getClientRects().length ? boxOf(e.querySelector('svg.lamp') ?? e) : null))); glass.forEach((e, i) => { const b = at[i]; e.classList.toggle('over', !!b && sky.some((p) => gap(b, p) < p.r + 2)); });
+    if (!this.who.hidden) { const b = (this.whoBox ??= boxOf(this.who)); this.who.classList.toggle('thin', S.some((p) => gap(b, p) < Math.max(12, p.r * 0.7))); }
     // The scale gives way to her, and so does the row of lamps to what is behind it: she may be drawn past the one, and an island must not pass for a lamp in the other.
     if (!this.near.hidden) { const b = (this.nearBox ??= boxOf(this.near, ...this.near.querySelectorAll('.lb'))); this.near.classList.toggle('thin', !this.drag && !!m && !s.moonAway && gap(b, m) < m.r + (s.held ? 60 : 0));
       // Its two words are never printed across anybody, nor across her.
@@ -109,7 +111,7 @@ export class Hud {
       // Nor does it lie across a place where somebody stands: the staff turns to glass there, and the dots, which say no more than that she cannot go so far tonight, for a lamp as well.
       const n = s.near, H = b.bottom - b.top, t = this.near.getBoundingClientRect(), x = (t.left + t.right) / 2, y0 = t.top + (n?.min ?? 0) * t.height, staff = { left: x - 16, right: x + 16, top: y0, bottom: t.bottom }, dots = { left: b.left, right: x + 8, top: b.top, bottom: y0 }, by = (q: Box, p: { x: number; y: number; r: number }) => gap(q, p) < Math.max(14, p.r * 0.8);
       this.near.classList.toggle('glass', !this.drag && S.some((p) => p.one && by(staff, p))); this.near.classList.toggle('short', !this.drag && H > 0 && y0 > t.top + 8 && S.some((p) => p.k > 4 && by(dots, p))); }
-    this.remind(s); if (!this.lamps.hidden) { const b = (this.rowBox ??= boxOf(this.lamps)); this.lamps.classList.toggle('thick', onWorld(this.c.host, b) > 0.08 || (!!m && !s.moonAway && Math.hypot(Math.max(b.left - m.x, 0, m.x - b.right), Math.max(b.top - m.y, 0, m.y - b.bottom)) < m.r)); }
+    this.remind(s); if (!this.lamps.hidden) { const b = (this.rowBox ??= boxOf(this.lamps)); this.lamps.classList.toggle('thick', onWorld(this.c.host, b) > 0.08 && !sky.some((p) => gap(b, p) < p.r)); }
     const v = s.hover, dev = this.c.device(), on = !!v && dev !== 'touch' && !(dev === 'mouse' && this.pressed) && s.walkers.length > 0; // nobody to send: the last act has begun, and nothing in it wants a label
     this.hover.classList.toggle('on', on);
     if (v && on) { if (this.hover.textContent !== v.text) { this.hover.textContent = v.text; this.hoverW = this.hover.offsetWidth; } const w = this.hoverW, x = clamp(v.x + 16, 8, innerWidth - w - 10), y = clamp(v.y - 34, 8, innerHeight - 34); this.hover.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`; }
@@ -121,10 +123,10 @@ export class Hud {
     this.told = id; const li = this.lamps.children[s.lamps.findIndex((l) => l.id === id)]; li?.classList.remove('due'); li?.classList.add('stir'); this.wake();
   }
   private told = ''; private unseen = 0; private remT = 0;
-  private whole = false; private whoBox: Box | null = null; private nearBox: Box | null = null; private rowBox: Box | null = null; private lbBox: Box[] | null = null; private hoverW = 0;
+  private whole = false; private whoBox: Box | null = null; private nearBox: Box | null = null; private rowBox: Box | null = null; private lbBox: Box[] | null = null; private bits: (Box | null)[] | null = null; private hoverW = 0;
   /** Behind the world she is drawn through it, in a broken ring. While that ring can be made out in the picture it says all there is to say, and the little moon would only be printed on top of it. */
   private ringed(a: NonNullable<HudState['moonAway']>, m: ReturnType<typeof disc>) { const inside = m && !this.c.host.world?.complete /* (after the end it is not drawn) */ ? Math.min(m.x, innerWidth - m.x, m.y, innerHeight - m.y) / m.r : -9; return (this.whole = a.hidden && inside > (this.whole ? -0.45 : -0.25)); }
-  private get box() { return this.box_; } private set box(b: Box[] | null) { this.box_ = b; this.whoBox = this.nearBox = this.rowBox = this.lbBox = null; } private box_: Box[] | null = null;
+  private get box() { return this.box_; } private set box(b: Box[] | null) { this.box_ = b; this.whoBox = this.nearBox = this.rowBox = this.lbBox = this.bits = null; } private box_: Box[] | null = null;
   /** What the marks along the edges cover, so that neither the words nor the little moon ever land on them. */
   boxes(): Box[] { return (this.box ??= (this.el.classList.contains('done') ? (this.near.classList.contains('asked') ? [this.stop, this.near] : [this.stop]) /* (the rest has gone) */ : [this.lamps, this.ask.classList.contains('off') ? this.stop : this.tools, this.who, this.near, ...(this.tell.classList.contains('on') ? [this.tell] : [])]).filter((e) => !e.hidden && e.getClientRects().length).map((e) => { const b = boxOf(e, ...e.querySelectorAll('.lb,.say .tab')); if (e === this.near) { b.top -= 12; b.bottom += 22; } return b; })); }
   /** The small moon, or the small woman: on the edge of the picture in her direction, or, when it is the world that hides her, on the rim where she went down (the moon hollow, as she is drawn there herself). */

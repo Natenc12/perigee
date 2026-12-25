@@ -61,7 +61,7 @@ export class Director {
 
   reset(w: World) {
     const c = w.def.camera, C = this.cam; this.first = norm(c?.at ?? w.walkers[0].pos); this.yaw = (c?.yaw ?? 0) * DEG; this.tilt = 0; this.zoom = 0.36 + 0.06 * (1 - smooth(360, 640, C.px)); this.openZoom = authored(c?.zoom ?? 0);
-    C.focus = this.first; C.up = this.want(C.focus); C.reach = w.moonR + 4.5; this.override = this.look = this.later = this.pend = this.asked = this.stand = this.closed = this.order = this.glance = this.last = this.aim = this.what = this.search = this.job = this.vista = null; this.drop = 0; this.held = 4.5; this.openT = 0; this.mode = 'loading'; this.mine = this.done = this.halt = this.aboard = this.used = false; this.lit = w.litCount; this.calmDown(); this.owe.clear(); this.owe.set('first', 0); this.rode.clear(); this.apart = false; this.room = [...FREE]; this.round = ROUND; this.turnT = this.newT = this.loose = this.pointed = 99; this.goneT = this.strayT = this.aheadT = 0;
+    C.focus = this.first; C.up = this.want(C.focus); C.reach = w.moonR + 4.5; this.override = this.look = this.later = this.pend = this.asked = this.stand = this.closed = this.order = this.glance = this.last = this.aim = this.what = this.search = this.job = this.vista = null; this.drop = 0; this.held = 4.5; this.openT = 0; this.mode = 'loading'; this.mine = this.brisk = this.done = this.halt = this.aboard = this.used = false; this.lit = w.litCount; this.calmDown(); this.owe.clear(); this.owe.set('first', 0); this.rode.clear(); this.apart = false; this.room = [...FREE]; this.round = ROUND; this.turnT = this.newT = this.loose = this.pointed = 99; this.goneT = this.strayT = this.aheadT = 0;
     this.near = w.moon.nearTarget; this.nearT = 99; this.scale = w.moon.range[1] - w.moon.range[0] > 0.01 ? 0.84 : 1; this.taken = []; this.words = []; this.sight = null; this.sill = -1; this.lid = 1; this.lost = 0; this.her_ = w.walkers[w.active].pos; this.wasHer = w.walkers[w.active].id; this.handT = 1e9;
     this.house = (w.def.props ?? []).find((p) => p.kind === 'lighthouse')?.at ?? null; const solid = (at: V3, [h, r]: [number, number], s = 1, up = 0) => ({ at, h: w.terrain.height(at) + h * s + up, r: r * s });
     this.bulk = [...(w.def.props ?? []).filter((p) => BULK[p.kind]).map((p) => solid(p.at, BULK[p.kind], p.s, p.up)), ...w.lamps.filter((l) => STOUT[l.kind]).map((l) => solid(l.at, STOUT[l.kind]))];
@@ -96,7 +96,8 @@ export class Director {
     this.look = L; this.asked = this.pend = null; this.held = 0;
   }
   /** Back to her: the picture for ordinary play, whatever else was being looked at. */
-  findHer(w: World) { this.sought++; this.what = null; this.touched(); this.asked = this.job = null; this.mine = false; this.owe.clear(); this.stand = this.now(); this.search = { g: this.another(w, 'first'), why: 'first' }; }
+  findHer(w: World) { this.sought++; this.what = null; this.touched(); this.asked = this.job = null; this.mine = false; this.owe.clear(); this.owe.set('first', this.t); this.brisk = true; this.stand = this.now(); this.search = { g: this.another(w, 'first'), why: 'first' }; }
+  /** (asked for: at the ordinary pace, and not as slowly as at the start) */ private brisk = false;
   /** Nothing can be seen of the one the player is with, and will not be until they do something about it: which way she is, from the middle of the picture (x right, y down, unit length), whether the world hides her, and if so
    *  the nearest place on its rim, CSS px. Null while she is in the picture, or on her way back into it. */
   strayed(w: World, /** s that it has been so */ after = 0.5): { x: number; y: number; hidden: boolean; at?: { x: number; y: number }; id: string } | null {
@@ -133,7 +134,7 @@ export class Director {
   }
   /** The hand has taken her to the edge of a picture that is a close one: a step back, by a part `a` of what it shows, under the hand and not after it. Is there room for that? */
   back(a: number): boolean {
-    const c = this.cam, P = (this.stand ??= this.now()), h = c.field(P.zoom), most = this.far(this.tallWindow ? 1.12 : 1.06); if (this.mine || h > most * 0.995) return false; const to = Math.min(most, h * Math.exp(a)); P.zoom = c.zoomFor(to); P.seat = this.compose(P, [], to, to, true).shot.seat; return true;
+    const c = this.cam, P = (this.stand ??= this.now()), h = c.field(P.zoom), most = this.far(this.tallWindow ? 1.12 : 1.06); if (this.mine || h > most * 0.995) return false; const to = Math.min(most, h * Math.exp(a)), keep = this.compose(P, [], to, to, true).shot.seat, home = this.compose(P, [], to, to).shot.seat, k = clamp(Math.log(to / h) / Math.log(most / h), 0, 1); P.zoom = c.zoomFor(to); P.seat = [lerp(keep[0], home[0], k), lerp(keep[1], home[1], k)]; /* (and by the time all of it is to be seen the globe is in its place) */ return true;
   }
   /** …and their own closeness: 1:1 with a pinch, and the picture stays with whatever they are looking at. A wheel comes in lumps, and those are smoothed. */
   zoomBy(f: number) {
@@ -339,7 +340,7 @@ export class Director {
     } this.homing -= dt;
     const why = w.complete && this.mode !== 'free' ? null : this.wanted(w, P); if (!why) this.search = null;
     else if (this.search?.why !== why) this.search = this.loose > SOON && (why === 'sent' || !this.mine || this.turnT > 4 /* (they have just turned it so) */) && (this.pointed > SOON || this.owed(why) > 1.4) /* (not while somebody is taking aim; but an arrow that never rests is not waited for) */ ? { why, g: this.another(w, why) } : null;
-    if (this.search) { const s = slice(this.search.g, dt * 1.6); if (s) { this.search = null; this.owe.delete(why!); if (first) for (const k of ['sent', 'other'] as const) this.owe.delete(k); if (this.worth(w, P, s, why!)) { this.take(w, s); this.cause = why!; this.newT = first ? -1 : 0; } else this.newT = 0; } }
+    if (this.search) { const s = slice(this.search.g, dt * 1.6); if (s) { this.search = null; this.owe.delete(why!); if (first) for (const k of ['sent', 'other'] as const) this.owe.delete(k); if (this.worth(w, P, s, why!)) { this.take(w, s); this.cause = why!; this.newT = first && !this.brisk ? -1 : 0; } else this.newT = 0; if (first) this.brisk = false; } }
     return { shot: this.stand!, lens: this.homing > 0 && this.newT > 2.5 ? { w: 1.1, vmax: 0.7 } : this.newT < 0 ? { w: 1.3, vmax: 0.6 } : this.newT < 3 ? { w: this.calm ? 1.8 : 2.7, vmax: this.calm ? 0.8 : 1.5 } : { w: 2, vmax: 0.7 } };
   }
   private homeT = 0; private homing = 0;

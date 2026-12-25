@@ -211,7 +211,7 @@ export class Guide {
     if (/^now drag the moon a long way/i.test(t) && w.whales.length) { const L = w.lamps.find((l) => p.until.split(/[|:]/).includes(l.id)); if (!L || !w.whales.some((h) => angle(h.at, L.at) * R < 3)) this.pooled = -1; else if (this.pooled < 0) this.pooled = w.t; if (this.pooled < 0 || w.t - this.pooled < 1) return true; } // (not before he is right inside: any sooner and he is shut out)
     if (/\bin front of the sun\b/i.test(t) && (a.state === 'walk' || !w.lamps.some((l) => !l.lit && angle(l.at, a.pos) * R < 3))) return true; // (she has first to stand where it counts)
     if (/^tap (a|the) lamp/i.test(t)) return (/in the boat/i.test(t) && !a.vessel) || (w.walkers.length === 1 && bound(w.lamps));
-    if (/^shut the gate/i.test(t)) return w.sluices.every((s) => !s.open); // (turned a second time it would stand open again)
+    if (/^shut the gate|\bgate has to be shut\b/i.test(t)) return w.sluices.every((s) => !s.open); // (turned a second time it would stand open again)
     if (/^tap the wheel/i.test(t)) return a.state === 'crank' || bound(w.sluices);
     if (/^send .* to the table/i.test(t) && w.lamps.some((l) => !l.lit && !w.def.lamps.find((d) => d.id === l.id)?.last)) return true; // (one that has gone out comes first)
     if (/^send .* to the (top|table)/i.test(t) && w.def.finish && w.walkers.length > 1 && w.walkers.every((x) => this.sent(x) || angle(x.pos, w.def.finish!.at) * R < (w.def.finish!.r ?? 0.8))) return true; // (they are both on their way: whatever keeps them now, it is not that)

@@ -67,6 +67,7 @@ export const L03: LevelDef = {
   camera: { at: ll(26, 8), zoom: 0, yaw: 9 }, // the shell looks from 36° south of this. Turned a little, so that every lamp and the whole moon stand clear of the first words in any window
   props: [
     ...H.props.filter((p) => p.kind !== 'rowboat_old'),
+    { kind: 'slate', at: go(go(H.house, 158, 2.7), 68, 4.5), rot: 146, s: 0.9 }, // by the door, turned a little to whoever stands there: the last lines are about it
     // the slip: a shed for the boats, and behind it two turned over until spring (out of the way of the last picture, which is of her and the lamp at the foot of the slip)
     { kind: 'boatshed', at: H.at(243, 11.6), rot: 250, solid: 2.2 }, { kind: 'rowboat_old', at: H.at(259, 12.8), rot: 258, solid: 1.3 }, { kind: 'rowboat_old', at: H.at(273, 12.2), rot: 264, solid: 1.3, v: 1 },
     { kind: 'mooring_post', at: go(foot, 98, 2.6) },
@@ -101,7 +102,7 @@ export const L03: LevelDef = {
     // The road to the bell is hardly to be had without drowning the slip: whatever was done before, by now it is dark.
     { on: 'lamp:bell', after: 2, unless: 'complete', say: 'Signe always lit the slip last, on her way in. I never wondered why.' },
     { on: 'lamp:bell', after: 2.4, unless: 'complete', look: { at: 'slip', zoom: 0.6, secs: 5 } }, // (close enough that the moon, who has to be over the house for this, stands above the picture and not in front of it)
-    { on: 'complete', after: 1.4, say: ["She keeps a tally on the door of the lamps she's lit.", "There isn't a column for me."] },
+    { on: 'complete', after: 1.4, say: ["By the door she keeps a tally of the lamps she's lit.", "There isn't a column for me."] },
   ],
   // Up the slip and home, and there she stands beside the door they speak of, with her back to it. (From the other islands it is too far for a last line: there she stays by the lamp.)
   after: [{ to: go(go(H.house, 158, 3), 68, 1.9), face: go(H.house, 158, 30), within: 40 }],

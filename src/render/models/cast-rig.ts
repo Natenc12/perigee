@@ -52,6 +52,7 @@ export class Figure {
   private bob: { d: V3; w: V3 } = { d: [0, -1, 0], w: [0, 0, 0] }; private lastTip: V3 | null = null; private tipV: V3 = [0, 0, 0];
   private chains: Chain[] = []; private att = { kind: 'ahead', until: 0, p: [0, 0, 1] as V3 }; private blink = 2; private seed: number; private lit = new Spring(); private fresh = true;
   private was = ''; private last3: V3 | null = null; private near = new Spring(); private nearD: V3 = [0, 0, 1]; private spin = new Spring(); private waveT = -9; /** when she last came out of the water */ private soak = -99; /** where she has been told to look, if she has */ private held: V3 | null = null; private stickTop: V3 = [0, 0.24, 0]; private cheer = -9; private still = 0; private wheelA = 0;
+  /** what she stands on */ get ground(): V3 { return this.rt!.p; }
   /** centre of her lantern this frame, and the top of her head */ lantern: V3 = [0, 0, 0]; crown: V3 = [0, 0, 0];
   constructor(e: Walker) {
     this.who = figure(e); this.cut = cutOf(e); this.b = BUILD[this.who]; this.seed = e.id === 'flora' ? 40 : 3; this.rnd = rng(this.seed); this.stick = { ...this.feet[0], side: 1 };

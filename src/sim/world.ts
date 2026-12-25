@@ -511,7 +511,7 @@ export class World {
 
     // The sea (or the noon sun) comes for her: step back to safe ground.
     const run = (a: number, b: number) => !this.block[b] && Math.abs(this.floorAt(b) - this.floorAt(a)) < 0.3 && this.wetAt(b) < SWIM * 1.2;
-    const burn = this.sunlit(w.pos); w.sun = burn ? w.sun + STEP : Math.max(0, w.sun - STEP * 2);
+    const burn = !this.told && this.sunlit(w.pos) /* (when all is done she stays with what is being said of her, wherever the shadow goes) */; w.sun = burn ? w.sun + STEP : Math.max(0, w.sun - STEP * 2);
     if ((wet > WADE || (burn && w.sun > 0.35)) && w.state !== 'flee') {
       const p = flood(c, run, (q) => q !== c && !this.sunlit(cellDir(q)) && this.wetAt(q) === 0 && this.floorAt(q) > foot + (burn ? -9 : wet + 0.07))
         ?? flood(c, run, (q) => q !== c && this.wetAt(q) < 0.02 && !this.sunlit(cellDir(q)));

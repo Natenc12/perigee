@@ -34,6 +34,8 @@ interface Mark { at: V3; t: number; target?: string; who: string; h: number[] }
 /** An unlit pane is paper by moonlight. */
 const COLD = [0.56, 0.72, 1.75], ONE = [1, 1, 1], PAPERLIT = [1, 0.84, 0.72];
 
+/** How tall she is, hat and all; how many px of the screen she should have; and the most that is added for it. */
+const STATURE = 0.62, LOOM = 32, LARGEST = 1.7;
 export class Actors {
   private figs = new WeakMap<Walker, Figure>(); private boats = new WeakMap<Boat, { ph: number; row: Spring; ship: Spring; aflo: Spring; alt: Spring; sl: [Spring, Spring] }>(); private whales = new WeakMap<Whale, { ph: number; bend: Spring; eff: Spring; lie: Spring; dir: V3; sup: Spring[]; blink: number; lid: Spring; alt: Spring; flop: number; puff: number }>();
   private wheels = new WeakMap<Sluice, { a: number; v: Spring; k: number }>(); private pres = new WeakMap<Lamp, { prev: number }>(); private seats = new Map<string, Seat>(); private knobs = new Map<string, V3>(); private fires = new Map<string, V3>();
@@ -75,11 +77,19 @@ export class Actors {
     };
     w.lamps.forEach((l, i) => this.lamp(S, l, i)); if (w.hearth) this.hearth(S, w.hearth); if (this.cot && w.walkers.some((e) => e.id === 'flora')) this.cot = null;
     for (const x of w.boats) this.boat(S, x); for (const x of w.whales) this.whale(S, x); for (const x of w.rafts) this.raft(S, x); for (const x of w.blooms) this.bloom(S, x); for (const x of w.sluices) this.sluice(S, x, dt);
-    for (const e of w.walkers) { const who = figure(e); let f = this.figs.get(e); if (!f || f.who !== who) this.figs.set(e, (f = new Figure(e))); f.update(S, e, this.held.get(e.id) ?? null); }
+    for (const e of w.walkers) { const who = figure(e); let f = this.figs.get(e); if (!f || f.who !== who) this.figs.set(e, (f = new Figure(e))); f.update(this.loom(S, f, e, dt), e, this.held.get(e.id) ?? null); }
     // Paper lanterns on a string throw a little of their own light on the ground below. (After the people, so that nobody's lantern is looked for among them.)
     for (const q of this.strings) S.light(q.p, q.r, 0.72 * (1 - this.day) * (1 + 0.05 * Math.sin(t * 1.7 + q.p[0] * 5)), PAPERLIT);
   }
   private strings: { p: V3; r: number }[] = [];
+  private big = new WeakMap<Figure, number>();
+  /** How much larger than life somebody is drawn just now. */ grown(e: Walker) { const f = this.figs.get(e); return (f && this.big.get(f)) ?? 1; }
+  /** Seen from far off people are drawn larger than they are, as they are on a map: whoever has all of a world to look at must still be able to find her. Close by she has her own size again; and in a boat, or on a whale, never more than will sit in it. */
+  private loom(S: Stage, f: Figure, e: Walker, dt: number): Stage {
+    const px = STATURE / S.px(scale(e.pos, R + e.alt + 0.3)), want = clamp(LOOM / Math.max(1, px), 1, e.vessel || e.state === 'crank' ? 1.25 : LARGEST), was = this.big.get(f), k = was === undefined || !dt ? want : damp(was, want, 5, dt); this.big.set(f, k); if (k < 1.004) return S;
+    const at = (p: V3): V3 => { const o = f.ground; return [o[0] + (p[0] - o[0]) * k, o[1] + (p[1] - o[1]) * k, o[2] + (p[2] - o[2]) * k]; }, G = (m: M4): M4 => { const q = new Float32Array(m), o = f.ground; for (let i = 0; i < 12; i++) if (i % 4 < 3) q[i] *= k; for (let i = 0; i < 3; i++) q[12 + i] = o[i] + (m[12 + i] - o[i]) * k; return q; };
+    return { ...S, push: (n, m, tint, glow) => S.push(n, G(m), tint, glow), body: (n, m) => S.body(n, G(m)), light: (p, r, a, c) => S.light(at(p), r, a, c), glow: (p, r, a) => S.glow(at(p), r, a), flame: (p, up, s, a, seed) => S.flame(at(p), up, s, a, seed), wash: (p, r, a, back) => S.wash(at(p), r, a, back) };
+  }
 
   // ---------------------------------------------------------------- lamps
   private lamp(S: Stage, l: Lamp, i: number) {

@@ -49,6 +49,8 @@ const FRONT = Yd(GATE, 12), against = (w: World) => w.water.surfaceAt(FRONT) > Y
 const open = (w: World) => w.sluices[0].open, yard = (at: V3, r = RIN + 0.8) => angle(at, H.at(YX, YY)) < r * DEG, inYard = (w: World, id: string) => w.walkers.some((x) => x.id === id && yard(x.pos)), onDeck = (w: World, /** or before it, up on the quay; or by the other one */ top = 9) => w.walkers.some((x) => x.state !== 'walk' && !x.vessel && (w.rafts[0].cells.includes(x.on) || angle(x.pos, H.at(LIFT[0], 14)) < (x.state === 'wait' ? 4.6 : 1.6) * DEG || (top > 1 && [8.7, 5.8].some((y) => angle(x.pos, H.at(WELL[0], y)) < 1.9 * DEG))) && x.alt < top);
 /** On the lower raft, and sent to the wheel: from down there it is only to be had by way of the green. */
 const forWheel = (w: World) => w.walkers.some((x) => x.state === 'wait' && w.rafts[0].cells.includes(x.on) && (x.goal?.then?.target ?? x.goal?.target) === 'gate');
+/** Somebody waits in the yard who wants to be out of it, or the other way about, and the gate is shut. */
+const shutIn = (w: World, not = '') => !open(w) && w.walkers.some((x) => x.id !== not && x.state === 'wait' && !!x.goal && yard(x.pos, ROUT) && yard(x.pos) !== yard(x.goal.at));
 const atWheel = (w: World, id: string) => w.walkers.some((x) => x.id === id && w.canWalk(x, w.sluices[0].at));
 
 const P = (kind: string, at: V3, rot: number | V3 = 0, o: Partial<PropDef> = {}): PropDef => ({ kind, at, rot, ...o });
@@ -148,13 +150,14 @@ export const L12: LevelDef = {
     { on: 'lamp:door', after: 11.4, unless: 'call:boat|boarded', look: { at: 'flora', zoom: 0.5, secs: 5.5 } },
     // The gate: what it does, before; that it must be shut again, after. (No lamp is named in these: a prompt with the word in it makes the next one glint, and that is another one.)
     { on: 'lamp:quay', after: 10, unless: 'call:gate|sluice:gate', look: { at: 'gate', zoom: 0.45, secs: 3 }, hint: 'Send Flora to the wheel on the wall.', until: 'call:gate|seconds:10' },
-    { on: 'call:gate', after: 0.4, unless: 'sluice:gate', hint: 'The wheel opens the gate. That lets Ebba out, and the sea in.', until: 'sluice:gate|seconds:9' },
+    ...['Ebba', 'Flora'].map((n) => ({ on: 'call:gate', after: 0.4, unless: 'sluice:gate', when: (w: World) => (inYard(w, 'flora') && !inYard(w, 'ebba')) === (n === 'Flora'), hint: `The wheel opens the gate. That lets ${n} out, and the sea in.`, until: 'sluice:gate|seconds:9' })),
     { on: 'sluice:gate', after: 0.6, look: { at: H.at(-3, 19), zoom: 0.42, secs: 3.2 } },
     { on: 'sluice:gate', after: 5, unless: 'event:douse', when: (w) => open(w) && !(onDeck(w) && (inYard(w, 'ebba') || inYard(w, 'flora'))) /* (then the one below says what comes first) */, hint: 'Shut the gate again before high water.', until: 'seconds:8' },
     { on: 'event:douse', after: 1, say: 'Over the doorstep again.' }, ...['quay', 'door'].map((id) => ({ on: 'douse:' + id, after: 0.8, unless: 'complete', look: { at: id, zoom: 0.45, secs: 3 } })),
     { on: 'event:douse', after: 3, every: 45, hint: 'Let the sea go down. The gate has to be shut before it comes up again.', until: 'moved|seconds:10' },
     // Up on the wall, and the sea stands against the gate.
-    { on: 'time:5', every: 30, when: lasting(5, (w) => against(w) && w.walkers.some((x) => x.state === 'wait' && x.goal?.target === 'gate' && angle(x.pos, w.sluices[0].at) < 5 * DEG)), hint: 'The sea stands against the gate. Drag the moon away from the town, and it can be opened.', until: 'moved|sluice:gate' },
+    { on: 'time:5', every: 30, when: lasting(5, (w) => against(w) && (shutIn(w) || w.walkers.some((x) => x.state === 'wait' && x.goal?.target === 'gate' && angle(x.pos, w.sluices[0].at) < 5 * DEG))), hint: 'The sea stands against the gate. Drag the moon away from the town, and it can be opened.', until: 'moved|sluice:gate' },
+    ...['Ebba', 'Flora'].map((n) => ({ on: 'time:5', every: 30, when: lasting(6, (w: World) => !against(w) && shutIn(w, n.toLowerCase()) && !inYard(w, n.toLowerCase()) && !w.walkers.some((x) => x.goal?.target === 'gate')), hint: `The gate is shut. Send ${n} to the wheel on the wall.`, until: 'call:gate|sluice:gate|seconds:14' })),
     { on: 'lamp:bell', after: 1, unless: 'complete', say: 'They used to ring that bell for high water. That autumn it would never have stopped.' },
     { on: 'lamp:quay', after: 1.2, unless: 'complete', say: 'Everybody said that quay was built too high. Then I came closer.' },
     // The scale: what it is good for, said once, when somebody has pulled it down and sees nothing come of it.

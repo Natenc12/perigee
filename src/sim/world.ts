@@ -420,7 +420,7 @@ export class World {
     for (const c of cellsNear(v.at, 1.55)) {
       if (this.block[c] || this.wetAt(c) > WADE * 0.6 || (this.land.sunlit?.(c) ?? false)) continue; if ('afloat' in v && this.trough(c)) continue;
       if (Math.abs(this.floorAt(c) - w.alt) > 0.55) continue;
-      if ('freed' in v) { if (this.stuck(c)) continue; let wall = false; for (let i = 1; i < 10 && !wall; i++) wall = this.floorAt(cellAt(slerp(v.at, cellDir(c), i / 10))) > Math.max(w.alt, this.floorAt(c)) + 0.45; if (wall) continue; } // nor does anyone jump a cliff to get to the far side of it
+      if ('freed' in v && this.stuck(c)) continue; { let wall = false; for (let i = 1; i < 10 && !wall; i++) wall = this.floorAt(cellAt(slerp(v.at, cellDir(c), i / 10))) > Math.max(w.alt, this.floorAt(c)) + 0.45; if (wall) continue; } // nor does anyone jump a cliff to get to the far side of it (nor out of her boat over a shut gate, into a yard she cannot leave again)
       const d = angle(cellDir(c), w.goal.at) * R; if (d < bs) { bs = d; best = c; }
     }
     if (best < 0) return;

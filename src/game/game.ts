@@ -1,8 +1,8 @@
 // The shell: owns the loop, the flow between screens, and the wiring between world, eyes, ears and hands.
 import { R, cellAt } from '../core/grid.ts';
-import { V3, angle, clamp, cross, damp, dot, norm, slerp, smooth, tangent } from '../core/math.ts';
+import { V3, angle, clamp, cross, damp, dot, norm, scale, slerp, smooth, tangent } from '../core/math.ts';
 import { LEVELS } from '../levels/index.ts';
-import { Camera } from '../render/camera.ts';
+import { Camera, type Shot } from '../render/camera.ts';
 import { Renderer } from '../render/renderer.ts';
 import type { GameEvent, LevelDef } from '../sim/types.ts';
 import { P2 } from '../sim/water.ts';
@@ -30,8 +30,8 @@ export class Game implements Host {
   constructor(readonly canvas: HTMLCanvasElement, public r: Renderer, readonly ui: Ui, readonly audio: Audio, private save: Save) {
     const H = (this.hands = new Hands(this)); this.guide = new Guide(this); this.plate = new Plate(this);
     this.input = new Input(canvas, {
-      dragStart: (x, y) => H.dragStart(x, y), drag: (dx, dy, x, y) => H.drag(dx, dy, x, y), dragEnd: () => H.dragEnd(), tap: (x, y) => { if (this.bared) this.bare(false); else H.tap(x, y); }, hover: (at) => H.hover(at), orbit: (dx, dy, x, y) => H.orbit(dx, dy, x, y), zoom: (f, x, y) => H.zoom(f, x, y),
-      cycle: (d) => { this.bare(false); H.cycle(d); }, callTarget: () => { if (this.bared) this.bare(false); else H.callChosen(); }, walker: (i) => H.walker(i), hint: () => { this.bare(false); this.hint(); }, pause: () => (this.bared ? this.bare(false) : this.paused ? this.resume() : this.pause()), bare: () => this.bare(), full: () => this.full?.toggle(),
+      dragStart: (x, y) => H.dragStart(x, y), drag: (dx, dy, x, y) => H.drag(dx, dy, x, y), dragEnd: () => H.dragEnd(), tap: (x, y) => { if (this.bared) this.bare(false); else if (this.enough) this.enough(); else H.tap(x, y); }, hover: (at) => H.hover(at), orbit: (dx, dy, x, y) => H.orbit(dx, dy, x, y), zoom: (f, x, y) => H.zoom(f, x, y),
+      cycle: (d) => { this.bare(false); H.cycle(d); }, callTarget: () => { if (this.bared) this.bare(false); else if (this.enough) this.enough(); else H.callChosen(); }, walker: (i) => H.walker(i), hint: () => { this.bare(false); this.hint(); }, pause: () => (this.bared ? this.bare(false) : this.paused ? this.resume() : this.pause()), bare: () => this.bare(), full: () => this.full?.toggle(),
     });
     this.input.enabled = () => this.inPlay && !this.paused && !this.ui.busy(); this.input.soon = () => this.inPlay && !this.paused && this.ui.hushed();
     H.idly(canvas); addEventListener('visibilitychange', () => { if (document.hidden) { this.input.release(); this.audio.pause(true); if (this.mode === 'play') this.pause(); } else if (!this.paused) this.audio.pause(false); this.lastT = 0; });
@@ -44,6 +44,19 @@ export class Game implements Host {
   get inPlay() { return this.mode === 'play' || this.mode === 'free'; }
   get device() { return this.input.last; }
   get about() { return this.guide.about; }
+  get due() { return this.dir.aim; }
+  /** The director says where the picture is going (`to`); laid out once for each frame it is asked for in, and not at all when it has all but come to rest. */
+  get coming(): Camera | null {
+    if (this.comingAt === this.time) return this.coming_; this.comingAt = this.time; const s = (this.dir as unknown as { to?: Shot | null }).to, c = this.cam; if (!s || this.aside > 0.01) return (this.coming_ = null);
+    const q = Object.assign((this.then ??= new Camera()), { focus: s.focus, up: s.up, tilt: s.tilt, zoom: s.zoom, seat: s.seat, rise: s.rise, reach: c.reach, shift: c.shift, back: c.back }); q.update(c.aspect, c.px); const O: V3 = [0, 0, 0], F = scale(s.focus, R), a = [c.see(O), c.see(F)], b = [q.see(O), q.see(F)];
+    return (this.coming_ = a.every((p, i) => Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) < 0.04) ? null : q);
+  }
+  /** Read off what the last picture kept them clear of: three marks for each walker, then the rest, and among it the signs, each nearest to the one it belongs to. */
+  get signs() {
+    const B = this.r.fx['bars'], out: ({ x: number; y: number; r: number } | null)[] = this.world.walkers.map(() => null), n = out.length;
+    for (let i = n * 12; i < B.length; i += 4) if (B[i + 3] === 4) { let k = 0, best = Infinity; for (let j = 0; j < n; j++) { const d = Math.hypot(B[i] - B[j * 12 + 4], B[i + 1] - B[j * 12 + 5]); if (d < best) { best = d; k = j; } } out[k] = { x: B[i] - B[k * 12 + 4], y: B[k * 12 + 5] - B[i + 1], r: B[i + 2] }; } return out;
+  }
+  private then: Camera | null = null; private coming_: Camera | null = null; private comingAt = -1;
   get settings() { return this.save.settings; }
   get progress() { return this.save.progress; }
 
@@ -86,7 +99,7 @@ export class Game implements Host {
     await breathe(); const w = new World(def); this.cam.far = after ? 240 : 140; if (after) Finale.after(w); let t = performance.now();
     const old = this.world; this.world = w; old?.dispose(); this.r.quality = this.plate.quality();
     const r = this.r; for (const k of r.load(w)) { if (performance.now() - t > 12) { onK?.(k); await breathe(); t = performance.now(); } if (my !== this.token) return false; } this.printed = [r, w];
-    this.dir.reset(w); this.dir.sight = new Sight(w, r.batches['fixed']); this.acc = 0; this.stats = { secs: 0, douses: 0, swims: 0 }; this.wet = {}; this.guide.reset(); if (def.id === 'perigee' && !after) this.finale = new Finale(this);
+    this.dir.reset(w); this.dir.sight = new Sight(w, r.batches['fixed']); this.acc = 0; this.stats = { secs: 0, douses: 0, swims: 0 }; this.wet = {}; this.enough = null; this.guide.reset(); if (def.id === 'perigee' && !after) this.finale = new Finale(this);
     this.busyLoading = false; this.lastT = 0; return true;
   }
   async begin(i: number, free = false) {
@@ -140,7 +153,7 @@ export class Game implements Host {
     this.time += dt; this.guard('input', () => this.input.poll(this.paused || this.ui.busy() || this.mode === 'title' || this.mode === 'complete')); const w = this.world; if (!w || this.busyLoading) { this.fade = damp2(this.fade, this.fadeTo, this.fadeRate, dt); return; }
     const live = !this.paused && this.mode !== 'loading', H = this.hands, play = this.inPlay;
     if (live) {
-      this.guard('hands', () => H.hold(dt)); if (this.mode === 'title') this.attract(dt); this.guard('finale', () => this.finale?.update(dt)); if (this.mode === 'free' && w.def.flora) this.guard('finale', () => Finale.again(w, dt)); this.acc = Math.min(this.acc + dt, STEP * 4); let n = 0; while (this.acc >= STEP && n < 4) { this.acc -= STEP; n++; this.guard('world', () => H.step(w)); this.drain(); }
+      this.guard('hands', () => H.hold(dt)); if (this.mode === 'title') this.attract(dt); this.guard('finale', () => this.finale?.update(dt)); if (this.mode === 'free') this.guard('finale', () => { if (w.def.flora) Finale.again(w, dt); Finale.hold(this); }); this.acc = Math.min(this.acc + dt, STEP * 4); let n = 0; while (this.acc >= STEP && n < 4) { this.acc -= STEP; n++; this.guard('world', () => H.step(w)); this.drain(); }
       if (this.mode === 'play' && !w.complete) this.stats.secs += dt; this.dir.still = H.dragging ? H.idle : 0; this.dir.pointed = H['atT']; this.guard('director', () => this.dir.update(w, dt, H.steering && play)); for (const s of this.sleepers.slice()) if ((s.t -= dt) <= 0) { this.sleepers.splice(this.sleepers.indexOf(s), 1); s.f(); }
     }
     this.guard('guide', () => this.guide.update(live ? dt : 0));
@@ -154,7 +167,7 @@ export class Game implements Host {
       this.audio.frame({ right: this.cam.right, dt, time: this.time, world: w, focus: f, zoom: this.cam.zoom, dragging: moving, moonSpeed: H.speed, tide, surf, ending: this.finale?.progress ?? 0, talking: this.guide.speaking });
     });
     // Ten times a second is enough for the marks along the edges. What hangs on the scene itself, a name or the way to the moon, moves with it.
-    this.guard('interface', () => { const name = H.point(dt), away = play ? H.away() : null, her = play ? H.strayed() : null, lead = play && !H.dragging ? this.guide.lead() : null, hung = !!name || !!away || !!her || !!lead; if ((this.hudT -= dt) <= 0 || hung || this.hung) { this.hudT = 0.1; this.hung = hung; if (play) this.ui.hud({ ...this.hud(name, away), herAway: her, lead }); } });
+    this.guard('interface', () => { const name = H.point(dt), away = play ? H.away() : null, her = play ? H.strayed() : null, ahead = play ? (H as unknown as { ahead?(): HudState['ahead'] }).ahead?.() ?? null : null, lead = play && !H.dragging ? this.guide.lead() : null, hung = !!name || !!away || !!her || !!ahead || !!lead; if ((this.hudT -= dt) <= 0 || hung || this.hung) { this.hudT = 0.1; this.hung = hung; if (play) this.ui.hud({ ...this.hud(name, away), herAway: her, ahead, lead }); } });
   }
   private hung_: [number, number, number] = [0, 0, 1];
   /** On the title the world hangs beside the word, or above it: as large as the window allows, and clear of it with all that stands on its rim. How far the picture is moved for that, and how far the eye steps back. */
@@ -184,10 +197,11 @@ export class Game implements Host {
       case 'hint': this.guide.tell(e); break;
       case 'look': this.dir.lookAt(e.at, e.zoom ?? 0.45, e.secs ?? 3, e.tilt); if (e.id && !w.complete) { this.r.fx.beckon = null; this.r.fx.beckon = e.id; } break; // (what we are to look at shines, or a wheel among stones is one more stone)
       case 'light': this.guide.progress(); break;
-      case 'douse': if (!this.guide.asked(e.id)) this.stats.douses++; /* (what the help has asked for is not held against anybody) */ break; case 'swim': if (w.t - (this.wet[e.who] ?? -99) > 8 && !this.guide.asked(e.who)) this.stats.swims++; this.wet[e.who] = w.t; break; /* (who bobs about in one wave has got wet once) */ case 'board': case 'freed': case 'sluice': this.guide.progress(); break;
+      case 'douse': this.bare(false); /* (nothing goes out in silence) */ if (!this.guide.asked(e.id)) this.stats.douses++; /* (what the help has asked for is not held against anybody) */ break; case 'swim': if (w.t - (this.wet[e.who] ?? -99) > 8 && !this.guide.asked(e.who)) this.stats.swims++; this.wet[e.who] = w.t; break; /* (who bobs about in one wave has got wet once) */ case 'lantern-out': this.bare(false); break; case 'board': case 'freed': case 'sluice': this.guide.progress(); break;
       case 'complete': if (this.finale) { this.finale.start(); break; } void this.finish(w); break;
     }
   }
+  /** Brings the plate before its time. */ private enough: (() => void) | null = null;
   private async finish(w: World) {
     const def = w.def, p = this.progress; p.done[def.id] = { ...this.stats }; /* this time, not the best one: it is no race, and the almanac tells what happened */ p.unlocked = Math.max(p.unlocked, Math.min(LEVELS.length - 1, this.index + 1)); p.last = Math.min(LEVELS.length - 1, this.index + 1); store(this.save);
     // Last lamp; whoever has somewhere to go goes there; the camera comes down beside her (the director does that by himself); what is still to be said is said; the last line stands
@@ -196,7 +210,8 @@ export class Game implements Host {
     for (let s: unknown = null; here() && (s !== this.speech || w.pending); ) {
       while (here() && (s !== this.speech || w.pending)) { await (s = this.speech); await this.sleep(0.12); }
       if (def.after?.length) for (let i = 0; i < 60 && here() && w.walkers.some((q) => q.goal || q.state === 'walk'); i++) await this.sleep(0.2);
-      await this.sleep(Math.max(LAST_LINE, 4.6 - (T() - t0)) + (def.closing?.hold ?? 0)); // (a line counts as spoken once it has been up for as long as it takes to read, two and a half seconds at least)
+      // (a line counts as spoken once it has been up for as long as it takes to read, two and a half seconds at least; then it has the picture to itself, by the game's clock and by that of the words, whichever is slower. Whoever has read and looked enough by then may press for the plate)
+      const alone = Math.max(LAST_LINE, 4.6 - (T() - t0)) + (def.closing?.hold ?? 0); await Promise.race([Promise.all([this.sleep(alone), this.ui.rest(alone)]), new Promise<void>((f) => { this.enough = f; })]); this.enough = null;
     }
     while (here() && this.paused) await this.sleep(0.2); if (!here()) return; // (never on top of the pause menu)
     this.bare(false); this.mode = 'complete'; this.input.release(); this.hands.reset(); this.audio.scene('between', def); this.ui.complete(def, this.index === LEVELS.length - 1, p.done[def.id]);
@@ -206,11 +221,11 @@ export class Game implements Host {
   say(lines: string[], opt?: { speaker?: 'moon' | 'ebba'; slow?: boolean }) { return (this.speech = this.ui.say(lines, opt)); }
   private hud(hover: HudState['hover'], moonAway: HudState['moonAway']): HudState {
     const w = this.world, m = w.moon, F = this.finale, H = this.hands;
-    return { lamps: F?.phase === 'gone' || this.mode === 'free' /* (nothing to count) */ ? [] : w.lamps.slice(0, w.def.lamps.length).map((l) => ({ id: l.id, lit: l.lit, saved: !l.lit && w.saved(l) })), walkers: H.walkers(), near: m.range[1] - m.range[0] > 0.01 && !F?.lockHud ? { value: m.nearTarget, min: m.range[0], max: m.range[1], mark: F?.phase === 'letgo' && F.taken > 0 ? 0 : this.guide.mark } : null,
+    return { lamps: F?.phase === 'gone' || this.mode === 'free' /* (nothing to count) */ ? [] : w.lamps.slice(0, w.def.lamps.length).map((l, i) => ({ id: l.id, lit: l.lit, saved: !l.lit && w.saved(l), peril: this.r.fx.peril[i] })), walkers: H.walkers(), near: m.range[1] - m.range[0] > 0.01 && !F?.lockHud ? { value: m.nearTarget, min: m.range[0], max: m.range[1], mark: F?.phase === 'letgo' && F.taken > 0 ? 0 : this.guide.mark } : null,
       moonAway, hover, canHint: this.guide.canAsk, /* the setting silences what comes unasked, not an answer */ asking: this.guide.showing, waiting: w.walkers.some((x) => x.state === 'wait'), free: this.mode === 'free', paused: this.paused, done: this.mode === 'play' && w.complete, held: H.held };
   }
 }
-/** How much longer the last line has the picture to itself, once there has been time to read it, s. (To read it takes a second and a half longer than to write it, so this makes it four seconds at least from the last word to the plate.) */
-const LAST_LINE = 2.4;
+/** How much longer the last line has the picture to itself, once there has been time to read it, s. (To read it takes a second and a half longer than to write it, so this makes it nearly six seconds from the last word to the plate. It is mostly the best line of the chapter: the plate is to come when it has been felt, and not with it.) */
+const LAST_LINE = 4.2;
 const pause = (ms: number) => new Promise<void>((f) => setTimeout(f, ms));
 const damp2 = (a: number, b: number, r: number, dt: number) => (a < b ? Math.min(b, a + r * dt) : Math.max(b, a - r * dt));

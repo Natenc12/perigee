@@ -1,6 +1,6 @@
 import { DEG, V3, angle, dot, go, lerp, ll, noise3, sat, smooth } from '../core/math.ts';
 import type { Terrain } from '../sim/terrain.ts';
-import type { LevelDef, PropDef } from '../sim/types.ts';
+import type { Beat, LevelDef, PropDef } from '../sim/types.ts';
 import type { World } from '../sim/world.ts';
 import { by, homestead, trail } from './l01.ts';
 
@@ -119,15 +119,18 @@ export const L04: LevelDef = {
     { on: 'start', after: 6.5, unless: 'called', hint: 'Tap the lamp by the boat and she will walk to it.', until: 'called' },
     { on: 'lamp:yard', after: 2, unless: 'call:boat|boarded|complete', hint: 'Tap the boat and she will go to it.', until: 'boarded' },
     { on: 'event:aground', after: 2.2, every: 20, hint: 'The boat is aground. Bring the moon over it.', until: 'moved' },
-    { on: 'event:float', after: 0.6, say: 'For once the thing to do was come closer.' },
+    { on: 'event:float', after: 0.6, say: 'For once, the thing to do was to come closer.' },
     { on: 'event:float', after: 4.5, unless: 'call:candle|call:quay|call:fold', hint: 'Tap a lamp or a shore. While she is in the boat, she will row there.', until: 'called|seconds:8' },
     { on: ROWING, after: 0.5, say: "She sings when she rows. I can't hear it. I can see her mouth moving." },
-    { on: EAST, after: 0.2, look: { at: Y(-62, 25), zoom: 0.78, secs: 4 } }, { on: WEST, after: 0.2, look: { at: Y(84, 31), zoom: 0.72, secs: 4 } },
+    { on: EAST, after: 0.2, look: { at: Y(-62, 28), zoom: 0.8, tilt: 40, secs: 4 } }, { on: WEST, after: 0.2, look: { at: Y(84, 31), zoom: 0.76, tilt: 40, secs: 4 } }, // (ahead of her: she comes through the picture while it is said)
     { on: by(candle, 14.5), after: 0.3, look: { at: 'boat', zoom: 0.7, secs: 5 } },
     { on: by(candle, 14.5), after: 0.3, say: 'That cliff is too steep for anybody.' },
+    // What the words are about is seen from near by: her on the top of the cliff, and at the lamp in the middle of the town. She has got there; nobody needs the moon just then. (With a tilt of its own: else the picture that stands would do.)
     { on: 'lamp:candle', after: 0.6, say: 'So I picked her up and put her on it.' },
-    // Once, and when the boat is in the picture, which lies close under a cliff or below some steps: from the other side of either there is nothing to tap. (After that everybody knows, and she finds it by herself besides, whatever she is sent to.)
-    { on: 'lamp:candle|lamp:quay|lamp:fold', after: 3.2, when: ashore, look: { at: 'boat', zoom: 0.5, secs: 10 } }, { on: 'lamp:candle|lamp:quay|lamp:fold', after: 4.8, when: ashore, hint: 'Tap the boat and she will climb back in.', until: 'called|boarded|seconds:9' },
+    { on: 'lamp:candle', after: 0.2, unless: 'complete', look: { at: C(0, 1), zoom: 1.25, tilt: 48, secs: 5 } }, { on: 'lamp:quay', after: 0.2, unless: 'complete', look: { at: 'quay', zoom: 1.25, tilt: 48, secs: 5.4 } },
+    // …and when that has been said, where it goes on. (The boat needs no word: sent to a lamp, she finds it by herself.)
+    ...['candle', 'quay', 'fold'].map((id): Beat => ({ on: 'lamp:candle|lamp:quay|lamp:fold', after: 7.4, every: 3, when: (w) => ashore(w) && ['candle', 'quay', 'fold'].find((i) => !w.has('lamp:' + i)) === id, look: { at: id, zoom: 0.3, secs: 6 } })),
+    { on: 'lamp:candle|lamp:quay|lamp:fold', after: 16, when: ashore, hint: 'Tap the lamp and she will row there.', until: 'called|boarded|seconds:9' },
     { on: by(quay, 18), after: 11, unless: 'lamp:quay', say: "If I stand right over a town, I'm in its streets. A little to one side of it, I'm at its steps." },
     { on: 'lamp:quay', after: 0.8, say: 'The whole town was indoors. Nobody saw her land but me.' },
     // As she comes to the ring: from well above it, with the whole world and the moon in the picture, so that what looks like over it is over it. And the ring again as she goes in, wherever the moon had to be fetched from meanwhile.

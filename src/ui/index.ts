@@ -55,7 +55,7 @@ export function createUi(): Ui {
   /** What the end plate says. It is set as soon as the last lamp burns, unseen, so that the closing words know what room it will leave them. */
   let setFor: LevelDef | null = null; const set = (d: LevelDef, isLast: boolean, r?: Host['progress']['done'][string]) => {
     setFor = d; const i = d.n - 1, leaf = doneP.el.querySelector<HTMLElement>('.leaf')!, nx = host.levels[i + 1], menu = h('nav', 'menu', '', { 'aria-label': 'What next' });
-    leaf.innerHTML = `${SEAL}${moon(phaseOf(i, host.levels.length || 13))}<h2 class="ti cn">${esc(typo(d.title))}</h2><p class="yr">${yearLine(d.year)}</p>${r ? `<p class="nt">${took(r.secs, r.swims, r.douses, d.walkers.length > 1 ? 'They' : 'She')}</p>` : ''}`;
+    leaf.innerHTML = `${SEAL}${moon(phaseOf(i, host.levels.length || 13))}<h2 class="ti cn">${esc(typo(d.title))}</h2><p class="yr">${yearLine(d.year)}</p>${r ? `<p class="nt">${took(d, r)}</p>` : ''}`;
     menu.append(button(isLast || !nx ? 'Go on' : `Next: <i>${esc(typo(nx.title))}</i>`, () => host.next(), 'big'), button('Once more', () => host.restart()), button('Leave to title', () => host.toTitle(), 'leave')); leaf.append(menu);
   };
   /** The last chapter ends without one, and so does wandering about. */
@@ -94,7 +94,7 @@ export function createUi(): Ui {
       void plates.drop(); },
     hud(s: HudState) { dusk(); if (s.free !== free) free = s.free; hud.update(s); voice.retune(); },
     say(lines, opt) { return voice.say(lines, opt); },
-    hint(t) { voice.hint(t); },
+    hint(t) { voice.hint(t); }, rest: (secs) => clock.wait(secs).p,
     pause(on) {
       if (!on) { const at = nav.stack.indexOf(pauseP); if (at >= 0) { for (const p of nav.stack.slice(at).reverse()) if (p !== doneP) nav.close(p); held(); } return; } // the end plate may have arrived meanwhile, above or below: it stays
       if (nav.stack.includes(pauseP)) return;

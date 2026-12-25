@@ -3,7 +3,7 @@
 import { R } from '../../core/grid.ts';
 import { DEG, M4, TAU, V3, add, angle, clamp, cross, damp, dot, frame, len, lerp, mad, mix3, mul4, noise3, norm, rng, rotate, sat, scale, smooth, sub, tangent, trs, xform } from '../../core/math.ts';
 import type { Walker, World } from '../../sim/world.ts';
-import { BUILD, Build, Cut, Who, facePt } from './cast-figures.ts';
+import { BUILD, Build, Cut, WAYS, Who, facePt } from './cast-figures.ts';
 import { Spring, Spring3, basis, bone, dirInto, ease, into, joint } from './cast-kit.ts';
 
 /** Where a passenger belongs. `m` is the frame she sits in: floor at y 0, facing +Z. */
@@ -15,9 +15,11 @@ export interface Stage {
   push(kind: string, m: M4, tint?: ArrayLike<number>, glow?: number): void;
   light(p: V3, r: number, k: number, c?: number[]): void; glow(p: V3, r: number, a: number): void; flame(p: V3, up: V3, size: number, k: number, seed: number): void; /** by day: its colour printed on the paper round it, and `back` this far behind it: enough, unless told otherwise, to stay off whoever stands there */ wash(p: V3, r: number, k: number, back?: number): void; /** world size of one pixel of the screen, there */ px(p: V3): number; /** 0..1: how much of the light there comes from some other fire */ near(p: V3): number;
   /** a part of a person, not of what they carry */ body(kind: string, m: M4): void;
-  seat(id: string): Seat | null; /** world position of a sluice wheel's knob */ knob(id: string): V3 | null; /** where a target's flame is */ fire(id: string): V3 | null; /** how far a floating deck has tilted from its level at this point */ deck(d: V3): number;
+  seat(id: string): Seat | null; /** world position of a sluice wheel's knob */ knob(id: string): V3 | null; /** where a target's flame is */ fire(id: string): V3 | null; /** a whale has put his head up to her: the nearest of him, and his eye */ pat(id: string): { at: V3; eye: V3 } | null; /** somebody small has found the moon in a puddle at her feet */ dip(id: string): V3 | null; /** they go side by side: where their hands meet, and which of hers it is (1 the left) */ clasp(id: string): { at: V3; s: number } | null; /** how far a floating deck has tilted from its level at this point */ deck(d: V3): number;
 }
 const BOWED = 5.2;
+/** Picking the moon up out of the water: `down` both hands in it, `up` before her face, and empty. Over and over, a little differently each time: she isn't put off. */
+export const scoop = (t: number) => { const n = Math.floor(t / 7.4), c = t - n * 7.4, w = n % 3 === 1 ? 0.7 : 0; return { down: smooth(0.5, 1.3, c) * (1 - smooth(2.5 + w, 3.1 + w, c)), up: smooth(2.5 + w, 3.2 + w, c) * (1 - smooth(6.1, 7.2, c)), stir: smooth(1.1, 1.4, c) * (1 - smooth(2.9 + w, 5.4 + w, c)), out: c - 2.8 - w }; };
 const UP: V3 = [0, 1, 0], DARK = [0.2, 0.24, 0.34], ONE = [1, 1, 1];
 const slerpDir = (a: V3, b: V3, k: number): V3 => norm(mix3(a, b, k));
 
@@ -38,12 +40,10 @@ interface Foot { side: number; /** ground point, world */ p: V3; /** heading, wo
 interface Frame { p: V3; u: V3; f: V3 }
 
 type Somebody = { id: string; age: Walker['age'] };
-/** Which of the figures somebody moves as: Flora has one of her own once she is grown. */
-export const figure = (e: Somebody): Who => (e.id === 'flora' && e.age !== 'child' ? 'flora' : e.age);
-/** … and which set of parts she is drawn with. */
-export const cutOf = (e: Somebody): Cut => (e.id === 'flora' && e.age === 'child' ? 'small' : figure(e));
+/** Which set of parts somebody is drawn with in chapter n. The simulation knows her by the way she walks, five ways in all; between two chapters she may have grown ten years older for all that. */
+export const cutOf = (e: Somebody, n: number): Cut => (e.id === 'flora' ? (e.age === 'child' ? (n < 9 ? 'small' : 'girl') : n < 12 ? 'flora' : n < 13 ? 'flora40' : 'flora51') : e.age === 'woman' && n === 9 ? 'forty' : e.age === 'elder' && n !== 11 ? (n < 11 ? 'fifty' : 'seventy') : e.age);
 export class Figure {
-  readonly who: Who; private cut: Cut; readonly b: Build; private rnd = rng(7);
+  readonly who: Who; readonly b: Build; private rnd = rng(7);
   private rt: Frame | null = null; private root: M4 = new Float32Array(16); private vel: V3 = [0, 0, 0]; private acc: V3 = [0, 0, 0]; private lastP: V3 | null = null;
   private vessel: string | null = null; private hop: { t: number; dur: number; from: Frame; h: number; sim: boolean; /** sitting down or getting up, not a leap */ easy: boolean } | null = null; private perch: Seat | null = null; private no = { t: -9, p: [0, 0, 1] as V3 };
   private feet: Foot[] = [-1, 1].map((s) => ({ side: -s, p: [0, 0, 0], f: [0, 0, 1], lift: 0, pitch: 0, sw: false, from: [0, 0, 0], r0: [0, 0, 0], f0: [0, 0, 1], c0: 0, u: 0, l0: 0, dur: 0.2, h: 0 })); private wasLocal = false; private stowAt: { p: V3; d: V3 } | null = null;
@@ -52,11 +52,12 @@ export class Figure {
   private bob: { d: V3; w: V3 } = { d: [0, -1, 0], w: [0, 0, 0] }; private lastTip: V3 | null = null; private tipV: V3 = [0, 0, 0];
   private chains: Chain[] = []; private att = { kind: 'ahead', until: 0, p: [0, 0, 1] as V3 }; private blink = 2; private seed: number; private lit = new Spring(); private fresh = true;
   private was = ''; private last3: V3 | null = null; private near = new Spring(); private nearD: V3 = [0, 0, 1]; private spin = new Spring(); private waveT = -9; /** when she last came out of the water */ private soak = -99; /** where she has been told to look, if she has */ private held: V3 | null = null; private stickTop: V3 = [0, 0.24, 0]; private cheer = -9; private still = 0; private wheelA = 0;
-  /** what she stands on */ get ground(): V3 { return this.rt!.p; }
+  /** what she stands on */ get ground(): V3 { return this.rt!.p; } /** and the way her body is turned */ get heading(): V3 { return this.rt!.f; }
+  /** she has her hand on him */ pats = false; /** since when she has been at the puddle */ dipT = -1; private hold = 1;
   /** centre of her lantern this frame, and the top of her head */ lantern: V3 = [0, 0, 0]; crown: V3 = [0, 0, 0];
-  constructor(e: Walker) {
-    this.who = figure(e); this.cut = cutOf(e); this.b = BUILD[this.who]; this.seed = e.id === 'flora' ? 40 : 3; this.rnd = rng(this.seed); this.stick = { ...this.feet[0], side: 1 };
-    if (this.who === 'youth') this.chains = [new Chain(6, 0.043), new Chain(4, 0.041), new Chain(2, 0.05, 5, 4)]; else if (this.who === 'woman') this.chains = [new Chain(2, 0.036, 4, 4), new Chain(2, 0.032, 4, 4)]; else if (this.who === 'flora') this.chains = [new Chain(6, 0.036, 6, 4)];
+  constructor(e: Walker, readonly cut: Cut) {
+    this.who = WAYS[cut]; this.b = BUILD[cut]; this.seed = e.id === 'flora' ? 40 : 3; this.rnd = rng(this.seed); this.stick = { ...this.feet[0], side: 1 };
+    if (this.who === 'youth') this.chains = [new Chain(6, 0.043), new Chain(4, 0.041), new Chain(2, 0.05, 5, 4)]; else if (cut === 'forty') this.chains = [new Chain(4, 0.045, 6, 4)]; else if (cut === 'woman') this.chains = [new Chain(2, 0.036, 4, 4), new Chain(2, 0.032, 4, 4)]; else if (this.who === 'flora') this.chains = [new Chain(6, 0.036, 6, 4)];
   }
   /** The chapter is done: she looks up; the children wave. `hush`: nobody waves. She stays with what she has just lit, and then looks up, and goes on looking (see `quiet`). */
   /** It is done. `hush`: and she has no heart for it. `laugh`: some seconds later she laughs, out loud, with her head back. */ private laughT = -1;
@@ -135,7 +136,7 @@ export class Figure {
     const breath = Math.sin(time * TAU / 3.7 + this.seed), P: { lean: number; twist: number; roll: number; tip: number; crouch: number; hx: number; hz: number; gather: number; sway: number } = { lean: b.lean, twist: 0, roll: 0, tip: 0, crouch: 0, hx: 0, hz: 0, gather: 0, sway: 1 };
     const y0 = b.hip, arm = b.aU + b.aF, shY = y0 + b.shoY * b.T, chest = (x: number, y: number, z: number): V3 => [x, shY + y * arm, z];
     // resting: pole low in her right hand, lantern out ahead; left hand easy
-    let hr: V3 = chest(-(b.sho + 0.022), -0.6, 0.06), pd: V3 = [-0.16, 0.86, 0.5], hl: V3 = chest(b.sho + 0.03, -0.86, 0.022), wR = 13, wL = 13, look: V3 | null = null, lookK = 1, grip = 0, stow = 0, mouth = 0, smile = 0, /** how quickly her head follows her eyes */ slow = 7.5; const stepP = this.ph - Math.floor(this.ph), S1 = Math.sin(C * TAU), C1 = Math.cos(C * TAU);
+    let hr: V3 = chest(-(b.sho + 0.022), -0.6, 0.06), pd: V3 = [-0.16, 0.86, 0.5], hl: V3 = chest(b.sho + 0.03, -0.86, 0.022), wR = 13, wL = 13, look: V3 | null = null, lookK = 1, grip = 0, stow = 0, mouth = 0, gape = 0, smile = 0, /** how quickly her head follows her eyes */ slow = 7.5; const stepP = this.ph - Math.floor(this.ph), S1 = Math.sin(C * TAU), C1 = Math.cos(C * TAU);
     if (this.who === 'child') { hr = chest(-(b.sho + 0.03), -0.42, 0.06); hl = chest(b.sho + 0.045, -0.84, 0.02); }
     if (this.who === 'old') { pd = [-0.2, 0.9, 0.4]; hr = chest(-(b.sho + 0.03), -0.5, 0.115); }
     const ahead = (d: number, h: number): V3 => mad(mad(rt.p, face, d), e.pos, h);
@@ -171,6 +172,11 @@ export class Figure {
         } else if (moon > 0.4) { if (this.who === 'child') { hl = chest(b.sho + 0.075, 0.12 + 0.12 * Math.sin(time * 7), 0.06); } else if (this.who === 'youth') hl = chest(b.sho + 0.09, -0.36, 0.07); else if (this.who !== 'old') hl = [b.sho + 0.052, y0 - 0.004, 0.012]; } else if (edge > 0.4 && this.who !== 'child') hl = [0.045, y0 - 0.02, 0.085];
       }
     }
+    // He came to be scratched, and he is.
+    { const him = !on && idle && hush < 0 && !e.goal ? S.pat(e.id) : null, l = him && into(root, him.at), sh = b.shoY * b.T + (squat > 0.3 ? 0.05 : y0), far = l ? Math.hypot(l[0] - b.sho, l[1] - sh, l[2]) : 9; this.pats = far < arm + 0.24; if (him && l) { look = him.eye; lookK = 0.9; if (this.pats) { const need = sat((far - arm * 0.9) / 0.24); P.lean = b.lean + 0.1 + 0.62 * need; P.twist = -0.3 * need; P.hz = 0.02 * need; const r = time * 5.2, on = smooth(-0.5, 0.2, Math.sin(time * 0.55)); hl = [l[0] + 0.012 * Math.sin(r) * on, l[1] + 0.006, l[2] + 0.02 * Math.cos(r) * on]; wL = 11; } } }
+    // The moon is in the puddle, small and quite near: down go both her hands for it, and come up with some water in them.
+    let cupped = 0; const moonlet = !on && st === 'idle' && !e.goal && !this.hop ? S.dip(e.id) : null; if (!moonlet) this.dipT = -1; else { if (this.dipT < 0) this.dipT = time; const q = scoop(time - this.dipT), l = into(root, moonlet), z = Math.min(l[2], 0.21); cupped = Math.max(0.6 * q.down, q.up); stow = 1; { const a = xform(root, [-(b.sho + 0.12), 0, 0.02]); this.stowAt = { p: scale(norm(a), R + w.footing(norm(a)) - 0.03), d: norm(mad(this.rt.u, dirOut(root, [-0.3, 0, -1]), 0.12)) }; }
+      const bow = 0.35 + 0.65 * q.down - 0.25 * q.up; P.crouch = b.hip * 0.42 * bow; P.lean = b.lean + 0.95 * bow; P.hz = -0.045 * bow; P.sway = 0; look = q.up > 0.5 ? null : moonlet; lookK = 1; const cup = (s: number): V3 => mix3(mix3([s * 0.05, y0 * 0.75, 0.13], [l[0] + s * 0.034, l[1] + 0.012, z], q.down), [s * 0.045, shY - 0.05 - P.crouch, 0.09], q.up); hl = cup(1); hr = cup(-1); wL = wR = 9; if (q.up > 0.5) look = xform(root, [0, shY - 0.07 - P.crouch, 0.15]); }
     const shake = time - this.no.t; if (shake < 2.3 && idle) { look = this.no.p; lookK = 0.9; P.lean = b.lean * 0.7 - 0.05; P.hz = -0.012; if (this.who !== 'old') hl = chest(0.03, -0.42, 0.1); }
     // Out of the sea: she shakes herself like a dog, and only then holds her lantern up and looks into it. It is out.
     const wet = time - this.soak, shiver = seat || this.hop || st === 'swim' ? 0 : smooth(0.15, 0.4, wet) * (1 - smooth(0.95, 1.45, wet)), peer = !e.flame && (idle || st === 'wait') && squat < 0.3 && !seat && !this.hop ? smooth(1.5, 1.9, wet) * (1 - smooth(3.9, 4.4, wet)) : 0;
@@ -179,6 +185,8 @@ export class Figure {
     if (!e.flame && !seat && !this.hop && (idle || st === 'walk' || st === 'flee' || st === 'wait') && squat < 0.5) { pd = [-0.24, this.who === 'child' ? 0.24 : 0.1, 0.94]; hr = add(hr, [-0.01, -0.012, 0.01]); }
     if (peer > 0.01) { hr = mix3(hr, chest(-(b.sho + 0.035), -0.2, 0.05), peer); pd = norm(mix3(pd, [0.1, 0.62, 0.78], peer)); if (peer > 0.4) { look = this.lantern; lookK = 1; } if (this.who !== 'old') hl = mix3(hl, chest(b.sho * 0.4, -0.35, 0.15), peer); }
     let aim: V3 | null = null, aimKnob: V3 | null = null;
+    // hand in hand: whichever hand is on that side; if it is the one with her light, that goes over into the other
+    const cl = !on && !this.hop && (st === 'walk' || st === 'idle') && squat < 0.2 ? S.clasp(e.id) : null, held2 = this.s('clasp', cl ? 1 : 0, 5); if (cl) this.hold = cl.s; const swap = this.s('swap', cl && cl.s < 0 ? 1 : 0, 6), over = swap > 0.5; if (over) { const q = hr; hr = [-hl[0], hl[1], hl[2]]; hl = [-q[0], q[1], q[2]]; pd = [-pd[0], pd[1], pd[2]]; } if (cl) { const l = into(root, cl.at), q: V3 = [l[0], l[1], l[2] + 0.012 * Math.sin(time * 2.3)]; if (this.hold > 0) hl = mix3(hl, q, held2); else hr = mix3(hr, q, held2); if (this.hold > 0) wL = 30; else wR = 30; if (st === 'walk') { P.twist *= 0.5; P.roll -= 0.03 * cl.s; } }
     if (st === 'light') { const f = busy ? S.fire(busy) : null; if (f) { aim = f; look = f; this.last3 = f; const up = ease(e.t / 0.36), l = into(root, f), low = smooth(0.42, 0.18, l[1]); P.lean = b.lean + 0.1 + 0.42 * low + 0.05 * up; P.tip = smooth(0.62, 0.95, l[1]) * 0.8; P.crouch = 0.05 * low; const tgt: V3 = [l[0], l[1] + 0.085, l[2]], sh: V3 = [-b.sho, shY - 0.03 * low, 0.05]; const d = norm(sub(tgt, sh)); hr = mix3(hr, mad(sh, d, arm * 0.9 - 0.012 * Math.sin(e.t * 9)), up); pd = norm(mix3(pd, d, up)); wR = 20; hl = chest(b.sho + 0.03, -0.7, 0.05); } }
     if (st === 'crank') { const kn = busy ? S.knob(busy) : null; if (kn) { const l = into(root, kn); look = kn; this.last3 = kn; const g = ease((e.t - 0.12) / 0.22); grip = g > 0.9 ? 1 : 0; hl = mix3(hl, l, g); aimKnob = hl; wL = 24; P.lean = b.lean * 0.6 + 0.2 + 0.9 * (l[2] - 0.25); P.twist = -l[0] * 1.3; P.hx = l[0] * 0.12; P.crouch = 0.022; hr = chest(-(b.sho + 0.04), -0.3, 0.02); pd = [-0.24, 0.96, -0.08]; } }
     if (st === 'swim') { P.lean = -0.1; P.sway = 0; const a = time * 4.2; hr = [-(b.sho + 0.05), shY + 0.035, 0.12]; pd = [-0.34, 0.86, 0.3]; hl = [b.sho + 0.04 + 0.07 * sat(Math.sin(a)), y0 + 0.085 + 0.035 * Math.cos(a), 0.15 + 0.08 * Math.cos(a + 0.6)]; look = ahead(2, 0.5); wL = 26; }
@@ -191,11 +199,11 @@ export class Figure {
       else { hl = [0.115, 0.0 + 0.004 * breath, 0.055]; hr = [-(b.sho + 0.045), y0 * 0 + seat.hip + b.T * 0.55, 0.1]; pd = [-0.14, 0.86, 0.42]; P.lean = 0.12 + 0.14 * seat.go; smile = 1; }
     }
     if (this.hop && !this.hop.easy) { hl = chest(b.sho + 0.12, -0.05 + 0.3 * air, 0.02); hr = chest(-(b.sho + 0.07), -0.2 + 0.22 * air, 0.06); pd = [-0.3, 0.9, 0.3]; P.lean = b.lean + 0.16; P.crouch = 0.03 * (1 - air); look = null; grip = 0; }
-    if (this.laughT > 0 && idle) { const q = time - this.laughT, k = smooth(0, 0.6, q) * (1 - smooth(5.4, 6.6, q)); if (k > 0) { const ha = k * Math.pow(0.5 + 0.5 * Math.cos(q * 1.9), 0.6), jig = Math.sin(q * 15); smile = 1; mouth = Math.max(mouth, 0.25 * k + ha); P.lean = b.lean - 0.17 * k; P.hz = -0.014 * k; P.roll += 0.022 * ha * jig; P.crouch += 0.011 * ha * (1 + jig); hl = mix3(hl, chest(0.035, -0.4, 0.105), k); } } // in peals: her shoulders go, and she has to hold her side
+    if (this.laughT > 0 && idle) { const q = time - this.laughT, k = smooth(0, 0.6, q) * (1 - smooth(5.4, 6.6, q)); if (k > 0) { const ha = k * Math.pow(0.5 + 0.5 * Math.cos(q * 1.9), 0.6), jig = Math.sin(q * 15); smile = 1; gape = k * (0.35 + 0.65 * ha); P.lean = b.lean - 0.17 * k; P.hz = -0.014 * k; P.roll += 0.022 * ha * jig; P.crouch += 0.011 * ha * (1 + jig); hl = mix3(hl, chest(0.035, -0.4, 0.105), k); } } // in peals: her shoulders go, and she has to hold her side
     if (time - this.waveT < 3.4 && time > this.waveT && idle) { const q = Math.min(1, (time - this.waveT) * 3, (this.waveT + 3.4 - time) * 3); hl = mix3(hl, chest(b.sho + (this.who === 'child' ? 0.118 : 0.095) + 0.03 * Math.sin(time * 9), this.who === 'child' ? 0.34 : 0.62, -0.012), ease(q)); wL = 24; if (this.who === 'child') { hr = mix3(hr, chest(-(b.sho + 0.06), 0.3, 0.02), ease(q)); pd = norm(mix3(pd, [-0.5 + 0.28 * Math.sin(time * 9), 1, 0.05], ease(q))); wR = 20; } /* (and with her lantern: from behind, her own head hides the one hand) */ if (q > 0.3) { look = S.moon; P.tip = Math.max(P.tip, 0.8 * q); } }
     if (this.who === 'old' && !seat && !this.hop && st !== 'swim') {
       // a stick is a third foot: it goes down with the right one
-      stepFoot(this.stick, 0.5, b.sho + 0.075, [b.sho + 0.07, 0, 0.085], 0.05); this.stick.pitch = 0; const tp = into(root, mad(this.stick.p, this.rt.u, this.stick.lift)); hl = [clamp(tp[0] * 0.94, 0.05, 0.16), 0.236 + 0.3 * this.stick.lift + (st === 'wait' ? 0.004 : 0), clamp(tp[2] * 0.5 + 0.055, -0.03, 0.15)]; this.stickTop = hl; if (st === 'crank' && aimKnob) hl = aimKnob; grip = 1;
+      stepFoot(this.stick, 0.5, b.sho + 0.075, [b.sho + 0.07, 0, 0.085], 0.05); this.stick.pitch = 0; const tp = into(root, mad(this.stick.p, this.rt.u, this.stick.lift)); hl = [clamp(tp[0] * 0.94, 0.05, 0.16), b.hip + 0.02 + 0.3 * this.stick.lift + (st === 'wait' ? 0.004 : 0), clamp(tp[2] * 0.5 + 0.055, -0.03, 0.15)]; this.stickTop = hl; if (st === 'crank' && aimKnob) hl = aimKnob; grip = 1;
     } else this.stick.p = xform(root, [b.sho + 0.07, 0, 0.085]);
 
     // ------------------------------------------------ settle
@@ -217,9 +225,10 @@ export class Figure {
 
     // ------------------------------------------------ draw: body
     const n = this.cut, br = 1 + 0.011 * breath; S.body(`${n}_torso`, mul4(tor, trs([0, 0, 0], [0, 0, 0], [br, 1, 1 + 0.018 * breath]))); S.body(`${n}_head`, hd); S.body(`${n}_hair`, hd); if (n === 'youth') S.body('scarf_loop', mul4(tor, trs([0, b.T * 0.93, 0.002], [0.1, 0, 0])));
-    if ((this.blink -= dt) < -0.13) this.blink = 1.6 + this.rnd() * 3.8; const lid = this.blink < 0 ? 0.1 : 1, happy = this.s('happy', smile, 5) > 0.5;
+    if ((this.blink -= dt) < -0.13) this.blink = 1.6 + this.rnd() * 3.8; const lid = this.blink < 0 ? 0.2 : 1, happy = this.s('happy', smile, 5) > 0.5;
     for (const s of [-1, 1]) { const p = facePt(b.r, -0.07, s * 0.4, 1.0); S.body(happy ? 'c_lash' : 'c_eye', mul4(hd, trs(p, [happy ? 0 : 0.06, s * 0.4, 0], happy ? b.r * 0.115 : [b.r * 0.104, b.r * 0.162 * lid, b.r * 0.1]))); }
-    const mo = this.s('mouth', mouth, 5); if (mo > 0.05) { const o = sat(0.5 + 0.5 * Math.sin(time * 5.1) + 0.35 * Math.sin(time * 8.3)) * mo, p = facePt(b.r, -0.52, 0, 1.0); S.body('c_mouth', mul4(hd, trs(p, [0.25, 0, 0], [b.r * (0.075 + 0.03 * o), b.r * (0.03 + 0.1 * o), b.r * 0.07]))); }
+    const ga = this.s('gape', gape, 9), mo = this.s('mouth', mouth, 5); if (ga > 0.06) S.body('c_laugh', mul4(hd, trs(facePt(b.r, -0.45, 0, 1.0), [0.6, 0, 0], [b.r * (0.14 + 0.15 * Math.sqrt(ga)), b.r * (0.05 + 0.22 * ga), b.r * 0.25])));
+    else if (mo > 0.05) { const o = sat(0.5 + 0.5 * Math.sin(time * 5.1) + 0.35 * Math.sin(time * 8.3)) * mo, p = facePt(b.r, -0.52, 0, 1.0); S.body('c_mouth', mul4(hd, trs(p, [0.25, 0, 0], [b.r * (0.075 + 0.03 * o), b.r * (0.03 + 0.1 * o), b.r * 0.07]))); }
     // legs
     const knees: V3[] = [], ankles: V3[] = [], thighs: V3[] = [];
     this.feet.forEach((F, i) => {
@@ -233,15 +242,15 @@ export class Figure {
     // how far each hem must be pushed to clear the leg inside it
     const push = (i: number, s: number) => { let o = 0; for (const [q, m] of [[thighs[i], 0.03], [knees[i], 0.03], [mix3(knees[i], ankles[i], 0.5), 0.028], [ankles[i], s > 0 ? 0.03 : 0.045]] as [V3, number][]) { const l = into(wm, q), t = -l[1] / (b.len * sy); if (t < 0.12 || t > 1.12) continue; const e2 = Math.pow(Math.min(1, t), 0.82), kf = (s > 0 ? 0.93 : 0.96) * flare * (1 - 0.24 * gather), r = lerp(b.w0[1], W[1], e2) * kf * Math.sqrt(Math.max(0.3, 1 - ((Math.abs(l[0]) + (s > 0 ? 0.013 : 0)) / (lerp(b.w0[0], W[0], e2) * kf)) ** 2)); o = Math.max(o, (s * l[2] + m - r) / t); } return Math.min(o, 0.13); };
     const pan = (k: string, ox: number, oz: number, rx: number, sx: number, sz: number, y1: number) => { const yy = y1 / Math.sqrt(1 + (oz / b.len) ** 2 * 0.9); S.body(`${n}_${k}`, mul4(mul4(wm, trs([0, 0, 0], [rx, 0, 0])), basis([sx, 0, 0], [-ox / b.len, yy, -oz / b.len], [0, 0, sz], [0, 0, 0]))); };
-    const g2 = 1 - 0.24 * gather, side = down * (seat?.kind === 'whale' ? 0.07 : 0.0), rX = -down * (seat?.kind === 'whale' ? 0.95 : seat || this.cut === 'child' ? 1.22 : 1.48); /* (on the ground her knees are higher than her lap; a child's legs are too short for that) */
+    const g2 = 1 - 0.24 * gather, side = down * (seat?.kind === 'whale' ? 0.07 : 0.0), rX = -down * (seat?.kind === 'whale' ? 0.95 : seat || this.who === 'child' ? 1.22 : 1.48); /* (on the ground her knees are higher than her lap; a child's legs are too short for that) */
     pan('skB', hm[0], -Math.max(push(0, -1), push(1, -1)) * (1 - down) + hm[2], 0.12 * down, flare * g2 * (1 + 0.15 * down), flare * g2 * (1 + 0.1 * down), sy * lerp(1, clamp(lap / b.len + 0.12, 0.3, 1), down));
     const pL = push(0, 1) * (1 - down), pR = push(1, 1) * (1 - down);
     pan('skL', hm[0] + side + pL * 0.3, pL + hm[2] * 0.7, rX, flare * g2, flare * g2 * lerp(1, 0.8, down), sy * lerp(1, 0.95, down)); pan('skR', hm[0] - side - pR * 0.3, pR + hm[2] * 0.7, rX, flare * g2, flare * g2 * lerp(1, 0.8, down), sy * lerp(1, 0.95, down));
     // arms
-    const limb = (s: number, H: V3) => { const sh = xform(tor, [s * b.sho, b.shoY * b.T, 0]), h = xform(root, H), dl = norm(dirInto(root, sub(h, sh))), hint = dirOut(root, [s * 0.55, -dl[2] - 0.3, dl[1] - 0.25]), [el, hd2] = joint(sh, h, b.aU, b.aF, hint); S.body(`${n}_armU`, bone(sh, el, b.aU, this.rt!.f)); const fm = bone(el, hd2, b.aF, this.rt!.f); S.body(`${n}_armF`, fm); if (this.who !== 'child') { const y: V3 = norm([fm[4], fm[5], fm[6]]); S.body(n === 'flora' ? 'c_handF' : 'c_hand', basis([fm[0], fm[1], fm[2]], y, [fm[8], fm[9], fm[10]], hd2)); return hd2; } return mad(hd2, norm([fm[4], fm[5], fm[6]]), 0.012); };
-    if (n === 'old' && seat?.kind === 'bench' && !this.hop) { this.stick.p = xform(root, [0.01, 0.02, 0.2]); hlF = [0.016, seat.hip + 0.085, 0.15]; hrF = [0.004, seat.hip + 0.098, 0.15]; }
-    limb(1, hlF); const hand = limb(-1, hrF);
-    if (n === 'old' && (!seat || seat.kind === 'bench') && !this.hop && swim < 0.3) { const top = xform(root, st === 'crank' ? this.stickTop : hlF); S.push('c_stick', bone(mad(this.stick.p, this.rt.u, this.stick.lift), mad(top, this.rt.u, 0.012), 1, this.rt.f)); }
+    const onStick = this.who === 'old' && seat?.kind === 'bench' && !this.hop, wide = onStick ? 1 : cupped, limb = (s: number, H: V3) => { const sh = xform(tor, [s * b.sho, b.shoY * b.T, 0]), h = xform(root, H), dl = norm(dirInto(root, sub(h, sh))), hint = dirOut(root, mix3([s * 0.55, -dl[2] - 0.3, dl[1] - 0.25], [s * 1.2, -0.45, -0.1], wide)) /* (both hands before her: elbows out, or one looks down two wide sleeves and sees a wheel) */, [el, hd2] = joint(sh, h, b.aU, b.aF, hint); S.body(`${n}_armU`, bone(sh, el, b.aU, this.rt!.f)); const fm = bone(el, hd2, b.aF, this.rt!.f); S.body(`${n}_armF`, fm); const y: V3 = norm([fm[4], fm[5], fm[6]]), child = this.who === 'child', hd = child || onStick ? mad(hd2, y, 0.012 + 0.04 * cupped) : hd2, k = child ? 1.5 : 1 /* (it fills the wide sleeve: small in the middle of it, it was the hub of a wheel) */; /* (of a child's no more than the fingers show) */ S.body(e.id === 'flora' ? 'c_handF' : 'c_hand', basis([fm[0] * k, fm[1] * k, fm[2] * k], scale(y, k), [fm[8] * k, fm[9] * k, fm[10] * k], hd)); return hd; };
+    const knob: V3 = [0.008, (seat?.hip ?? 0) + 0.088, 0.128]; if (onStick) { this.stick.p = xform(root, [0.01, 0.02, 0.2]); hlF = [knob[0] + 0.038, knob[1] + 0.004, knob[2] - 0.002]; hrF = [knob[0] - 0.03, knob[1] + 0.018, knob[2] + 0.006]; }
+    const handL = limb(1, hlF), handR = limb(-1, hrF), hand = swap < 0.004 ? handR : mix3(handR, handL, ease(swap));
+    if (this.who === 'old' && (!seat || seat.kind === 'bench') && !this.hop && swim < 0.3) { const top = xform(root, st === 'crank' ? this.stickTop : onStick ? knob : hlF); S.push('c_stick', bone(mad(this.stick.p, this.rt.u, this.stick.lift), mad(top, this.rt.u, 0.012), 1, this.rt.f)); }
 
     // ------------------------------------------------ pole and lantern
     let foot = mad(hand, dirOut(root, pdS), -0.085), dir = dirOut(root, pdS); if (seat?.step) this.stowAt = seat.step; if (stowK > 0.001 && this.stowAt) { foot = mix3(foot, this.stowAt.p, ease(stowK)); dir = slerpDir(dir, this.stowAt.d, ease(stowK)); }
@@ -251,12 +260,14 @@ export class Figure {
       // beside another fire hers pales, as any candle does: two pools of light on one spot drown whoever stands in them. And from far off it never shrinks to less than a spark: hers is the light that moves.
       const k = f * fl * (1 - 0.6 * S.near(c)), u = S.px(c), r = Math.max(0.52, 19 * u), w1 = Math.max(0.16, 15 * u); S.light(c, 2.3, 1.15 * k); S.glow(c, r, (0.4 + 0.3 * smooth(0.52, 1.2, r)) * k); S.flame(c, scale(L, -1), Math.max(0.032, 3 * u), f * fl, this.seed); S.wash(c, w1, (0.4 + 0.6 * smooth(0.16, 0.4, w1)) * f * fl, 0.6 * smooth(0.16, 0.3, w1)); }
 
+    if (this.dipT >= 0) { const o = scoop(time - this.dipT).out; for (let i = 0; i < 7; i++) { const q = o - 0.12 - i * 0.23 - 0.06 * Math.sin(i * 5); if (q > 0 && q < 0.4) { const p = xform(root, [0.02 * Math.sin(i * 2.4), 0, 0]), m = mix3(handL, handR, 0.5 + 0.4 * Math.sin(i * 1.7)); S.push('mm_drop', frame(mad(mad(m, this.rt.u, -0.012 - 2.6 * q * q), sub(p, this.rt.p), 1), this.rt.u, this.rt.f)); } } }
     // ------------------------------------------------ cloth ends
     const windA = scale(cross(this.rt.u, [0.3, 1, 0.2]), 1.1 + 0.9 * noise3(time * 0.7, 3, this.seed)), wind = mad(windA, this.rt.f, 0.7 * noise3(time * 1.3, 9, this.seed)); const tw = this.rt, keep = (lo: number) => (p: V3) => { const q = into(tor, p), y = q[1], rr = y > -0.02 ? (y > b.T ? b.r * 0.98 : b.w0[1] + 0.022) : lerp(b.w0[1] + 0.016, W[1] + 0.012, sat(-y / b.len)) * (y < -b.len ? 0 : 1), d = Math.hypot(q[0], q[2]); let o = p; if (d < rr) { const k = rr / (d || 1); o = xform(tor, d < 1e-4 ? [0, y, -rr] : [q[0] * k, y, q[2] * k]); } const h = dot(sub(o, tw.p), tw.u); return !localFeet && h < lo ? mad(o, tw.u, lo - h) : o; };
     const draw = (c2: Chain, kinds: string[], nrm: V3) => { for (let i = 0; i < c2.n; i++) S.body(kinds[Math.min(i, kinds.length - 1)] ?? '', bone(c2.p[i], c2.p[i + 1], 1, nrm)); }, bk = scale(this.rt.f, -1);
     if (n === 'youth') { this.chains[0].step(xform(tor, [0.032, b.T * 0.97, -0.05]), tw.u, wind, dt, keep(0.012)); this.chains[1].step(xform(tor, [-0.018, b.T * 0.95, -0.054]), tw.u, wind, dt, keep(0.012)); this.chains[2].step(xform(hd, [0, 1.24 * b.r, -1.12 * b.r]), tw.u, wind, dt, keep(0.012)); draw(this.chains[0], ['scarf_a', 'scarf_b', 'scarf_b', 'scarf_b', 'scarf_b', 'scarf_c'], bk); draw(this.chains[1], ['scarf_a', 'scarf_b', 'scarf_b', 'scarf_c'], bk); draw(this.chains[2], ['pony_a', 'pony_b'], bk); }
     else if (n === 'woman') { this.chains[0].step(xform(hd, [0.02, 0.26 * b.r, -1.16 * b.r]), tw.u, add(wind, scale(cross(tw.u, tw.f), 1)), dt, keep(0.012)); this.chains[1].step(xform(hd, [-0.014, 0.2 * b.r, -1.14 * b.r]), tw.u, add(wind, scale(cross(tw.u, tw.f), -1)), dt, keep(0.012)); draw(this.chains[0], ['tail_a', 'tail_b'], bk); draw(this.chains[1], ['tail_a', 'tail_b'], bk); }
-    else if (n === 'flora') { this.chains[0].step(xform(hd, [0.012, 0.42 * b.r, -1.04 * b.r]), tw.u, scale(wind, 0.4), dt, keep(0.012)); draw(this.chains[0], ['braid_a', 'braid_a', 'braid_a', 'braid_a', 'braid_a', 'braid_b'], bk); }
+    else if (n === 'forty') { this.chains[0].step(xform(hd, [0.01, 0.5 * b.r, -1.08 * b.r]), tw.u, scale(wind, 0.6), dt, keep(0.012)); draw(this.chains[0], ['pony_a', 'pony_a', 'pony_a', 'pony_b'], bk); }
+    else if (this.who === 'flora') { this.chains[0].step(xform(hd, [0.012, 0.42 * b.r, -1.04 * b.r]), tw.u, scale(wind, 0.4), dt, keep(0.012)); draw(this.chains[0], ['braid_a', 'braid_a', 'braid_a', 'braid_a', 'braid_a', 'braid_b'], bk); }
     this.fresh = false; this.wasLocal = localFeet; void k01; void DEG; void UP;
   }
   /** Long enough alone, with nothing asked of her, she sits down and watches the sea. Not at eighty-one: that is too far to get up from. */
@@ -274,13 +285,14 @@ export class Figure {
   /** What she is looking at while nothing is asked of her: mostly the moon. */
   private attention(S: Stage, e: Walker, moonUp: number): V3 | null {
     const t = S.time, A = this.att; if (this.held) return this.held; if (this.hush && t > this.cheer) { A.kind = 'done'; A.until = t + 1; return (A.p = this.quiet(t) < BOWED ? this.last3 ?? A.p : this.aloft(S, e)); } if (t < this.eyesT) { const q = this.rt!; A.kind = 'done'; A.until = t; return (A.p = this.eyes === 'moon' ? this.aloft(S, e) : mad(mad(q.p, q.f, 4), q.u, 0.22)) /* (out over it: with her eyes on the water itself her face was gone) */; } if (t > this.cheer && (this.laughT > 0 /* (she has laughed at the moon: she stays with her, however long the page lies there) */ || t - this.cheer < 9) && moonUp > -0.1) { A.kind = 'moon'; A.until = t + 1; }
-    if (S.w.walkers.some((x) => x !== e && x.state === 'light' && (x.doing ?? x.goal?.target) === e.id)) { A.kind = 'friend'; A.until = t + 2.5; } // someone is giving her a light
+    { const m = S.dip(e.id), him = S.pat(e.id); if (m) { A.kind = 'done'; A.until = t + 0.4; return (A.p = m); } if (him) { A.kind = 'done'; A.until = t + 0.4; return (A.p = him.eye); } }
+    if (S.w.walkers.some((x) => x.id !== e.id && x.state === 'light' && (x.doing ?? x.goal?.target) === e.id)) { A.kind = 'friend'; A.until = t + 2.5; } // someone is giving her a light
     if (A.until < t || (A.kind === 'moon' && moonUp < -0.12)) {
-      const o = S.w.walkers.find((x) => x !== e && angle(x.pos, e.pos) * R < 3.2), r = this.rnd() * (o ? 11 : 9); const at = this.rt!.p;
+      const o = S.w.walkers.find((x) => x.id !== e.id && angle(x.pos, e.pos) * R < 3.2), r = this.rnd() * (o ? 11 : 9); const at = this.rt!.p;
       if (r < 5.2 && moonUp > 0.02) { A.kind = 'moon'; A.until = t + 3.5 + this.rnd() * 5; } else if (r < 6.6) { A.kind = 'ahead'; A.until = t + 1.5 + this.rnd() * 2.5; }
       else if (r < 9 || !o) { const d = rotate(this.rt!.f, e.pos, (this.rnd() - 0.5) * 2.4); A.kind = 'far'; A.p = mad(mad(at, d, 4), e.pos, 0.15 + this.rnd() * 0.5); A.until = t + 1.4 + this.rnd() * 2.6; } else { A.kind = 'friend'; A.until = t + 2 + this.rnd() * 3; }
     }
-    if (A.kind === 'friend') { const o = S.w.walkers.find((x) => x !== e); if (o) A.p = scale(o.pos, R + o.alt + 0.5); } if (A.kind === 'moon') A.p = S.moon;
+    if (A.kind === 'friend') { const o = S.w.walkers.find((x) => x.id !== e.id); if (o) A.p = scale(o.pos, R + o.alt + 0.5); } if (A.kind === 'moon') A.p = S.moon;
     return A.kind === 'ahead' ? null : A.p;
   }
   /** Lantern as a damped pendulum on the pole's tip, driven by whatever the tip does. */

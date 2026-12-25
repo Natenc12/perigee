@@ -76,7 +76,7 @@ export const L01: LevelDef = {
   hearth: H.hearth,
   walkers: [{ id: 'ebba', at: H.door, age: 'child' }],
   // h: nothing goes out in the first two chapters; that lesson belongs to the third.
-  lamps: [{ id: 'a', at: lampA, h: 3 }, { id: 'b', at: lampB, h: 3 }, { id: 'c', at: lampC, h: 3 }],
+  lamps: [{ id: 'a', name: 'House lamp', at: lampA, h: 3 }, { id: 'b', name: 'Hut lamp', at: lampB, h: 3 }, { id: 'c', name: 'Bench lamp', at: lampC, h: 3 }],
   // The shell looks from 36° below this. Turned so that home stands up in the picture, the moon hangs clear of the world beside it, and the first road runs down and away from her.
   camera: { at: H.at(16, 16.6), zoom: 0.04, yaw: 25 },
   props: [
@@ -109,12 +109,12 @@ export const L01: LevelDef = {
     { on: 'event:wait', after: 20, hint: 'Drag the moon away from the road.', until: 'moved|lamps:2', unless: 'lamps:2' },
     // The rule, where it is wanted: she stands before the second road, and the moon is over it, in the picture.
     { on: by(shore, 5.6), after: 1, look: { at: gate, zoom: 0.02, secs: 40 } },
-    { on: by(shore, 5.6), after: 2, say: "It's highest right underneath me. If I go and stand at the edge of her sky, it lies down." },
-    { on: by(shore, 5.6), after: 20, hint: 'Drag the moon until the dashed line lies across the road.', until: 'lamp:c|seconds:12', unless: 'lamp:c' },
+    { on: by(shore, 5.6), after: 2, say: "It's highest right underneath me. If I go and stand at the edge of her sky, it lies down.", ring: 16 }, { on: 'lamps:3', ring: 0.01 }, // (what the dashed line is, said while it is brightest; and it is gone from the last picture)
+    { on: by(shore, 5.6), after: 12, hint: 'Drag the moon until the dashed line lies across the road.', until: 'lamp:c|seconds:16', unless: 'lamp:c' },
     { on: by(westAt(26), 2.5), look: { at: gate, zoom: 0.6, secs: 3.4 }, say: 'That gate had a wall once. I took the wall.' },
     { on: 'complete', after: 0.2, say: ['All three.', 'She sat down and watched the sea, as if someone might row in.', 'Nobody did. I could have told her that.'] },
   ],
-  after: [{ to: bench, sit: true }],
+  after: [{ to: bench, sit: true }, { to: go(isle, 232, 7.5), sit: true, face: go(isle, 215, 40) }, { to: H.at(236, 13), sit: true, face: H.at(215, 40) }], // (or wherever else she has lit the last of them)
   closing: { yaw: -33, tilt: 64 }, // from the sea she is watching: her, the gate behind her, and the first lamp through it
   solution: [
     { wait: 6 }, { call: 'a', wait: 20 }, { wait: 5 }, { call: 'b' }, { wait: 7 }, { moon: H.at(E + 180, 60) }, { until: 'lit:b', max: 30 },

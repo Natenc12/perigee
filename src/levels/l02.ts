@@ -1,6 +1,7 @@
-import { V3, go, ll, noise3, slerp, smooth } from '../core/math.ts';
+import { V3, dot, go, ll, noise3, slerp, smooth } from '../core/math.ts';
 import { polyline, type Terrain } from '../sim/terrain.ts';
 import type { LevelDef, PropDef } from '../sim/types.ts';
+import type { World } from '../sim/world.ts';
 import { by, homestead, trail } from './l01.ts';
 
 // The Far Side — teaches: there are two high waters, and between them, a quarter turn from both, runs a ring of low water.
@@ -27,6 +28,9 @@ const paved = (t: Terrain, pts: V3[], w: number) => { const L = polyline(pts, pt
 // Marker posts on the seaward side, wherever there is no island to walk on. Beyond the pines nobody has put any.
 const posts: PropDef[] = [15, 21, 36.5, 43, 74, 80, 95.5, 102].map((b) => ({ kind: 'mooring_post', at: rim(b, wander(b) + 3), rot: b * 37, s: 1.45 }));
 
+/** The rule of the chapter. It is said where it is wanted first, to whoever has her standing before a drowned road; or else on the road that was laid along it. */
+const RULE = 'A quarter of the way round from me, the sea lies down. It makes a ring.', AIM = 'Drag the moon until the dashed ring lies over her road.', stands = (w: World) => w.walkers[0].state === 'wait', /** I am on the other side of the world from her (and the first road is still to be walked) */ away = (w: World) => dot(w.moon.dir, w.walkers[0].pos) < -0.7 && !w.has('lamp:a');
+
 export const L02: LevelDef = {
   id: 'far-side', n: 2, title: 'The Far Side', year: 'Ebba is eight', palette: 'farside', seed: 14,
   terrain(t) {
@@ -47,8 +51,8 @@ export const L02: LevelDef = {
   hearth: H.hearth,
   walkers: [{ id: 'ebba', at: H.at(90, 10), age: 'child' }], // already halfway down to the water; a picture that holds her and a moon on the far side of the world cannot reach much further back than this
   lamps: [
-    { id: 'a', at: go(step, OUT + 90, 2), h: 3 }, { id: 'b', at: go(gate, OUT + 180, 2.2), kind: 'stone', h: 3 }, { id: 'c', at: rim(MILL, 87.6), kind: 'stone', h: 3 },
-    { id: 'd', at: rim(PINES, 87.8), kind: 'stone', h: 3 }, { id: 'e', at: farLamp, h: 3 },
+    { id: 'a', name: 'Pasture lamp', at: go(step, OUT + 90, 2), h: 3 }, { id: 'b', name: 'Arch lamp', at: go(gate, OUT + 180, 2.2), kind: 'stone', h: 3 }, { id: 'c', name: 'Mill lamp', at: rim(MILL, 87.6), kind: 'stone', h: 3 },
+    { id: 'd', name: 'Pine lamp', at: rim(PINES, 87.8), kind: 'stone', h: 3 }, { id: 'e', name: 'Far lamp', at: farLamp, h: 3 },
   ],
   camera: { at: VIEW, zoom: 0, tilt: 38, yaw: 28.3 }, closing: { yaw: 262, zoom: 1.6, tilt: 52, moon: false },   // round to her front, wherever I am: she waves, and from behind nobody would know it
   props: [
@@ -72,9 +76,13 @@ export const L02: LevelDef = {
     { on: 'start', after: 4.6, unless: 'called|moved', look: { at: VIEW, zoom: -0.2, secs: 900 } }, // …and there it stays, moon and all, with a little more sky round it, until somebody does something
     { on: 'start', after: 11, unless: 'called', hint: 'Tap a lamp and she will walk to it.', until: 'called' },
     { on: 'event:wait', after: 0.5, unless: 'moved', look: { at: spoke(4), zoom: 0.175, secs: 300 } }, // her, the gap, and the whole of the moon to take hold of (any nearer the shore, and a phone on its side cannot hold all three)
-    { on: 'event:wait', after: 1.6, unless: 'moved', say: "That's the other high water, on her road. I'm nowhere near it." },
-    { on: 'event:wait', after: 5, unless: 'moved', hint: 'Drag the moon. The dashed ring will show where the sea lies lowest.', until: 'moved' }, // read before the ring is there, and gone when it is
-    { on: by(rim(14), 5.5), say: 'A quarter of the way round from me, the sea lies down. It makes a ring. Somebody put a road on it.', ring: 12 }, // just past the arch: with the road under, that is as far as she gets
+    // (No sooner than there is room for it after the first two: said to somebody who is quick, it would come late, and by then I might well be near.)
+    { on: 'time:12.4', after: 1.6, every: 3, when: (w) => stands(w) && away(w), once: 'far', say: "That's the other high water, on her road. I'm nowhere near it." },
+    // Then the rule, moved or not, with the ring drawn strongly: while I have not stirred it lies along the road that is dry, down there in the same picture. And then what to do with it.
+    { on: 'time:12.4', after: 3, every: 3, when: (w) => stands(w) && (!away(w) || w.has('said:far')), once: 'ring', say: RULE, ring: 16 },
+    { on: 'said:ring', after: 6, unless: 'lamp:b', when: stands, hint: AIM, until: 'lamp' }, { on: 'event:wait', after: 13, every: 20, unless: 'lamp:c', when: (w) => stands(w) && w.has('said:ring'), hint: AIM, until: 'lamp' },
+    { on: by(rim(14), 5.5), once: 'ring', say: RULE, ring: 16 }, // just past the arch: with the road under, that is as far as she gets
+    { on: by(rim(30), 26), when: (w) => w.has('said:ring') && Math.abs(dot(w.moon.dir, home)) > 0.9, say: 'Somebody put a road on the ring.', ring: 12 }, { on: 'lamps:5', ring: 0.01 }, // …when it is so, and can be seen to be: with me over the house, or under it
     { on: by(under, 11.5), unless: 'complete', look: { at: farLamp, zoom: 1.1, tilt: 52, secs: 9 } }, // down beside her before she has lit it: she waves at once
     { on: 'complete', after: 3.2, say: ['She waved tonight.', 'At the lamp, I think.'] },
   ],

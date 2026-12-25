@@ -53,7 +53,7 @@ const shoal = (t: Terrain, a: V3, b: V3) => t.bar([a, b], 9, -0.8, { edge: 5 });
 const GATE = [0, 14], KITCHEN = [34, 47], WATER = [56, 75], WILLOWS = [84, 111], NURSERY = [120, 140];
 export const S5 = 133, b5 = brg(S5), hill = (b: number, d: number) => go(heart, b5 + b, d);
 const FLANK = hill(90, 90), lee = (p: V3) => Math.asin(dot(p, FLANK)) / DEG;   // degrees to the stairs' side of the long bridge
-const court = hill(30, 21.5), STEPS = go(court, 18, 90), bench = go(court, 74, 5.5), pond = go(court, 238, 1), tip = W(-9);
+const court = hill(30, 21.5), STEPS = go(court, 18, 90), bench = go(court, 74, 5.5), pond = go(court, 238, 1), /** where I lie in it, at the end: between the lamp and the edge, right before Flora */ MIRROR = go(pond, 180, 1.4), tip = W(-9);
 const toward = (a: V3, b: V3) => { const n = tangent([0, 1, 0], a), t = tangent([b[0] - a[0], b[1] - a[1], b[2] - a[2]], a); return Math.atan2(dot(t, cross(n, a)), dot(t, n)) / DEG; };
 export const HB = toward(home, tip), HD = angle(home, tip) / DEG;
 
@@ -108,12 +108,12 @@ export const L08: LevelDef = {
     { id: 'long', from: W(S5, -5), to: hill(0, 12.8), angle: 42, w: 2.8 },
   ],
   lamps: [
-    { id: 'gate', at: W(8.5, -4) }, { id: 'kitchen', at: W(41, -4) }, { id: 'water', at: W(69.5, -4), kind: 'stone' }, { id: 'tea', at: hill(50, 3.7) }, { id: 'under', at: pond, kind: 'stone', last: true },
+    { id: 'gate', name: 'Arch lamp', at: W(8.5, -4) }, { id: 'kitchen', name: 'Beehive lamp', at: W(41, -4) }, { id: 'water', name: 'Willow lamp', at: W(69.5, -4), kind: 'stone' }, { id: 'tea', name: 'Hilltop lamp', at: hill(50, 3.7) }, { id: 'under', name: 'Low garden lamp', at: pond, kind: 'stone', last: true },
   ],
   pools: [{ at: pond, r: 2.1, level: SEA }],
   camera: { at: ll(36, 11), zoom: 0 },   // the shell looks from 36° south of this
-  // Afterwards she sits down in the garden that isn't there most of the time, on the bench by the pond; seen from the west, with the rest of the garden up behind her.
-  after: [{ to: bench, sit: true }, { join: { id: 'flora', at: hill(76, 12.4), age: 'child', speed: 1.1 }, to: bench, sit: true }], closing: { yaw: -80, zoom: 1.3 },
+  // Afterwards she sits down in the garden that isn't there most of the time, on the bench by the pond, and Flora at the edge of it has found me in the water; seen from the west, with the rest of the garden up behind them.
+  after: [{ to: bench, sit: true }, { join: { id: 'flora', at: hill(76, 12.4), age: 'child', speed: 1.1 }, to: go(pond, 163, 2.7), face: MIRROR }], closing: { yaw: -80, zoom: 2.1, tilt: 50, with: [{ at: MIRROR, h: 0, r: 0.16 }], mirror: MIRROR },
   props: [
     ...H.props.filter((p) => !['rowboat_old', 'net_rack', 'crate'].includes(p.kind)),
     // home, seventeen years on: she has started planting
@@ -150,7 +150,7 @@ export const L08: LevelDef = {
     { on: 'event:saving', after: 0.3, every: 45, say: 'Not that one yet. It would be out again as soon as I came near.' },
     { on: 'lamps:4', after: 1.4, say: "There's a garden under the garden. That one's for when I'm away." },
     { on: 'lamps:4', after: 2, look: { at: 'under', zoom: 0.45, secs: 4 } },
-    { on: 'complete', after: 0.4, say: ['Flora tried to pick me up out of a puddle.', "She got very wet. She wasn't put off."] },
+    { on: 'complete', after: 0.8, till: (w) => w.walkers.every((x) => !x.goal), say: ['Flora tried to pick me up out of a puddle.', "She got very wet. She wasn't put off."] }, // (when she has got to it)
   ],
   solution: [
     { wait: 6 }, { call: 'gate' }, { wait: 6 }, { moon: W(-4) }, { until: 'lit:gate', max: 20 },

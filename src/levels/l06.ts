@@ -1,5 +1,7 @@
 import { DEG, V3, angle, clamp, cross, dot, go, lerp, ll, mad, noise3, norm, scale, slerp, smooth, tangent } from '../core/math.ts';
 import type { LevelDef, PropDef } from '../sim/types.ts';
+import type { World } from '../sim/world.ts';
+import { cellAt } from '../core/grid.ts';
 import { by, homestead } from './l01.ts';
 
 // The Wreck — teaches: how near she stands is a second hand on the sea. Once round the world westward:
@@ -38,6 +40,12 @@ const HALF = 108, halfway = S(HALF, -16.5), steps = [halfway, S(HALF, -14.4), S(
 const saltings = ll(36, -62), toHome = 100, toRock = 219, S0 = (b: number, d: number) => go(saltings, b, d), lampA = S0(toHome - 34, 6);
 const way = [H.at(WAY, 11.4), H.at(WAY, 15.5), H.at(WAY, 19), H.at(WAY + 2, 27), S0(toHome, 14), S0(toHome, 9)];
 const deep = [S0(toRock, 9), S0(toRock, 13), go(slerp(saltings, rockShore, 0.5), 300, 2.5), K(23, 11), rockShore, K(12, 5)];
+
+const TEN = "Ten years ago there was a light on the water. I'd never seen one, so I came down to look.";
+/** Four of them burn, and the bay is empty from her end of it to the wreck. */
+const BARE = (w: World) => w.litCount > 3 && [92, 76, 60, 44, 28, 14].every((x) => w.wetAt(cellAt(S(x))) < 0.12);
+/** …and she is down there without a light. */
+const DARK = (w: World) => w.litCount > 3 && !w.complete && !w.walkers[0].flame;
 
 export const L06: LevelDef = {
   id: 'the-wreck', n: 6, title: 'The Wreck', year: 'Ebba is seventeen', palette: 'wreck', seed: 42, floor: { h: -1.5, amp: 0.3 },
@@ -86,9 +94,9 @@ export const L06: LevelDef = {
     // The other one lies outside the reef and asks for nothing. The nearest dry land to the wreck is Ebba's own shore, and from there the whole round would have to be walked again: whoever loses her here at the very last is given something that floats.
     { id: 'landing', name: 'Landing', at: S(21.5, 5), to: S(21.5, 8), r: 1.6 }],
   // None of them can be put out: tonight it is enough that the sea comes up round their feet. Hers is kept for last: whatever has been lit in whatever order, it ends there.
-  lamps: [{ id: 'saltings', at: lampA, h: 3 }, { id: 'rock', at: lampB, h: 3 }, { id: 'mole', at: lampC, h: 3 }, { id: 'halfway', at: halfway, h: 3 }, { id: 'signe', at: signe, kind: 'shrine', h: 9, last: true }],
+  lamps: [{ id: 'saltings', name: 'Marsh lamp', at: lampA, h: 3 }, { id: 'rock', name: 'Quay lamp', at: lampB, h: 3 }, { id: 'mole', name: 'Pier lamp', at: lampC, h: 3 }, { id: 'halfway', name: 'Rock lamp', at: halfway, h: 3 }, { id: 'signe', name: 'Reef lamp', at: signe, kind: 'shrine', h: 9, last: true }],
   camera: { at: ll(38, 12), zoom: 0 }, // the shell looks from 36° south of this: her door in the middle, the first lamp on one side of it and the reef on the other. All of the story is in that picture, so the eye need not go anywhere
-  closing: { moon: true, yaw: 0, tilt: 34, first: { moon: true, yaw: 180, tilt: 44, zoom: 1.9, secs: 9.8 } }, // her face in the light of the lamp, while she looks up; then round behind her, to what she is looking at: from high enough that the moon stands clear of the world. (She may have come over the bared sea with the moon at either pole of it: both are counted from there)
+  closing: { moon: true, yaw: 0, tilt: 34, first: { moon: true, yaw: 180, tilt: 44, zoom: 1.9, secs: 12.6 } }, // her face in the light of the lamp, while she looks up; then round behind her, to what she is looking at: from high enough that the moon stands clear of the world. (She may have come over the bared sea with the moon at either pole of it: both are counted from there)
   props: [
     ...H.props,
     // the Saltings: summer grazing, if you count the tides
@@ -126,15 +134,18 @@ export const L06: LevelDef = {
     // Said as she sets out from the end of the mole, and not when she is asked: lit in another order, she may still have the raft to ride, and that wants the moon overhead.
     { on: by(S(168), 3), after: 0.3, unless: 'near:halfway', say: 'As close as I can come. But well to one side of her, this time.' },
     { on: 'call:halfway', after: 34, unless: 'lamp:halfway', hint: 'Drag the moon until the dashed ring lies over her road.', until: 'moved|lamp:halfway|seconds:9' },
-    // Now the bay lies empty, and there it is.
-    { on: 'lamps:4', after: 1.2, unless: 'call:signe', look: { at: G(1, 0), zoom: 0.55, secs: 5.5 } },
-    // It is told on the way there. She has a long way to walk, and it takes as long as the telling: the last of it falls as she comes in through the reef.
-    { on: by(S(93), 10.5), say: ["Ten years ago there was a light on the water. I'd never seen one, so I came down to look.", 'The sea came with me.'] },
+    // Now the bay lies empty, and there it is. From half way between them: her at the one end of the sands and the wreck at the other, and nothing on the road; and there it is told, whether she has been sent or not.
+    { on: 'time:1', after: 0.9, when: BARE, unless: 'lamp:signe', look: { at: S(58, -5), zoom: 0.2, secs: 13 } },
+    { on: 'time:1', after: 2.2, when: BARE, unless: 'lamp:signe', once: 'ten', say: TEN },
+    // The rest of it when she is down there. (And all of it, if it has not been said.)
+    { on: by(S(93), 10.5), once: 'ten', say: TEN }, { on: by(S(93), 10.5), after: 0.4, say: 'The sea came with me.' },
+    // If the sea takes her light on this road. (What is to be done about it is said in every chapter.)
+    { on: 'time:1', after: 0.8, when: DARK, say: 'Not again.' },
     { on: by(S(44), 9), look: { at: G(2, 0), zoom: 0.5, secs: 7 } },
     { on: 'lamp:signe', after: 0.6, say: "Her mother's lantern was still in the bow." },
     // …and then nobody says anything for a while.
     { on: 'complete', after: 6.6, say: 'Ebba looked up for a long time.' },
-    { on: 'complete', after: 12.8, say: "I'd like to tell you I looked back." },
+    { on: 'complete', after: 15.4, say: "I'd like to tell you I looked back." },
   ],
   solution: [
     { wait: 4 }, { call: 'saltings' }, { wait: 6 }, { near: 0 }, { until: 'lit:saltings', max: 30 },

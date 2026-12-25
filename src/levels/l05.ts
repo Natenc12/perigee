@@ -47,6 +47,11 @@ const TERR: [number, number][] = [[14.5, 1.45], [11.2, 1.8], [7.6, 2.2], [4, 2.6
 
 const LOW = K.at(-0.6, -3.1);     // the lamp at the bottom, on the far side from us, where the rim does not hide it
 
+/** Open sea, well inside the first picture in a tall window too, and so far from the bowl (more than 60°) that the first road lies bare, with ten degrees to spare on every side. */
+const AWAY = ll(-34, -6), /** half way between it and the first raft: from over there both are seen, and her, and me */ SEE = slerp(C.at(0), AWAY, 0.5);
+/** The dock, as the last picture has it. */
+const ALL = { at: K.at(-10, -0.8), zoom: 0.9, tilt: 30 };
+
 export const L05: LevelDef = {
   id: 'held-water', n: 5, title: 'Held Water', year: 'Ebba is sixteen', palette: 'locks', seed: 35,
   terrain(t) {
@@ -128,11 +133,11 @@ export const L05: LevelDef = {
   ],
   // h: only the one at the bottom of the Dock can be put out by the sea.
   lamps: [
-    { id: 'cup', at: C.at(13.2, -3.4), h: 3 }, { id: 'pond', at: X.at(-1.6, 1.4), kind: 'shrine', h: 3 }, { id: 'well', at: U.at(25.8, -2.6), h: 3 },
-    { id: 'dock', at: LOW, kind: 'stone' }, { id: 'stack', at: K.at(-20.2, 0.4), h: 3, last: true },
+    { id: 'cup', name: 'Willow lamp', at: C.at(13.2, -3.4), h: 3 }, { id: 'pond', name: 'Town lamp', at: X.at(-1.6, 1.4), kind: 'shrine', h: 3 }, { id: 'well', name: 'Pine lamp', at: U.at(25.8, -2.6), h: 3 },
+    { id: 'dock', name: 'Low lamp', at: LOW, kind: 'stone' }, { id: 'stack', name: 'Rock lamp', at: K.at(-20.2, 0.4), h: 3, last: true },
   ],
   camera: { at: ll(33, 28), zoom: 0 },   // the shell looks from 36° south of this
-  closing: { at: K.at(-11, -0.8), yaw: -20, tilt: 44, zoom: 1.1 },   // she and the last lamp in front, and across the raft the whole round of the bowl with the other one dry in it, the sea standing about it as far as the edge of the world
+  closing: { at: K.at(-11, -0.8), with: [{ at: K.at(-9.1), h: 0.2, r: 0.88 }], yaw: 40, tilt: 50, zoom: 1.1 },   // she and the last lamp in front, and across the raft the wall she mended, both arms of it, and behind that the dry bowl with the other one in it; the sea standing about it as far as the edge of the world
   props: [
     ...H.props,
     // the rock behind the Cup
@@ -161,8 +166,9 @@ export const L05: LevelDef = {
   after: [{ to: K.at(-18.4, 1.6), sit: true, face: dock }],   // she sits down by the last one and looks across at the bowl
   beats: [
     { on: 'start', after: 0.6, say: ['The sea forgets me the moment I look away.', 'But cup it in stone and it stays where I left it.'] },
-    { on: 'start', after: 9, unless: 'moved', hint: 'Drag the moon away, and watch the raft.', until: 'moved|lamp:cup' },
-    { on: 'event:wait', after: 16, unless: 'lamp:cup', hint: 'Drag the moon well away. She can cross when the road is dry.', until: 'lamp:cup|seconds:14' },
+    { on: 'start', after: 9, unless: 'moved', hint: 'Drag the moon over the open sea, far from the bowl, and her road falls dry.', mark: AWAY, until: 'lamp:cup' }, // (where that is, ringed: and the hand on the page goes there, if it can be reached from where I hang)
+    { on: 'start', after: 7.6, unless: 'called|moved', look: { at: SEE, zoom: 0, secs: 300 } }, { on: 'event:wait', after: 0.5, unless: 'moved|lamp:cup', look: { at: SEE, zoom: 0, secs: 300 } }, // her, me, the road, and the place I am wanted at, before the words are about it
+    { on: 'event:wait', after: 5, every: 20, unless: 'lamp:cup', when: (w) => w.walkers[0].state === 'wait', hint: 'Drag the moon over the open sea, far from the bowl, and her road falls dry.', mark: AWAY, until: 'lamp:cup' },
     { on: by(C.at(0), 3), say: "It's the nearest I've come to giving anybody anything." },
     { on: 'lamp:cup', after: 1.2, unless: 'lamp:pond', look: { at: works, zoom: 0.8, secs: 3.5 } },
     { on: by(X.at(20), 3.5), after: 5, unless: 'lamp:pond', hint: 'Drag the moon over this bowl and it fills.', mark: X.at(14.5), until: 'moved|lamp:pond' },   // (there are three of them in sight, and she stands before this one)
@@ -173,14 +179,16 @@ export const L05: LevelDef = {
     { on: by(U.at(9.6, -3.4), 8), when: (w) => w.walkers[0].goal?.target === 'weir', unless: 'sluice:weir', look: { at: U.at(12.6, -0.6), zoom: 1.15, tilt: 24, secs: 9.5 } },
     { on: 'sluice:weir', after: 7, unless: 'lamp:well', hint: 'Tap the lamp and she will go on.', until: 'called|lamp:well|seconds:14' },
     { on: 'lamp:well', after: 1, unless: 'lamp:dock', look: { at: dock, zoom: 0.8, secs: 3.5 } },
-    { on: by(dock, 9.6), after: 6.6, unless: 'call:gate|sluice:gate', look: { at: 'gate', zoom: 1.3, secs: 12 } },
+    // The whole of it, as the last picture has it: the bowl with the lamp under water, the gate and its wheel, the raft, and the lamp on the stack beyond it. As she comes; again while it runs out; and whenever the gate is what matters.
+    { on: by(dock, 9.6), after: 0.6, unless: 'sluice:gate', look: { ...ALL, secs: 14 } },
     { on: by(dock, 9.6), after: 7, unless: 'call:gate|sluice:gate', hint: 'Tap the wheel to let the water out.', until: 'call:gate' },
+    { on: 'sluice:gate', after: 0.1, unless: 'lamp:dock', look: { ...ALL, secs: 9 } },
     { on: 'sluice:gate', after: 10, unless: 'lamp:dock', hint: 'Tap the lamp and she will go on.', until: 'called|lamp:dock|seconds:14' },
     // the stack is kept for last: nobody can float her over to it but me, and I am the sea the gate is there to shut out
     { on: 'event:refuse', every: 30, after: 0.3, say: 'She does the far one last. It\'s a rule of hers.' },
     { on: 'lamp:dock', after: 0.6, say: ['That one sits below high water.', "I'd want the gate shut, if I were her. I'd shut it on me."] },
-    { on: 'lamp:dock', every: 4, after: 2, look: { at: 'gate', zoom: 0.7, secs: 5 } },
-    { on: 'event:douse', every: 20, after: 0.6, say: 'That was me. I let myself in.', look: { at: 'gate', zoom: 0.5, secs: 3.5 } },
+    { on: 'lamp:dock', every: 4, after: 0.6, unless: 'complete', look: { ...ALL, secs: 8 } },
+    { on: 'event:douse', every: 20, after: 0.6, say: 'That was me. I let myself in.', look: { ...ALL, secs: 5 } },
     { on: 'event:douse', every: 20, after: 14, unless: 'complete', hint: 'Tap the wheel to open or shut the gate.', until: 'called' },
     { on: 'complete', after: 0.8, say: ['Most winters I take a stone or two off that wall.', 'She put the stones back one higher than she found them.'] },
   ],

@@ -47,6 +47,8 @@ const LEDGE = [by(H.at(WELL[0], 8.7), 1.8), by(H.at(WELL[0], 5.8), 1.9)].join('|
 const FRONT = Yd(GATE, 12), against = (w: World) => w.water.surfaceAt(FRONT) > YARD - 0.1;
 // Who is where, for the prompts: waiting to be lifted; in the yard; and whether somebody can still get to the wheel.
 const open = (w: World) => w.sluices[0].open, yard = (at: V3, r = RIN + 0.8) => angle(at, H.at(YX, YY)) < r * DEG, inYard = (w: World, id: string) => w.walkers.some((x) => x.id === id && yard(x.pos)), onDeck = (w: World, /** or before it, up on the quay; or by the other one */ top = 9) => w.walkers.some((x) => x.state !== 'walk' && !x.vessel && (w.rafts[0].cells.includes(x.on) || angle(x.pos, H.at(LIFT[0], 14)) < (x.state === 'wait' ? 4.6 : 1.6) * DEG || (top > 1 && [8.7, 5.8].some((y) => angle(x.pos, H.at(WELL[0], y)) < 1.9 * DEG))) && x.alt < top);
+/** On the lower raft, and sent to the wheel: from down there it is only to be had by way of the green. */
+const forWheel = (w: World) => w.walkers.some((x) => x.state === 'wait' && w.rafts[0].cells.includes(x.on) && (x.goal?.then?.target ?? x.goal?.target) === 'gate');
 const atWheel = (w: World, id: string) => w.walkers.some((x) => x.id === id && w.canWalk(x, w.sluices[0].at));
 
 const P = (kind: string, at: V3, rot: number | V3 = 0, o: Partial<PropDef> = {}): PropDef => ({ kind, at, rot, ...o });
@@ -155,12 +157,15 @@ export const L12: LevelDef = {
     { on: 'time:5', every: 30, when: lasting(5, (w) => against(w) && w.walkers.some((x) => x.state === 'wait' && x.goal?.target === 'gate' && angle(x.pos, w.sluices[0].at) < 5 * DEG)), hint: 'The sea stands against the gate. Drag the moon away from the town, and it can be opened.', until: 'moved|sluice:gate' },
     { on: 'lamp:bell', after: 1, unless: 'complete', say: 'They used to ring that bell for high water. That autumn it would never have stopped.' },
     { on: 'lamp:quay', after: 1.2, unless: 'complete', say: 'Everybody said that quay was built too high. Then I came closer.' },
+    // The scale: what it is good for, said once, when somebody has pulled it down and sees nothing come of it.
+    { on: 'time:5', after: 0.6, unless: UP, when: (w) => w.moon.nearTarget > 0.92, say: "The nearer I am, the higher I lift the sea. But only where I'm standing." },
     // The lower raft. What a high sea would do as things are, before anything else; and what to do, for whoever has stood there for a while.
     ...['Ebba', 'Flora'].map((n) => ({ on: 'time:5', every: 25, when: lasting(1, (w: World) => open(w) && onDeck(w) && inYard(w, n.toLowerCase())), hint: `Send ${n} out of the yard first. The gate is open, and high water would fill it.`, until: 'sluice:gate|called|seconds:12' })),
     ...['Flora', 'Ebba'].map((n) => ({ on: 'time:5', every: 25, when: lasting(1, (w: World) => open(w) && onDeck(w) && !inYard(w, 'ebba') && !inYard(w, 'flora') && w.lamps[1].lit && atWheel(w, n.toLowerCase())), hint: `Send ${n} to shut the gate first. High water would fill the yard.`, until: 'call:gate|sluice:gate|seconds:12' })),
-    { on: 'time:5', every: 30, when: lasting(15, (w) => onDeck(w, 0.6) && w.water.surfaceAt(FRONT) < 0.6 && !w.walkers.some((x) => inYard(w, x.id) || (open(w) && atWheel(w, x.id)))), hint: 'The raft lies too low. Drag the moon over the town, and the sea lifts it.', until: 'moved|seconds:12' },
+    { on: 'time:5', every: 20, when: lasting(4, (w) => forWheel(w) && w.rafts[0].alt < 0.6 && !(open(w) && w.walkers.some((x) => inYard(w, x.id) || atWheel(w, x.id)))), hint: 'Only the raft goes up to the wheel. Drag the moon over the town, and the sea lifts it.', until: 'moved|seconds:14' },
+    { on: 'time:5', every: 30, when: lasting(15, (w) => onDeck(w, 0.6) && !forWheel(w) && w.water.surfaceAt(FRONT) < 0.6 && !w.walkers.some((x) => inYard(w, x.id) || (open(w) && atWheel(w, x.id)))), hint: 'The raft lies too low. Drag the moon over the town, and the sea lifts it.', until: 'moved|seconds:12' },
     // The last step. The prompt goes when anybody is sent anywhere else, and comes round again only while somebody still stands there.
-    { on: LEDGE, after: 0.5, unless: UP, say: ["The last step is higher than I've ever lifted anybody.", "I'd have to come right down."] },
+    { on: LEDGE, after: 0.5, unless: UP, say: ["The last step is higher than I've ever lifted anybody.", "I'd have to stand right over it, and as near as I can."] },   // ("come right down" was taken for the scale alone, which stood at near already)
     { on: LEDGE, after: 0.7, every: 16, unless: UP, when: (w) => !open(w), hint: 'Bring the moon closer, right over the raft.', until: 'called|' + UP },
     { on: 'all-lit', after: 5, unless: 'complete', look: { at: 'finish', zoom: 0.35, secs: 4 }, say: "All seven. But they weren't both up the hill." },
     { on: 'all-lit', after: 8, unless: 'complete', hint: 'Send Ebba and Flora to the top of the hill.', until: 'complete' },

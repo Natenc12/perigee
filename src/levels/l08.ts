@@ -149,7 +149,7 @@ export const L08: LevelDef = {
     ...([[W(110), 'nursery'], [W(S5, -4.2), 'long']] as [V3, string][]).map(([p, at]) => ({ on: by(p, 2.2), after: 0.9, unless: 'lamp:tea', look: { at, zoom: 0.15, secs: 30 } })),
     { on: 'event:saving', after: 0.3, every: 45, say: 'Not that one yet. It would be out again as soon as I came near.' },
     { on: 'lamps:4', after: 1.4, say: "There's a garden under the garden. That one's for when I'm away." },
-    { on: 'lamps:4', after: 2, look: { at: 'under', zoom: 0.45, secs: 4 } },
+    { on: 'lamps:4', after: 2, look: { at: 'under', zoom: 0.2, secs: 4 } }, // (from no nearer: it is for when I am away, and there has to be room to go there)
     { on: 'complete', after: 0.8, till: (w) => w.walkers.every((x) => !x.goal), say: ['Flora tried to pick me up out of a puddle.', "She got very wet. She wasn't put off."] }, // (when she has got to it)
   ],
   solution: [

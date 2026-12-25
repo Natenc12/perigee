@@ -6,11 +6,16 @@ import { STEP, type Lamp, type World } from '../sim/world.ts';
 import type { HudState } from './api.ts';
 import { type Lens, type Trip, atRim, beyond, hold, lens, onWorld, out, pass, place, pulled, roll, sight, spot, tug } from './drag.ts';
 import type { Game } from './game.ts';
+import type { Guide } from './guide.ts';
+import type { Renderer } from '../render/renderer.ts';
 import { Marks } from './marks.ts';
 
 const NAMES: Record<string, string> = { ebba: 'Ebba', flora: 'Flora' }, NTH = 'First Second Third Fourth Fifth Sixth Seventh Eighth Ninth Tenth Eleventh Twelfth'.split(' ');
 /** Something she can be sent to, as an upright of some thickness: from `lo` to `hi` above the sphere's surface, `half` to either side. `last`: gives way to its neighbours. */
 interface Thing { id: string; at: V3; lo: number; hi: number; half: number; last: number }
+/** A picture that has been: through what lens, what stood in it, the marks on it, the moon, and the ring of the help. */
+interface Snap { t: number; L: Lens; T: Thing[]; M: Renderer['fx']['shown']; moon: ReturnType<Hands['moonSight']>; ring: Guide['ring'] }
+/** s: what was under the finger so long ago is what it means */ const LATE = 0.6;
 const HALF: Record<string, number> = { post: 0.13, stone: 0.17, shrine: 0.2, light: 0.4 };
 
 export class Hands {
@@ -23,9 +28,14 @@ export class Hands {
   private get touch() { return this.g.input.last === 'touch'; }
   /** The last act: nothing here can be picked, named or pointed at until the title comes round again. */
   get aside() { const F = this.g.finale; return !!F && F.running && F.phase !== 'letgo'; }
-  reset() { this.dragging = this.turning = this.afar = this.swing = this.side = false; this.sent = this.seen = null; this.slip = [0, 0]; this.give = 0; this.far = 1; if (this.swell !== 1) { this.swell = 1; this.g.r.moonSize = this.own; } this.choice = null; this.order = []; this.at = null; this.over = null; this.led = 0; this.under_ = null; this.strain = 0; this.marks.clear(); }
+  reset() { this.dragging = this.turning = this.afar = this.swing = this.side = false; this.past = []; this.pressed = this.dark = null; this.sent = this.seen = null; this.slip = [0, 0]; this.give = 0; this.far = 1; if (this.swell !== 1) { this.swell = 1; this.g.r.moonSize = this.own; } this.choice = null; this.order = []; this.at = null; this.over = null; this.led = 0; this.under_ = null; this.strain = 0; this.marks.clear(); }
   /** Somebody else is being sent now: what was chosen for the one before, and the order it was gone through in, mean nothing to her. */
   forget() { this.choice = null; this.order = []; this.orderT = 0; this.fresh = 2.5; }
+  /** What there was to be seen in the last moments, the latest last. The picture turns by itself now and then, and a finger that has already set out comes down where something was: that is what it means. (Not while the hand itself turns it.) */
+  private past: Snap[] = []; /** …from the instant a press came down backwards */ private pressed: Snap[] | null = null;
+  private snap(): Snap { const g = this.g, L = this.lens; return { t: g.time, L, T: g.world.complete && g.mode === 'play' ? [] : this.things(), M: g.r.fx.shown.slice(), moon: this.moonSight(L), ring: g.guide.ring }; }
+  private keep() { const P = this.past, t = this.g.time; if (!this.g.inPlay || this.turning || this.dragging) { P.length = 0; return; } if (P.length && t - P[P.length - 1].t < 0.07) return; P.push(this.snap()); while (P[0].t < t - LATE) P.shift(); }
+  press(x: number, y: number) { void x; void y; this.pressed = this.g.inPlay ? [...this.past.filter((s) => s.t > this.g.time - LATE), this.snap()].reverse() : null; }
   /** In the hand, or let go of, and the sea still on its way after her: some chapters are slow. */
   get moving() { return this.dragging || this.idle < 0.35 || !!this.sent; }
   /** Under the finger itself, and not on a string. */
@@ -70,8 +80,8 @@ export class Hands {
   /** What is touched is what moves. The moon, by her disc, or by the sign that stands in for her at the edge: she is under that finger from then on. The world: it turns, and the sea is left in peace. The sky
    *  belongs to her: she goes as the hand goes, on a string that is drawn, and it is wound in a little with every movement, so that in the end she is under it. */
   dragStart(x: number, y: number) {
-    const g = this.g, w = g.world; if (g.finale?.locked) return; const mark = !!document.elementFromPoint(x, y)?.closest('.away:not(.her)'); [x, y] = this.canvasXY(x, y); this.over = null; const L = this.lens, s = this.moonSight(L), disc = this.onMoon(s, x, y);
-    if ((this.turning = !disc && !mark && (atRim(L, R, x, y, this.touch ? 20 : 9) || !!this.surface(x, y) || !!this.thingAt(x, y)))) return; /* (a hill or a lamp that stands against the sky stands on the world) */ this.dragging = true; this.sent = null; this.finger = [x, y]; const seen = s.z > 0.5 && !s.covered && s.outside < 0; this.afar = !disc && !mark && seen;
+    const g = this.g, w = g.world; if (g.finale?.locked) return; const mark = !!document.elementFromPoint(x, y)?.closest('.away:not(.her)'); [x, y] = this.canvasXY(x, y); this.over = null; const L = this.lens, s = this.moonSight(L), disc = this.onMoon(s, x, y), late = !disc && !mark && !!this.pressed?.some((q) => !q.moon.covered && this.onMoon(q.moon, x, y)); /* (she was here a moment ago: she comes to the hand as she does when her sign is taken) */ this.pressed = null;
+    if ((this.turning = !disc && !mark && !late && (atRim(L, R, x, y, this.touch ? 20 : 9) || !!this.surface(x, y) || !!this.thingAt(x, y)))) return; /* (a hill or a lamp that stands against the sky stands on the world) */ this.dragging = true; this.sent = null; this.finger = [x, y]; const seen = s.z > 0.5 && !s.covered && s.outside < 0; this.afar = !disc && !mark && !late && seen;
     this.grip = disc || this.afar ? [s.x - x, s.y - y] : [0, 0]; if (disc || this.afar) w.steer(w.moon.dir); this.trip = { back: (this.side = beyond(L, w.moonR, w.moon.dir)), in: 0, over: 0 };
     { const d = s.disc + 8, u = x - this.vw / 2, v = y - this.vh / 2, l = Math.hypot(u, v) || 1; this.slip = disc || this.afar ? [0, 0] : s.z > 0.5 ? [clamp(s.x, -d, this.vw + d) - x, clamp(s.y, -d, this.vh + d) - y] : [(u / l) * 2 * d, (v / l) * 2 * d]; } // (from as far out as she can just not be seen)
   }
@@ -103,7 +113,7 @@ export class Hands {
   parted(): [number, number, number] { const o = this.gone, f = this.flew, [x, y] = this.finger; this.gone = this.flew = 0; return [o, Math.max(Math.min(1, this.give / (0.6 * this.lens.pin)), !this.dragging || onWorld(this.lens, R, x, y) ? 0 : 1 - smooth(16, 44, Math.min(x, this.vw - x, y, this.vh - y))), f]; }
   /** Keys and sticks, held; and the weight she has under any hand. Once per frame. */
   hold(dt: number) {
-    this.onward(dt); const g = this.g, w = g.world, i = g.input, mx = i.moon.x, my = i.moon.y, m = Math.min(1, Math.hypot(mx, my)), top = w.def.moon.speed ?? 1.5; this.idle += dt; this.orderT -= dt; this.fresh -= dt;
+    this.keep(); this.onward(dt); const g = this.g, w = g.world, i = g.input, mx = i.moon.x, my = i.moon.y, m = Math.min(1, Math.hypot(mx, my)), top = w.def.moon.speed ?? 1.5; this.idle += dt; this.orderT -= dt; this.fresh -= dt;
     if (g.finale?.phase === 'letgo' && m > 0.02) { // at the very end a key is a hand like any other: over the rim she would only come round to the front, and what is asked for is that she goes
       const s = this.moonSight(this.lens), r = s.disc, v = 0.3 * Math.min(this.vw, this.vh) * dt, dx = mx * v, dy = -my * v; if (!this.push) { this.finger = [s.x, s.y]; this.grip = [0, 0]; this.trip = { back: beyond(this.lens, w.moonR, w.moon.dir), in: 0, over: 0 }; } this.push = 1; const [x, y] = this.finger; this.part(dx, dy); pulled(this.lens, this.trip, x, y, dx, dy);
       this.finger = [clamp(x + dx, Math.min(r, x), Math.max(this.vw - r, x)), clamp(y + dy, Math.min(r, y), Math.max(this.vh - r, y))]; /* (it would push her out of the picture, and nobody would see her go) */ w.steer(this.follow()); this.idle = 0;
@@ -164,10 +174,10 @@ export class Hands {
   /** A hill between the eye and it: it can still be meant, but what stands in front comes first. */
   private behindHill(t: Thing, v: V3) { const w = this.g.world, d = norm(v), p = scale(t.at, R + t.hi); for (let s = 0.3; s < 3.4; s += 0.3) { const q = mad(p, d, -s), r = Math.hypot(...q); if (w.terrain.height(scale(q, 1 / r)) + R > r) return true; } return false; }
   /** The thing drawn at a point of the canvas: anywhere on it from foot to lantern, a little beside it, and never less than a fingertip's width. */
-  private thingAt(x: number, y: number): Thing | null {
-    const L = this.lens, slack = this.touch ? 27 : 14; let best: Thing | null = null, low = 1.2;
-    for (const t of this.things()) {
-      const { a, b, px, seen, v } = this.stand(L, t); if (!seen) continue; const ux = b[0] - a[0], uy = b[1] - a[1], k = clamp(((x - a[0]) * ux + (y - a[1]) * uy) / Math.max(1e-6, ux * ux + uy * uy), 0, 1), d = Math.hypot(a[0] + ux * k - x, a[1] + uy * k - y), wide = t.half * px, out = (d - wide) / slack; if (out > 1) continue;
+  private thingAt(x: number, y: number, L = this.lens, T = this.things(), M = this.g.r.fx.shown): Thing | null {
+    const slack = this.touch ? 27 : 14; let best: Thing | null = null, low = 1.2;
+    for (const t of T) {
+      const { a, b, px, seen, v } = this.stand(L, t); if (!seen) continue; const ux = b[0] - a[0], uy = b[1] - a[1], k = clamp(((x - a[0]) * ux + (y - a[1]) * uy) / Math.max(1e-6, ux * ux + uy * uy), 0, 1), m = M.find((q) => q.id === t.id && !q.off), e = m ? Math.hypot(m.x - x, m.y - y) : 1e9 /* (its mark may have stepped aside for another) */, D = Math.hypot(a[0] + ux * k - x, a[1] + uy * k - y), d = Math.min(D, e), wide = t.half * px, out = Math.min((D - wide) / slack, m ? (e - m.r) / (0.5 * slack) : 9); if (out > 1) continue;
       const s = Math.max(0, out) * 0.7 + t.last * 0.6 + (0.2 * d) / (wide + slack) + (this.behindHill(t, v) ? 0.25 : 0); if (s < low) { low = s; best = t; }
     }
     return best;
@@ -189,18 +199,27 @@ export class Hands {
   /** Four answers: ground she can go to (a ring on it), a thing (a ring closes round it), a lamp kept for later (the ring shakes its head), nothing (a small ring, and it is gone). */
   tap(x: number, y: number) {
     const g = this.g, w = g.world, fx = g.r.fx; if (this.aside) return; this.choice = null; this.order = [];
+    const [X, Y] = this.canvasXY(x, y), S = this.pressed ?? [this.snap()], done = w.complete && g.mode === 'play'; this.pressed = null;
     // The help has put a ring round the place she should go to. Whoever taps the ring means that, whatever else lies under the finger.
-    { const ring = g.guide.ring; if (ring && !(w.complete && g.mode === 'play')) { const [X, Y] = this.canvasXY(x, y), q = place(this.lens, scale(ring.at, R + w.terrain.height(ring.at) + 0.3)); if (q[2] > 0.3 && Math.hypot(q[0] - X, q[1] - Y) < (this.touch ? 27 : 21)) { if (typeof ring.to === 'string') this.send(ring.to); else w.call(ring.to); return; } } }
-    const done = w.complete && g.mode === 'play', u = done ? { id: undefined, at: this.surface(...this.canvasXY(x, y)) } : this.under(x, y), at = u.at;
-    if (!done && !u.id && (!at || !this.everDry(at))) { const l = this.darkNear(...this.canvasXY(x, y)); if (l) return this.send(l); } // (nothing else there: then it was the lamp beside it)
-    if (!at) { this.marks.miss(...this.canvasXY(x, y)); g.audio.ui('miss'); return; }
+    { const ring = g.guide.ring; if (ring && !done) for (const s of S) { const q = place(s.L, scale(ring.at, R + w.terrain.height(ring.at) + 0.3)); if (s.ring?.to === ring.to && q[2] > 0.3 && Math.hypot(q[0] - X, q[1] - Y) < (this.touch ? 27 : 21)) { if (typeof ring.to === 'string') this.send(ring.to); else w.call(ring.to); return; } } }
+    // What was there when the finger came down, or a moment before; and a mark at the edge of the world, that stands for something behind it.
+    for (const s of S) { const t = this.thingAt(X, Y, s.L, s.T, s.M), o = this.offAt(X, Y, s.M, !!t); if (o) return this.go(o); if (t) return this.send(t.id); }
+    const u = done ? { id: undefined, at: this.surface(X, Y) } : this.under(x, y), at = u.at;
+    if (!done && !u.id && (!at || !this.everDry(at))) { const l = this.darkNear(X, Y); if (l) return this.send(l); } // (nothing else there: then it was the lamp beside it)
+    if (!at) { this.marks.miss(X, Y); g.audio.ui('miss'); return; }
     if (u.id) return this.send(u.id); if (done || !this.everDry(at)) { fx.ripple(at, 'miss'); g.audio.ui('miss'); return; }
-    const l = this.besideDark(at); if (l) this.send(l.id); else w.call(at);
+    const l = this.besideDark(at)?.id ?? this.amiss(X, Y, at); if (l) this.send(l); else w.call(at);
   }
+  /** The mark at the edge of the world under a point: on it, or, with nothing else there, a little beside it. */
+  private offAt(x: number, y: number, M: Snap['M'], other: boolean): string | null { let id: string | null = null, low = other ? 0 : this.touch ? 14 : 7; for (const q of M) if (q.off) { const d = Math.hypot(q.x - x, q.y - y) - q.r; if (d < low) { low = d; id = q.id; } } return id; }
+  /** Something that cannot be seen has a mark that can, and that was pressed: she goes there, and the world turns with her. A lamp that burns, and that the sea is about to put out, is only shown. */
+  go(id: string) { const g = this.g, w = g.world; if (w.complete && g.mode === 'play') return; if (w.lamps.some((l) => l.id === id && l.lit)) { g.findLamp(id); g.audio.ui('hit'); } else this.send(w.walkers.some((q) => q.id === id) ? '@' + id : id); }
   /** A dark lamp within a few steps of the place: whoever points there means the lamp, or she would stand beside it with her flame and do nothing. */
   private besideDark(at: V3): Lamp | null { const w = this.g.world; let best: Lamp | null = null, d = 1.1 / R; for (const l of w.lamps) if (!l.lit && !w.saved(l)) { const a = angle(l.at, at); if (a < d) { d = a; best = l; } } return best; }
-  /** The dark lamp nearest to a point of the canvas, no more than a thumb's width off. */
-  private darkNear(x: number, y: number): string | null { const w = this.g.world, L = this.lens; let best: string | null = null, d = 50; for (const t of this.things()) { const l = w.lamps.find((q) => q.id === t.id); if (!l || l.lit || w.saved(l)) continue; const { a, b, seen } = this.stand(L, t); if (!seen) continue; const e = Math.min(Math.hypot(a[0] - x, a[1] - y), Math.hypot(b[0] - x, b[1] - y), Math.hypot((a[0] + b[0]) / 2 - x, (a[1] + b[1]) / 2 - y)); if (e < d) { d = e; best = t.id; } } return best; }
+  /** A tap that has just missed a dark lamp: nearer to it than to anything else, on ground from where she could walk over to it now, by no long way. She is as well off there, and lights it. (A place that the sea, a wall or a cliff parts from the lamp is a place of its own, and so is any, while she has no fire to bring.) */
+  private amiss(x: number, y: number, at: V3): string | null { const w = this.g.world, id = w.walkers[w.active].flame ? this.darkNear(x, y, this.touch ? 64 : 44, true) : null, l = w.lamps.find((q) => q.id === id); if (!l || w.wetAt(cellAt(at)) > 0.05) return null; const r = w['walk'](cellAt(at), l.cell, 0.55); return r.reached && r.cost < 0.8 + 1.6 * R * angle(at, l.at) ? l.id : null; }
+  /** The dark lamp nearest to a point of the canvas, no more than a thumb's width off. `only`: and nothing else is nearer. */
+  private darkNear(x: number, y: number, d = 50, only = false): string | null { const w = this.g.world, L = this.lens; let best: string | null = null; for (const t of this.things()) { const l = w.lamps.find((q) => q.id === t.id), other = !l || l.lit || w.saved(l); if (other && !only) continue; const { a, b, px, seen } = this.stand(L, t); if (!seen) continue; let e = Math.min(Math.hypot(a[0] - x, a[1] - y), Math.hypot(b[0] - x, b[1] - y), Math.hypot((a[0] + b[0]) / 2 - x, (a[1] + b[1]) / 2 - y)); if (other) e -= t.half * px; if (e < d) { d = e; best = other ? null : t.id; } } return best; }
   /** Send her to a thing, or say why not. */
   private send(id: string) {
     const g = this.g, w = g.world; if (id[0] === '@') { const q = w.walkers.find((e) => e.id === id.slice(1)); if (q) { g.selectWalker(q.id); g.r.fx.ripple(q.pos, 'hit', q.id); g.audio.ui('hit'); } return; }
@@ -250,7 +269,14 @@ export class Hands {
   /** The same of the one the player is with. */
   strayed(): HudState['herAway'] { const g = this.g, w = g.world; return this.aside || (w.complete && g.mode !== 'free') ? null : g.dir.strayed(w, this.dragging || g.guide.showing ? 2 : 0.5); /* (a hand passes over her now and then, and the help may have to look elsewhere for a moment) */ }
   /** …and of the lamp that is next, when there is none to be seen that could be lit. */
-  ahead() { const g = this.g; return this.aside || this.dragging || g.guide.showing ? null : g.dir.ahead(g.world); }
+  ahead(): HudState['ahead'] {
+    const g = this.g, w = g.world, D = g.dir, fx = g.r.fx, find = (id: string | null) => w.lamps.find((l) => l.id === id && !l.lit && !w.saved(l)); if (this.aside) return null;
+    // One that has just been pointed out, because it is next or because it has gone out, and cannot be seen: it has its sign at once, and keeps it until it has been in the picture. Somebody on her way elsewhere is not told twice.
+    const b = find(fx.beckon); if (b) this.dark = b.id; const l = find(this.dark); if (!l || fx.sees(l) || w.walkers.some((x) => (x.goal?.then ?? x.goal)?.target === l.id)) this.dark = null; if (this.dragging || g.guide.showing) return null; const n = l && this.dark && (b || !w.walkers[w.active].goal) ? l : null, C = g.coming, look = D['look'];
+    if (!n || w.complete || !g.inPlay || D['held'] > 0 || (look && !look.keep) || D['search'] || (C && fx.sees(n, C))) this.darkT = g.time; /* (the picture is on its way there, or has something to show first) */ else if (g.time - this.darkT > 0.3) { const p = scale(n.at, R + n.ground + 0.6), e = g.cam.eye; return D['mark'](p, dot(norm(p), norm(e)) < R / Math.hypot(...e), n.id); }
+    const a = n ? null : D.ahead(w), q = a && find(a.id); return q && !fx.sees(q) ? a : null; // (what can be seen needs no sign to it)
+  }
+  /** a dark lamp that has been pointed out and not been seen yet */ private dark: string | null = null; private darkT = 0;
   /** The name of what is pointed at, or chosen, hung on the thing itself; and the marks of the hand. Once per frame. */
   point(dt: number): HudState['hover'] {
     const g = this.g, w = g.world, c = g.canvas.style, keys = g.input.last === 'keys' || g.input.last === 'pad', off = this.aside || g.mode === 'ending', live = g.inPlay && !g.paused && !off; this.atT += dt; let cur = off || (live && keys) || (g.bared && this.atT > 1.5 && !this.dragging) ? 'none' : this.dragging || this.turning ? 'grabbing' : g.mode === 'title' && this.idler ? 'grab' : 'default', name: HudState['hover'] = null; const L = this.lens; this.marks.calm = g.dir.calm;

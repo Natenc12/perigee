@@ -23,6 +23,7 @@ export interface Host {
   selectWalker(id: string): void;
   /** Turn the world to a lamp (its mark in the counter was pressed), or to the moon (her marker was pressed). */
   findLamp(id: string): void; findMoon(): void; /** …or back to the one the player is with (the sign that stands in for her was pressed). */ findHer?(): void;
+  /** Send the one the player is with to a lamp that cannot be seen (the sign that stands in for it was pressed), and turn the world to it. */ goTo?(id: string): void;
   /** What the player last used: prompts are worded and drawn for it. */ readonly device: 'mouse' | 'touch' | 'keys' | 'pad';
   /** The pause menu's way to a picture with nothing printed over it. */ alone?(): void;
   /** The whole screen, for as long as the player likes. Null where the page this one stands in does not allow it, and then nobody offers it. */ readonly full?: { readonly on: boolean; toggle(): void } | null;

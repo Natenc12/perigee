@@ -33,7 +33,7 @@ export class Game implements Host {
       dragStart: (x, y) => H.dragStart(x, y), drag: (dx, dy, x, y) => H.drag(dx, dy, x, y), dragEnd: () => H.dragEnd(), tap: (x, y) => { if (this.bared) this.bare(false); else H.tap(x, y); }, hover: (at) => H.hover(at), orbit: (dx, dy, x, y) => H.orbit(dx, dy, x, y), zoom: (f, x, y) => H.zoom(f, x, y),
       cycle: (d) => { this.bare(false); H.cycle(d); }, callTarget: () => { if (this.bared) this.bare(false); else H.callChosen(); }, walker: (i) => H.walker(i), hint: () => { this.bare(false); this.hint(); }, pause: () => (this.bared ? this.bare(false) : this.paused ? this.resume() : this.pause()), bare: () => this.bare(), full: () => this.full?.toggle(),
     });
-    this.input.enabled = () => this.inPlay && !this.paused && !this.ui.busy();
+    this.input.enabled = () => this.inPlay && !this.paused && !this.ui.busy(); this.input.soon = () => this.inPlay && !this.paused && this.ui.hushed();
     H.idly(canvas); addEventListener('visibilitychange', () => { if (document.hidden) { this.input.release(); this.audio.pause(true); if (this.mode === 'play') this.pause(); } else if (!this.paused) this.audio.pause(false); this.lastT = 0; });
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.pause(); this.trouble('lost'); }); canvas.addEventListener('webglcontextrestored', () => this.reprint());
     // Browsers let sound begin only inside a press. Caught on its way down, or the menus, which keep their keys to themselves, would leave a keyboard player in silence.

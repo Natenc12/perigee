@@ -145,7 +145,7 @@ export class Guide {
   private stirs() { const m = this.g.world.moon; return angle(m.dir, m.target) > 0.02 || Math.abs(m.near - m.nearTarget) > 0.03 || this.under(); }
   /** Somebody walks, rows or rides. */
   private under() { const w = this.g.world; return w.walkers.some((x) => STIRS.has(x.state) || (!!x.vessel && !!x.goal && [...w.boats, ...w.whales].some((v) => v.id === x.vessel && Math.abs(v.v) > 0.3))); }
-  private next() { if (this.steps > 40) this.end(); else this.think(); }
+  private next() { if (this.thinking) return; /* (an answer that takes longer than a frame is not begun anew in every one of them) */ if (this.steps > 40) this.end(); else this.think(); }
   private where(a: Answer): V3 { return (a.id && this.g.world.entityAt(a.id)) || a.at; }
 
   // ------------------------------------------------------------ prompts
@@ -278,7 +278,7 @@ const STIRS = new Set<Walker['state']>(['walk', 'light', 'crank', 'hop', 'flee',
 const errand = (b: Walker) => { const g = b.goal?.then ?? b.goal; return g && !(b.vessel && g.target === b.vessel) ? g.target ?? g.at.map((x) => x.toFixed(2)).join() : ''; };
 const up = (d: ArrayLike<number>, r: number): V3 => [d[0] * r, d[1] * r, d[2] * r];
 
-const NO_WAY = 'Nothing leads on from here any more. Restart the chapter from the pause menu.';
+const NO_WAY = 'I can’t see a way on from here. You can restart the chapter from the pause menu.';
 /** The answer in words, in the voice of the prompts. */
 export function say(w: World, a: Answer, /** she is beside the world or behind it, and the place is before it */ down = false): string {
   const b = w.walkers[a.who], two = w.walkers.length > 1, name = b.id[0].toUpperCase() + b.id.slice(1), her = two ? name : 'her', she = two ? name : 'she', She = two ? name : 'She', kind = (id?: string) => (!id ? '' : w.lamps.some((l) => l.id === id) ? 'lamp' : w.boats.some((x) => x.id === id) ? 'boat' : w.whales.some((x) => x.id === id) ? 'whale' : w.sluices.some((x) => x.id === id) ? 'wheel' : id === 'hearth' ? 'fire' : w.rafts.some((x) => x.id === id) ? 'raft' : ''), k = kind(a.id), to = kind(str(a.to)), old = w.lamps.some((l) => l.id === a.to && l.lit);

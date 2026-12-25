@@ -68,6 +68,7 @@ export interface Ui {
   /** The part of the window that the title leaves for the world, CSS px: beside the word, or above it. Null when there is no title. */
   /** Everything printed over the picture goes, or comes back. */ bare?(on: boolean): void;
   room?(): { left: number; right: number; top: number; bottom: number } | null;
+  /** nothing is open any more, but only just */ hushed(): boolean;
   busy(): boolean;                                       // a panel that should swallow input is open
 }
 

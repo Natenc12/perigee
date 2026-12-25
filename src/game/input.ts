@@ -11,15 +11,15 @@ const HELD = /^(Arrow(Up|Down|Left|Right)|Key[WASDQETGZX]|Minus|Equal|NumpadAdd|
 export class Input {
   /** Held analogue state, −1..1: moon steering, camera, distance. */
   moon = { x: 0, y: 0 }; cam = { x: 0, y: 0 }; near = 0; zoomAxis = 0; /** what the player last used */ last: 'mouse' | 'touch' | 'keys' | 'pad' = typeof matchMedia === 'function' && matchMedia('(pointer: coarse) and (hover: none)').matches ? 'touch' : 'mouse';
-  enabled = () => true; private keys = new Set<string>(); private pts = new Map<number, { x: number; y: number }>(); private press: Press | null = null;
+  enabled = () => true; /** not yet, but in a moment */ soon = () => false; private keys = new Set<string>(); private pts = new Map<number, { x: number; y: number }>(); private press: Press | null = null;
   private span = 0; private mid = { x: 0, y: 0 }; private padPrev: boolean[] = []; private padMenu = 0; private padOff = false; private at = { x: -1, y: -1 };
   constructor(private el: HTMLElement, private on: Intent) {
     el.style.touchAction = 'none'; el.addEventListener('contextmenu', (e) => e.preventDefault()); el.addEventListener('mousedown', (e) => e.button === 1 && e.preventDefault()); // (no autoscroll under a middle-button turn)
     addEventListener('pointerdown', (e) => { this.last = e.pointerType === 'touch' ? 'touch' : 'mouse'; }, { capture: true, passive: true });
     el.addEventListener('pointerdown', (e) => {
-      if (!this.enabled()) return; try { el.setPointerCapture(e.pointerId); } catch { /* synthetic */ } on.hover(null);
+      const late = !this.enabled(); if (late && !this.soon()) return; try { el.setPointerCapture(e.pointerId); } catch { /* synthetic */ } on.hover(null);
       this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (this.pts.size > 1) { this.endDrag(); this.press = null; this.gather(); return; }
-      this.press = { x: e.clientX, y: e.clientY, t: performance.now(), bit: e.pointerType !== 'mouse' ? 0xff : e.button === 2 ? 2 : e.button === 1 ? 4 : 1, turn: e.button > 0 || e.shiftKey, on: false, tap: e.button === 0, slack: e.pointerType === 'touch' ? 10 : 5 };
+      this.press = { x: e.clientX, y: e.clientY, t: performance.now(), bit: e.pointerType !== 'mouse' ? 0xff : e.button === 2 ? 2 : e.button === 1 ? 4 : 1, turn: e.button > 0 || e.shiftKey, on: false, tap: e.button === 0 && !late, slack: e.pointerType === 'touch' ? 10 : 5 };
     });
     // On the window, not the canvas: a press that is no longer captured must still be let go of.
     addEventListener('pointermove', (e) => {

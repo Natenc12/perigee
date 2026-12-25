@@ -86,7 +86,7 @@ export class Actors {
   /** How much larger than life somebody is drawn just now. */ grown(e: Walker) { const f = this.figs.get(e); return (f && this.big.get(f)) ?? 1; }
   /** Seen from far off people are drawn larger than they are, as they are on a map: whoever has all of a world to look at must still be able to find her. Close by she has her own size again; and in a boat, or on a whale, never more than will sit in it. */
   private loom(S: Stage, f: Figure, e: Walker, dt: number): Stage {
-    const px = STATURE / S.px(scale(e.pos, R + e.alt + 0.3)), want = clamp(LOOM / Math.max(1, px), 1, e.vessel || e.state === 'crank' ? 1.25 : LARGEST), was = this.big.get(f), k = was === undefined || !dt ? want : damp(was, want, 5, dt); this.big.set(f, k); if (k < 1.004) return S;
+    const px = STATURE / S.px(scale(e.pos, R + e.alt + 0.3)), want = clamp(LOOM / Math.max(1, px), 1, e.vessel || e.state === 'crank' ? 1.25 : LARGEST), was = this.big.get(f), k = was === undefined ? want : damp(was, want, 5, dt); this.big.set(f, k); if (k < 1.004) return S;
     const at = (p: V3): V3 => { const o = f.ground; return [o[0] + (p[0] - o[0]) * k, o[1] + (p[1] - o[1]) * k, o[2] + (p[2] - o[2]) * k]; }, G = (m: M4): M4 => { const q = new Float32Array(m), o = f.ground; for (let i = 0; i < 12; i++) if (i % 4 < 3) q[i] *= k; for (let i = 0; i < 3; i++) q[12 + i] = o[i] + (m[12 + i] - o[i]) * k; return q; };
     return { ...S, push: (n, m, tint, glow) => S.push(n, G(m), tint, glow), body: (n, m) => S.body(n, G(m)), light: (p, r, a, c) => S.light(at(p), r, a, c), glow: (p, r, a) => S.glow(at(p), r, a), flame: (p, up, s, a, seed) => S.flame(at(p), up, s, a, seed), wash: (p, r, a, back) => S.wash(at(p), r, a, back) };
   }

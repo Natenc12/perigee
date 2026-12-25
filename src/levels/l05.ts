@@ -41,6 +41,7 @@ const LANE = -0.02;   // the sea roads: bare when the moon is 51° off or more, 
 const CUP = 0.08, LOCK = 0.38, SILL = 0.36, TOW = 0.52, INLET = -0.4, POND = 0.42, PATH = 0.5, QUAY = 1.06, SOUTH = 1.13, CREST = 1.18, WALL = 1.68;
 // Where the pontoons lie, in each place's own coordinates: from, to, across.
 const R_CUP = [-2.8, 2.8, 0], R_LOCK = [13.7, 15.3, 0], R_POND = [2.6, 4.9, 0], R_WELL = [14.8, 16.7, -0.5], R_DOCK = [-13.9, -11.5, 0];
+const slipW = (v: number) => lerp(0.86, -0.15, sat((v + 2.6) / 4.1));
 const slip = (v: number) => lerp(0.86, 0.3, sat((v + 2.6) / 4.1));                      // the well's landings slope, so some part of them is level with the pontoon whatever the well holds
 const TERR: [number, number][] = [[14.5, 1.45], [11.2, 1.8], [7.6, 2.2], [4, 2.6]];     // steps up the hill, a paddy on each of the upper two: radius, height
 
@@ -82,8 +83,8 @@ export const L05: LevelDef = {
       // the well: two high walls standing out from the town, and the cut the pond comes down by
       if (u > 12.2 && u < 19.6 && v > -4.5 && v < 6) put(WALL, 0.9);
       if (v > 1.7 && v < 4.1 && u > 5.5 && u < 13.2) put(u < 10.3 ? -0.05 : -0.35);
-      if (u > 13 && u < 18.5 && v > -2.6 && v < 4.1) put(berth(u, v, R_WELL) ? slip(v) : -0.35);
-      if (u > 10.6 && u < 13 && v > -6.8 && v < 1.7) put(v > -2.6 ? slip(v) : lerp(0.86, SOUTH, (-2.6 - v) / 4.2));
+      if (u > 13 && u < 18.5 && v > -2.6 && v < 4.1) put(berth(u, v, R_WELL) ? (u < 15.7 ? slipW(v) : slip(v)) : -0.35);
+      if (u > 10.6 && u < 13 && v > -6.8 && v < 1.7) put(v > -2.6 ? slipW(v) : lerp(0.86, SOUTH, (-2.6 - v) / 4.2));
       if (u > 18.5 && u < 33.4 && Math.abs(v) < 2.1) { const q = prof(u, [[18.5, slip(v)], [23.6, CREST], [26.6, CREST], [33.4, LANE]]); put(u < 28 ? q : Math.max(h, q)); }
       pt[1] = Math.max(pt[1], s); return g;
     });

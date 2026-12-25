@@ -667,7 +667,9 @@ export class World {
   }
   private swim(w: Walker, c: number, wet: number) {
     const s = this.water.surfaceAt(w.pos); w.alt = damp(w.alt, s - 0.2, 6, STEP); w.v = 0.8;
-    if ((w.repath -= STEP) <= 0 || !w.path.length) { w.repath = 0.6; const by = (_a: number, b: number) => !this.block[b] && this.floorAt(b) - s < 0.4 /* not through a wall */, dry = (q: number) => this.wetAt(q) < 0.05 && this.floorAt(q) - s < 0.35; w.path = flood(c, by, (q) => dry(q) && !this.perch(q), 12000) ?? flood(c, by, dry, 12000) ?? []; w.pi = 0; }
+    const B = this.boats.find((b) => !b.rider && b.afloat && angle(b.at, w.pos) * R < 4);
+    if (B && angle(B.at, w.pos) * R < 0.7) { B.rider = w.id; w.vessel = B.id; B.path = []; B.repath = 0; w.path = []; w.repath = 0; w.dried = this.t; this.set(w, 'aboard'); this.events.push({ type: 'board', who: w.id, id: B.id, at: w.pos }); this.fire('event:board'); this.fire('boarded'); return; }
+    if ((w.repath -= STEP) <= 0 || !w.path.length) { w.repath = 0.6; const by = (_a: number, b: number) => !this.block[b] && this.floorAt(b) - s < 0.4 /* not through a wall */, dry = (q: number) => this.wetAt(q) < 0.05 && this.floorAt(q) - s < 0.35; w.path = (B ? flood(c, by, (q) => angle(cellDir(q), B.at) * R < 0.5, 4000) : null) ?? flood(c, by, (q) => dry(q) && !this.perch(q), 12000) ?? flood(c, by, dry, 12000) ?? []; w.pi = 0; }
     const v = c * 3, cur: V3 = [this.water.vel[v], this.water.vel[v + 1], this.water.vel[v + 2]]; let d: V3 = scale(cur, 0.4);
     const P = w.path; while (w.pi < P.length - 1 && angle(w.pos, cellDir(P[w.pi])) * R < 0.2) w.pi++;
     if (P.length) { const to = tangent(sub(cellDir(P[Math.min(P.length - 1, w.pi + 1)]), w.pos), w.pos); d = add(d, scale(to, 1.25)); w.dir = turnTan(w.dir, to, w.pos, 3 * STEP); }

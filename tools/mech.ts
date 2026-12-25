@@ -82,7 +82,7 @@ export function pod(def: LevelDef, turns = 12, wild = 6, seed = 1): { ok: boolea
       w.steer(h.at); secs(3); w.steer(T); if (secs(22, () => D(h.at, T) < 7)) n.came++; else if (h.stranded) n.aground++; else if (!eager() && channelNow(h.at, T)) n.shut++; else bad.push(`${what}: he is at ${L(h.at)}`);
     }
   };
-  /** Is he shut in by low water? */ const channelNow = (a: V3, b: V3) => { const c0 = cellAt(a), z = cellAt(b), seen = new Uint8Array(CELLS), o = [c0]; seen[c0] = 1; for (let i = 0; i < o.length; i++) for (let k = 0; k < 4; k++) { const x = G.nb[o[i] * 4 + k]; if (!seen[x] && w.water.d[x] > 0.5) { seen[x] = 1; o.push(x); } } return !seen[z] && o.length > 40; };
+  /** Is he shut in by low water? */ const channelNow = (a: V3, b: V3) => { const c0 = cellAt(a), z = cellAt(b), seen = new Uint8Array(CELLS), o = [c0]; seen[c0] = 1; for (let i = 0; i < o.length; i++) for (let k = 0; k < 4; k++) { const x = G.nb[o[i] * 4 + k]; if (!seen[x] && w.water.d[x] > 0.5) { seen[x] = 1; o.push(x); } } return !seen[z] && (o.length > 40 || w.water.d[c0] < 0.5 /* (or in a hollow no deeper than himself) */); };
   h.freed = true; for (const l of w.lamps) l.lit = true;
   for (const l of w.lamps) for (let i = 0; i < turns; i++) {
     const b = ((i + q()) * 360) / turns; let d = 36; while (d > 8 && !deep(go(l.at, b, d))) d--; h.at = go(l.at, b, d); h.dir = norm(go(h.at, b + 180, 90)); h.stranded = false; h.v = 0; h.path = []; e.vessel = h.rider = null; if (q() < 0.5) { h.rider = e.id; e.vessel = h.id; } const m = go(l.at, b, d + 8); w.moon.dir = m; w.steer(m); what = 'to ' + l.id; secs(3); w.steer(go(l.at, b + (q() - 0.5) * 60, q() * Math.min(18, d))); secs(9); away();

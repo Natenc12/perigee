@@ -112,7 +112,7 @@ export function createUi(): Ui {
     },
     bare(on) { root.classList.toggle('bare', on); noteT?.end(); noteT = null; note.classList.remove('on'); if (!on) return; const d = c.device(); note.textContent = d === 'touch' ? 'Tap to come back' : d === 'keys' ? 'V to come back' : d === 'pad' ? 'A to come back' : 'Click to come back'; note.classList.add('on'); const t = (noteT = clock.wait(3.4, true)); void t.p.then(() => { if (noteT === t) note.classList.remove('on'); }); }, // (told in pictures shown: on a slow card it would have been over before the menu had gone)
     room: () => (wordOn ? free_ : null),
-    busy: () => nav.busy || plates.active,
+    busy: () => nav.busy || plates.active, hushed: () => nav.hushed && !plates.active,
   };
   return ui;
 }

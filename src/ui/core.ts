@@ -67,6 +67,7 @@ export class Nav {
   get top(): Panel | undefined { return this.stack[this.stack.length - 1]; }
   /** Stays true for a moment after closing so that the key which closed a panel is not also a move in the game. */
   get busy() { return this.stack.length > 0 || performance.now() < this.quiet; }
+  /** …only that moment, and nothing else: a press that begins in it is no tap any more, but it may still become a drag. */ get hushed() { return !this.stack.length && this.busy; }
   /** Too soon after a panel has come up of itself to take a press for an answer. */
   private get deaf() { const p = this.top; return !!p?.deaf && performance.now() - (p.since ?? 0) < p.deaf; }
   open(p: Panel, focus = true) {

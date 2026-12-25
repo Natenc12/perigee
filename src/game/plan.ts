@@ -290,11 +290,14 @@ export class Planner {
     const s = yield* this.search(b, at, boat ? 1.05 : REACH, this.now, L, this.duds.filter((d) => d.key === key), 9, false, only); return s && { ...base, ...s };
   }
   /** The same for a word nobody asked for (Guide.nudge), where there are two of them: what the other one, or a lamp, would have to pay for it is known before it is said. */
-  *spare(who: number, to: string | V3, /** can that place be seen just now? */ sees: (at: V3) => boolean): Generator<void, Answer | null> {
+  *spare(who: number, to: string | V3, /** can that place be seen just now? */ sees: (at: V3) => boolean, /** it is a raft before her that lies too low */ up = false): Generator<void, Answer | null> {
     const t = this.then, bad: V3[] = []; let p: Answer | null = null; for (let k = 0; k < 4; k++) {
       const a = yield* this.opens(who, to, k < 3 ? (at) => sees(at) && !bad.some((q) => angle(q, at) < 16 * DEG) : undefined); if (a && a.kind !== 'moon') return a; if (!a) { if (k === 3 || p?.back) break; k = 2; continue; }
       const q = yield* this.priced(a); this.then = t; if (q.kind === 'moon' && !q.price) return q; if (!p || (q.back && !p.back)) p = q; if (!a.moon) break; bad.push(a.moon); if (k === 2 && p.back) break; // (rather where a hand can put her than behind the world; and rather another place than one that somebody has first to make way for)
-    } return p;
+    }
+    // One tide is not enough to get her there, but the next step of it is plain: high water where she stands, though not from right above, or the wave of it goes over everybody.
+    if ((!p || p.price) && up) { const w = this.w, m = w.moon, b = w.walkers[who], C = new Calm(w), side = cross(b.pos, m.dir), at = (k: number, over: V3) => turnToward(b.pos, over, k * DEG); let left = 3; for (const q of [at(30, m.dir), at(20, m.dir), at(30, norm(side)), at(30, norm(scale(side, -1))), at(38, scale(m.dir, -1))]) { if (!sees(q)) continue; C.set(q, m.nearTarget); yield; if (w.lamps.some((l) => l.lit && C.douses(l)) || w.walkers.some((x) => !x.vessel && C.wet(cellAt(x.pos)) > 0.25)) continue; if (left-- <= 0) break; const r = yield* this.priced({ kind: 'moon', who, to, at: this.place(to)!, id: str(to), moon: q }); this.then = t; if (r.kind === 'moon' && !r.price) return r; } }
+    return p;
   }
   /** Her lantern is out, and that lamp is dark: first to where there is a fire, or, if she can get to none, the moon that lets her; or it is for the other one, who has hers. (Whoever is sent to a dark lamp goes for fire by herself, but not everybody knows that, and she may not get there.) */
   private *light(who: number, l: World['lamps'][number]): Generator<void, Answer | null> {

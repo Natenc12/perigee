@@ -143,6 +143,9 @@ export class Hands {
       const c = place(L, [0, 0, 0]), l = Math.hypot(x - c[0], y - c[1]) || 1, [fx, fy] = this.finger, edge = (d: number, out: number) => (out > 0.35 ? 1 - smooth(5, 30, d) : 0); u = (x - c[0]) / l; v = (y - c[1]) / l;
       k = Math.max(smooth(10, 110, spot(L, w.moonR, x, y, this.trip.back).over), edge(fx, -u), edge(L.w - fx, u), edge(fy, -v), edge(L.h - fy, v));
     }
+    else if (this.push && g.inPlay && !g.finale?.running && !g.guide.showing && !this.ended) { // a key takes her out of the picture: the picture goes along
+      const s = this.moonSight(L), c = place(L, [0, 0, 0]), l = Math.hypot(s.x - c[0], s.y - c[1]) || 1, m = g.input.moon; u = (s.x - c[0]) / l; v = (s.y - c[1]) / l; if (!s.covered && s.z > 0.5 && m.x * u - m.y * v > 0.2) { k = smooth(-2.3 * s.px, -1.2 * s.px, s.outside); if (k > 0) this.strain = 1; }
+    }
     this.strain = k > 0 ? Math.min(1, this.strain + dt / 0.7) : Math.max(0, this.strain - dt / 0.15); if (k > 0 && this.strain > 0.3) g.dir.onward(w, u, -v, 1.05 * k * smooth(0.3, 1, this.strain) * dt);
   }
 

@@ -438,7 +438,7 @@ export class Director {
   /** A look of the story's shows the moon whole or not at all; and if the player has only just put her there, or has not touched her yet and is still to see what there is to be moved, then whole, wherever a little more sky will do it. */
   private sky(w: World, s: Shot, T: Thing, L: Look): Shot {
     const c = this.cam, m = moonAt(w), l = c.lay(s), lies = this.moonIn(l, m); if (this.done || lies === 'whole' || lies === 'hid' || behind(m.p, l.dir) || (lies === 'gone' && !L.sky)) return s;
-    const f = this.fit(s, L.sky ? [T, this.her(w), m] : [T, m], L.sky ? Math.max(l.h * 1.7, c.field(0.2)) : l.h * 1.4, { side: 0.95 }); return f.ok ? f.shot : s;
+    const f = this.fit(s, L.sky ? [T, this.her(w), m] : [T, m], L.sky ? Math.max(l.h * 1.7, c.field(0.2)) : l.h * 1.4, { side: 0.95 }), q = Camera.on(f.lay, T.p); return f.ok && (l.h > WORLD || (Math.abs(q[0]) < 0.5 && Math.abs(q[1]) < 0.62)) /* (a close look at somebody does not put them into the corner for her sake: her sign at the edge says where she is) */ ? f.shot : s;
   }
   /** Keep track of what has just happened below and above. */
   private notice(w: World, dt: number, dragging: boolean) {
@@ -463,9 +463,11 @@ export class Director {
   /** Critically damped springs, so that every move starts and ends softly and can be changed halfway. The world turns from the one picture to the other in one piece, about one axis and by the shortest way, while it comes nearer and finds its place. */
   private ease(s: Shot, k: Lens, dt: number) { this.to = s;
     const c = this.cam, v = this.v, w = k.w, e = Math.exp(-w * dt), sp = (x: number, to: number, n: keyof typeof v) => { const d = x - to, m = (v[n] + w * d) * dt; v[n] = (v[n] - w * m) * e; return to + (d + m) * e; }, A = frame(c), B = frame(s);
-    c.zoom = sp(c.zoom, s.zoom, 'zoom'); c.tilt = clamp(sp(c.tilt, s.tilt, 'tilt'), -78 * DEG, 78 * DEG); c.seat = [sp(c.seat[0], s.seat[0], 'x'), sp(c.seat[1], s.seat[1], 'y')]; c.rise = sp(c.rise, s.rise, 'rise');
-    // How far it has still to turn, and about what: the spring runs along that, led by a carrot never further off than the top speed allows.
-    const a = Math.acos(clamp((dot(A[0], B[0]) + dot(A[1], B[1]) + dot(A[2], B[2]) - 1) / 2, -1, 1)); let ax = add(add(cross(A[0], B[0]), cross(A[1], B[1])), cross(A[2], B[2])); if (a > 3.1) ax = add(A[0], B[0]); const n = Math.hypot(...ax);
+    const a = Math.acos(clamp((dot(A[0], B[0]) + dot(A[1], B[1]) + dot(A[2], B[2]) - 1) / 2, -1, 1)); let to = s.zoom; // how far it has still to turn
+    if (to > c.zoom + 1e-3) { const p = scale(s.focus, R + s.rise), far = (q: V3) => (q[2] > 0.5 ? Math.max(Math.abs(q[0]), Math.abs(q[1])) : 2), at = far(c.see(p)), lim = Math.max(0.55, far(Camera.on(c.lay(s), p)) + 0.05); if (at > lim) to = Math.min(to, c.zoomFor((c.field(c.zoom) * at) / lim)); } /* (first it turns there, and then it comes closer: or what it is going to would be out of the picture halfway) */
+    c.zoom = sp(c.zoom, to, 'zoom'); c.tilt = clamp(sp(c.tilt, s.tilt, 'tilt'), -78 * DEG, 78 * DEG); c.seat = [sp(c.seat[0], s.seat[0], 'x'), sp(c.seat[1], s.seat[1], 'y')]; c.rise = sp(c.rise, s.rise, 'rise');
+    // About what: the spring runs along that, led by a carrot never further off than the top speed allows.
+    let ax = add(add(cross(A[0], B[0]), cross(A[1], B[1])), cross(A[2], B[2])); if (a > 3.1) ax = add(A[0], B[0]); const n = Math.hypot(...ax);
     const d = n > 1e-9 ? scale(ax, -Math.min(a, (2 * k.vmax) / w) / n) : ([0, 0, 0] as V3), m = scale(add(this.fv, scale(d, w)), dt), mv = sub(scale(add(d, m), e), d), l = Math.hypot(...mv); this.fv = scale(sub(this.fv, scale(m, w)), e); let [dir, top] = A; if (l > 1e-9) { const u = scale(mv, 1 / l); dir = norm(rotate(dir, u, l)); top = tangent(rotate(top, u, l), dir); }
     const ct = Math.cos(c.tilt), st = Math.sin(c.tilt); c.focus = norm(add(scale(dir, ct), scale(top, st))); c.up = tangent(sub(scale(top, ct), scale(dir, st)), c.focus);
   }

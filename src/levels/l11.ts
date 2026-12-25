@@ -166,6 +166,7 @@ export const L11: LevelDef = {
     // (Only now is there anything for the other one to do: and that she can be called, too, only for whoever has not found it out.)
     { on: 'time:5', unless: 'call:door|sluice:door|lamp:garden', when: lasting(8, (w) => w.active === 0 && w.walkers[0].state === 'wait' && angle(w.walkers[0].pos, Gh.at(OUT + 3)) < 5 * DEG), look: { at: 'flora', zoom: 0.42, secs: 4.5 }, hint: 'Tap Flora, or her name, to call her instead.', until: 'called|seconds:8' },
     { on: by(Gh.at(OUT + 5), 3), after: 24, unless: 'call:door|sluice:door|lamp:garden', look: { at: 'door', zoom: 0.9, secs: 8 }, hint: 'Send Flora to the wheel inside the wall.', until: 'call:door|seconds:9' },
+    { on: 'time:5', every: 40, unless: 'sluice:door|lamp:garden', when: lasting(40, (w: World) => w.walkers.some((x) => w.first(x) === 'door') && !w.walkers.some((x) => x.goal?.target === 'door')), look: { at: 'door', zoom: 0.9, secs: 6 }, hint: 'Send Flora to the wheel inside the wall.', until: 'call:door|seconds:9' },
     { on: by(Gf.at(OUT + 6), 3), after: 0.4, unless: 'sluice:door|lamp:garden', hint: 'The raft rides as high as the sea does.', until: 'sluice:door|lamp:garden|seconds:8' },
     // (Sent to a dark lamp with a dark lantern, she makes for the nearest fire: across the sea, if it must be.)
     { on: 'event:fetch', after: 1.2, unless: 'event:lantern-out|event:lantern-lit|lamp:garden', hint: "Flora needs a light, from Ebba's lantern or from any lamp.", until: 'event:lantern-lit|seconds:9' },

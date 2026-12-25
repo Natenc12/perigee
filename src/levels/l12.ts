@@ -46,11 +46,13 @@ const LEDGE = [by(H.at(WELL[0], 8.7), 1.8), by(H.at(WELL[0], 5.8), 1.9)].join('|
 /** The sea in the street, before the gate: as long as it stands higher than the yard nobody opens. (She may well be up there by the very tide that would come in.) */
 const FRONT = Yd(GATE, 12), against = (w: World) => w.water.surfaceAt(FRONT) > YARD - 0.1;
 // Who is where, for the prompts: waiting to be lifted; in the yard; and whether somebody can still get to the wheel.
-const open = (w: World) => w.sluices[0].open, yard = (at: V3, r = RIN + 0.8) => angle(at, H.at(YX, YY)) < r * DEG, inYard = (w: World, id: string) => w.walkers.some((x) => x.id === id && yard(x.pos)), onDeck = (w: World, /** or before it, up on the quay; or by the other one */ top = 9) => w.walkers.some((x) => x.state !== 'walk' && !x.vessel && (w.rafts[0].cells.includes(x.on) || angle(x.pos, H.at(LIFT[0], 14)) < (x.state === 'wait' ? 4.6 : 1.6) * DEG || (top > 1 && [8.7, 5.8].some((y) => angle(x.pos, H.at(WELL[0], y)) < 1.9 * DEG))) && x.alt < top);
+const open = (w: World) => w.sluices[0].open, yard = (at: V3, r = RIN + 0.8) => angle(at, H.at(YX, YY)) < r * DEG, inYard = (w: World, id: string) => w.walkers.some((x) => x.id === id && within(x)), onDeck = (w: World, /** or before it, up on the quay; or by the other one */ top = 9) => w.walkers.some((x) => x.state !== 'walk' && !x.vessel && (w.rafts[0].cells.includes(x.on) || angle(x.pos, H.at(LIFT[0], 14)) < (x.state === 'wait' ? 4.6 : 1.6) * DEG || (top > 1 && [8.7, 5.8].some((y) => angle(x.pos, H.at(WELL[0], y)) < 1.9 * DEG))) && x.alt < top);
 /** On the lower raft, and sent to the wheel: from down there it is only to be had by way of the green. */
 const forWheel = (w: World) => w.walkers.some((x) => x.state === 'wait' && w.rafts[0].cells.includes(x.on) && (x.goal?.then?.target ?? x.goal?.target) === 'gate');
+/** Down in the yard, as far as the very foot of its wall. */
+const within = (x: World['walkers'][number]) => yard(x.pos, x.alt < 1.4 ? 7.4 : undefined);
 /** Somebody waits in the yard who wants to be out of it, or the other way about, and the gate is shut. */
-const shutIn = (w: World, not = '') => !open(w) && w.walkers.some((x) => x.id !== not && x.state === 'wait' && !!x.goal && yard(x.pos, ROUT) && yard(x.pos) !== yard(x.goal.at));
+const shutIn = (w: World, not = '') => !open(w) && w.walkers.some((x) => x.id !== not && x.state === 'wait' && !!x.goal && yard(x.pos, ROUT) && within(x) !== yard(x.goal.at));
 const atWheel = (w: World, id: string) => w.walkers.some((x) => x.id === id && w.canWalk(x, w.sluices[0].at));
 
 const P = (kind: string, at: V3, rot: number | V3 = 0, o: Partial<PropDef> = {}): PropDef => ({ kind, at, rot, ...o });
@@ -114,7 +116,7 @@ export const L12: LevelDef = {
   walkers: [{ id: 'ebba', at: H.at(-12.8, 11.5), age: 'elder', speed: 1.35 }, { id: 'flora', at: go(flora, 200, 3), age: 'woman', flame: true, speed: 2.25 }],
   boats: [{ id: 'boat', name: "Flora's boat", at: S.at(4), heading: S.at(20) }],
   rafts: [{ id: 'lift', name: 'Lower raft', at: H.at(LIFT[0], LIFT[1]), to: H.at(LIFT[0], LIFT[2]), r: 1.7 }, { id: 'well', name: 'Upper raft', at: H.at(WELL[0], WELL[1]), to: H.at(WELL[0], WELL[2]), r: 1.7 }],
-  sluices: [{ id: 'gate', name: 'Wheel for the gate', at: Yd(GATE - 34, 7.1), from: go(Yd(GATE, 7.45), GATE, 1.2), to: go(Yd(GATE, 7.45), GATE + 180, 1.2), closed: WALL, openH: YARD, w: 2.2, first: (w, x) => !open(w) && yard(x.pos, ROUT) && yard(x.pos) !== yard(x.goal!.at) /* (from the yard, or from the top of its wall down into it) */, hold: against, stay: true /* (whoever opened it has to shut it again: she is not to wander off onto a raft) */ }],
+  sluices: [{ id: 'gate', name: 'Wheel for the gate', at: Yd(GATE - 34, 7.1), from: go(Yd(GATE, 7.45), GATE, 1.2), to: go(Yd(GATE, 7.45), GATE + 180, 1.2), closed: WALL, openH: YARD, w: 2.2, first: (w, x) => !open(w) && yard(x.pos, ROUT) && within(x) !== yard(x.goal!.at) /* (from the yard, or from the top of its wall down into it) */, hold: against, stay: true /* (whoever opened it has to shut it again: she is not to wander off onto a raft) */ }],
   lamps: [
     { id: 'home', name: 'Flora\'s lamp', at: go(flora, 160, 4.4), lit: true }, { id: 'door', name: 'Yard lamp', at: H.at(-13.2, 14), kind: 'shrine', h: 0.4 }, { id: 'bell', name: 'Bell lamp', at: go(bell, 240, 1.8), h: 0.6 },
     { id: 'quay', name: 'Quay lamp', at: H.at(21.6, PIER), h: 0.75 }, { id: 'step', name: 'Step lamp', at: H.at(-4.4, -1.3), h: 0.6 }, { id: 'bend', name: 'Path lamp', at: H.at(-7.7, -4.6), h: 0.6 }, { id: 'top', name: 'Hilltop lamp', at: H.at(0.4, -6.2), h: 0.6 },
@@ -157,7 +159,7 @@ export const L12: LevelDef = {
     { on: 'event:douse', after: 3, every: 45, hint: 'Let the sea go down. The gate has to be shut before it comes up again.', until: 'moved|seconds:10' },
     // Up on the wall, and the sea stands against the gate.
     { on: 'time:5', every: 30, when: lasting(5, (w) => against(w) && w.walkers.some((x) => x.state === 'wait' && x.goal?.target === 'gate' && angle(x.pos, w.sluices[0].at) < 5 * DEG && x.alt > w.terrain.height(w.sluices[0].at) - 0.4 /* (up there, and not on the raft below: that one waits for the very opposite) */)), hint: 'The sea stands against the gate. Drag the moon away from the town, and it can be opened.', until: 'moved|sluice:gate' },
-    ...['Ebba', 'Flora'].map((n) => ({ on: 'time:5', every: 30, when: lasting(6, (w: World) => shutIn(w, n.toLowerCase()) && !inYard(w, n.toLowerCase()) && !w.walkers.some((x) => x.goal?.target === 'gate')), hint: `The gate is shut. Send ${n} to the wheel on the wall.`, until: 'call:gate|sluice:gate|seconds:14' })),
+    ...['Ebba', 'Flora'].map((n) => ({ on: 'time:5', every: 30, when: lasting(6, (w: World) => shutIn(w, n.toLowerCase()) && !inYard(w, n.toLowerCase()) && !w.walkers.some((x) => x.id === n.toLowerCase() && x.goal?.target === 'gate')), hint: `The gate is shut. Send ${n} to the wheel on the wall.`, until: 'call:gate|sluice:gate|seconds:14' })),
     { on: 'lamp:bell', after: 1, unless: 'complete', say: 'They used to ring that bell for high water. That autumn it would never have stopped.' },
     { on: 'lamp:quay', after: 1.2, unless: 'complete', say: 'Everybody said that quay was built too high. Then I came closer.' },
     // The scale: what it is good for, said once, when somebody has pulled it down and sees nothing come of it.

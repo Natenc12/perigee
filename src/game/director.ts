@@ -31,7 +31,7 @@ const SLICE = 0.14; // of a frame may go into looking for a better picture (2 to
 const SOON = 0.35; // s after the hand has done something before the picture may
 const WORLD = 7.5; // a picture of more than this half-height is one of the world, and that hangs in its place; one of less, of somebody
 const FREE: Rect = [-0.7, 0.7, -0.5, 0.64]; // where she may walk about without its moving; and so far round the world:
-const ROUND = 57 * DEG;
+const ROUND = 50 * DEG;
 /** Why another picture may be wanted. */
 type Reason = 'first' | 'sent' | 'stop' | 'next' | 'other' | 'lost';
 /** How tall and how wide the solid things are that she can be lost behind. */
@@ -236,7 +236,7 @@ export class Director {
     const home = (w.def.camera?.yaw ?? 0) * DEG, slant = (dir: V3, up: V3) => { const n = tangent([0, 1, 0], dir), q = Math.atan2(dot(cross(n, up), dir), dot(n, up)) - home; return Math.abs(Math.atan2(Math.sin(q), Math.cos(q))); }, lean = (dir: V3, up: V3) => { const q = slant(dir, up); return 0.16 * q + 1.6 * Math.max(0, q - 65 * DEG); }, lean0 = lean(n0.dir, n0.top) * 0.5, turn = this.calm ? 1.7 : 1;
     const price = (dir: V3, up: V3) => { const t = Math.acos(clamp((dot(dir, n0.dir) + dot(up, n0.top) + dot(cross(up, dir), n0.right) - 1) / 2, -1, 1)); return t > most ? 1e9 : 0.95 * turn * t + (t > 0.01 ? Math.max(0, lean(dir, up) - lean0) : 0); };
     const look = (dir: V3, up0: V3, sum: number, h1: number) => {
-      let base = sum; const seen: Part[] = []; for (const g of parts) { const r = Math.hypot(...g.p), k = dot(g.p, dir) / r, gone = g.hand ? smooth(0.62, 0.42, k) : r < R + 4 ? smooth(0.46, 0.32, k) : sunk(g.p, dir) /* (whole beside the world, better than half behind it) */; base += g.k * gone + (g.who ? 1 : 0.35) * (1 - k); if (gone < 1) seen.push(g); } if (base >= low) return;
+      let base = sum; const seen: Part[] = []; for (const g of parts) { const r = Math.hypot(...g.p), k = dot(g.p, dir) / r, gone = g.hand ? smooth(0.62, 0.42, k) : r < R + 4 ? smooth(0.46, 0.32, k) : sunk(g.p, dir) /* (whole beside the world, better than half behind it) */; base += g.k * gone + (g.who ? 1.5 : 0.35) * (1 - k); if (gone < 1) seen.push(g); } if (base >= low) return;
       // The focus must lie in the upright plane through the middle of the picture: take the foot of the last thing (her) on it.
       const right = cross(up0, dir), foot = norm(mad(subj, right, -dot(subj, right))), F = dot(foot, dir) > 0.22 ? foot : dir /* (she is round the other side: then on the middle of what is seen) */, tilt = Math.atan2(dot(F, up0), dot(F, dir)), up = tangent(norm(add(scale(up0, Math.cos(tilt)), scale(dir, -Math.sin(tilt)))), F), s: Shot = { focus: F, up, tilt, zoom: c.zoomFor(h1), seat: [at[0], at[1] + ((R + 0.3) * Math.sin(tilt)) / h1], rise: 0.3 };
       let lost = 0; for (let set = seen; set.length; ) {
@@ -328,12 +328,17 @@ export class Director {
     if (this.mode === 'title') return { shot: { focus: a.pos, up: this.want(a.pos), tilt: 36 * DEG, zoom: 0, seat: this.seatFor(0, 36 * DEG), rise: 0 }, lens: { w: 1, vmax: 0.5 } };
     let P = (this.stand ??= this.now()); this.newT += dt; if (!first) this.trail(w, P);
     // Let go of at the edge of the window, or cut by it while somebody waits for her: a step back, and nothing else changes. (As long as she can be taken hold of there, she may lie as the hand has left her.)
-    if (this.loose > 0.1 && !this.mine && !this.search && (this.slack || (this.waits(w) && this.newT > 2))) { this.slack = false; const l = c.lay(P), m = put(w); if (['cut', 'gone'].includes(this.moonIn(l, { ...m, r: m.r * 0.7 }))) { const f = this.compose(P, [m, this.her(w)], l.h, this.far(1.3), true); if (f.ok) { this.take(w, f.shot); P = this.stand; this.newT = 0; this.cause = 'cut'; } } }
+    if (this.loose > 0.1 && !this.mine && !this.search && (this.slack || (this.waits(w) && this.newT > 2))) { this.slack = false; const l = c.lay(P), m = put(w); if (['cut', 'gone'].includes(this.moonIn(l, { ...m, r: m.r * 0.7 }))) { const f = this.compose(P, [m, this.her(w)], l.h, this.far(1.3)); if (f.ok) { this.take(w, f.shot); P = this.stand; this.newT = 0; this.cause = 'cut'; } } }
+    // Had it moved over for the moon's sake, and she is somewhere else by now: back to its place, so slowly that nobody need notice.
+    if (this.loose > 1.2 && this.newT > 2.5 && !this.own && !this.search && (this.homeT -= dt) <= 0) {
+      this.homeT = 0.4; const l = c.lay(P), G = this.globe(l), H = this.home, m = put(w), off = (g: typeof G) => Math.max(Math.abs(g[0] - H[0]), Math.abs(g[1] - H[1])); if (off(G) > 0.13 && l.h > WORLD * 0.8) { const f = this.compose(P, [...(this.moonIn(l, m) === 'whole' ? [m] : []), this.her(w)], l.h, l.h * 1.03); if (f.ok && off(this.globe(f.lay)) < off(G) - 0.07) { P.seat = f.shot.seat; P.zoom = f.shot.zoom; this.homing = 3.5; } }
+    } this.homing -= dt;
     const why = w.complete && this.mode !== 'free' ? null : this.wanted(w, P); if (!why) this.search = null;
     else if (this.search?.why !== why) this.search = this.loose > SOON && (why === 'sent' || !this.mine || this.turnT > 4 /* (they have just turned it so) */) && (this.pointed > SOON || this.owed(why) > 1.4) /* (not while somebody is taking aim; but an arrow that never rests is not waited for) */ ? { why, g: this.another(w, why) } : null;
     if (this.search) { const s = slice(this.search.g, dt * 1.6); if (s) { this.search = null; this.owe.delete(why!); if (first) for (const k of ['sent', 'other'] as const) this.owe.delete(k); if (this.worth(w, P, s, why!)) { this.take(w, s); this.cause = why!; this.newT = first ? -1 : 0; } else this.newT = 0; } }
-    return { shot: this.stand!, lens: this.newT < 0 ? { w: 1.3, vmax: 0.6 } : this.newT < 3 ? { w: this.calm ? 1.8 : 2.7, vmax: this.calm ? 0.8 : 1.5 } : { w: 2, vmax: 0.7 } };
+    return { shot: this.stand!, lens: this.homing > 0 && this.newT > 2.5 ? { w: 1.1, vmax: 0.7 } : this.newT < 0 ? { w: 1.3, vmax: 0.6 } : this.newT < 3 ? { w: this.calm ? 1.8 : 2.7, vmax: this.calm ? 0.8 : 1.5 } : { w: 2, vmax: 0.7 } };
   }
+  private homeT = 0; private homing = 0;
   private owed(why: Reason) { return this.t - (this.owe.get(why) ?? this.t - this.goneT); }
 
   /** While the moon is held the picture lies still (past the rim, see `onward`). When she has been sent to another distance it steps back by as much as it takes to see her there. */

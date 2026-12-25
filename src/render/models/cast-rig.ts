@@ -11,7 +11,7 @@ export interface Seat { m: M4; kind: 'boat' | 'whale' | 'bench'; hip: number; fe
   /** world positions of the oar handles, how hard she is pulling, and reach −1 (back) … 1 (forward) */ oars?: { l: V3; r: V3; k: number; reach: number };
   /** where her pole stands while her hands are busy: foot and direction, world */ step?: { p: V3; d: V3 } }
 export interface Stage {
-  w: World; dt: number; time: number; /** the moon's drawn position */ moon: V3;
+  w: World; dt: number; time: number; /** the moon's drawn position */ moon: V3; /** where we look from */ eye: V3;
   push(kind: string, m: M4, tint?: ArrayLike<number>, glow?: number): void;
   light(p: V3, r: number, k: number, c?: number[]): void; glow(p: V3, r: number, a: number): void; flame(p: V3, up: V3, size: number, k: number, seed: number): void; /** by day: its colour printed on the paper round it, and `back` this far behind it: enough, unless told otherwise, to stay off whoever stands there */ wash(p: V3, r: number, k: number, back?: number): void; /** world size of one pixel of the screen, there */ px(p: V3): number; /** 0..1: how much of the light there comes from some other fire */ near(p: V3): number;
   /** a part of a person, not of what they carry */ body(kind: string, m: M4): void;
@@ -65,7 +65,7 @@ export class Figure {
   finish(t: number, hush = false, laugh = false) { this.cheer = t; this.hush = hush; this.laughT = laugh ? t + 8 : -1; if (!hush && (this.who === 'child' || this.who === 'youth')) this.waveT = t + 1.4; }
   private hush = false;
   /** A line has just said what she looks at: so that is where she looks, the sea before her or the moon, until the next line or for a good while. */
-  regard(t: number, what: 'sea' | 'moon') { this.eyes = what; this.eyesT = t + (what === 'sea' ? 15 : 60); this.att.until = 0; } private eyes = ''; private eyesT = -1;
+  regard(t: number, what: 'sea' | 'moon' | 'me') { this.eyes = what; this.eyesT = t + (what === 'sea' ? 15 : what === 'me' ? 1e9 : 60); this.att.until = 0; } private eyes = ''; private eyesT = -1;
   /** At her mother's boat. How long since the lamp burned: below BOWED her head is down over it; then, in the time a breath takes to come back, it goes up, and stays up. −1 at any other time. */
   private quiet(t: number) { return this.hush && t > this.cheer ? t - this.cheer : -1; }
   /** Where she looks then: at the moon if it stands high enough to be looked up at. If it hangs at the edge of her sky or below it, the way it went, and up. */
@@ -173,7 +173,7 @@ export class Figure {
       }
     }
     // He came to be scratched, and he is.
-    { const him = !on && idle && hush < 0 && !e.goal ? S.pat(e.id) : null, l = him && into(root, him.at), sh = b.shoY * b.T + (squat > 0.3 ? 0.05 : y0), far = l ? Math.hypot(l[0] - b.sho, l[1] - sh, l[2]) : 9; this.pats = far < arm + 0.24; if (him && l) { look = him.eye; lookK = 0.9; if (this.pats) { const need = sat((far - arm * 0.9) / 0.24); P.lean = b.lean + 0.1 + 0.62 * need; P.twist = -0.3 * need; P.hz = 0.02 * need; const r = time * 5.2, on = smooth(-0.5, 0.2, Math.sin(time * 0.55)); hl = [l[0] + 0.012 * Math.sin(r) * on, l[1] + 0.006, l[2] + 0.02 * Math.cos(r) * on]; wL = 11; } } }
+    { const him = !on && idle && hush < 0 && !e.goal ? S.pat(e.id) : null, l = him && into(root, him.at), sh = b.shoY * b.T + (squat > 0.3 ? 0.05 : y0), far = l ? Math.hypot(l[0] - b.sho, l[1] - sh, l[2]) : 9; this.pats = far < arm + 0.24; if (him && l) { look = him.eye; lookK = 0.9; if (this.pats) { const need = sat((far - arm * 0.9) / 0.24); P.lean = b.lean + 0.1 + 0.62 * need; P.twist = -0.3 * need; P.hz = 0.02 * need; const r = time * 5.2, on = smooth(-0.5, 0.2, Math.sin(time * 0.55)); hl = [l[0] + 0.016 * Math.sin(r * 0.5) * on, l[1] + 0.012, l[2] + 0.036 * Math.cos(r) * on]; wL = 11; } } }
     // The moon is in the puddle, small and quite near: down go both her hands for it, and come up with some water in them.
     let cupped = 0; const moonlet = !on && st === 'idle' && !e.goal && !this.hop ? S.dip(e.id) : null; if (!moonlet) this.dipT = -1; else { if (this.dipT < 0) this.dipT = time; const q = scoop(time - this.dipT), l = into(root, moonlet), z = Math.min(l[2], 0.21); cupped = Math.max(0.6 * q.down, q.up); stow = 1; { const a = xform(root, [-(b.sho + 0.12), 0, 0.02]); this.stowAt = { p: scale(norm(a), R + w.footing(norm(a)) - 0.03), d: norm(mad(this.rt.u, dirOut(root, [-0.3, 0, -1]), 0.12)) }; }
       const bow = 0.35 + 0.65 * q.down - 0.25 * q.up; P.crouch = b.hip * 0.42 * bow; P.lean = b.lean + 0.95 * bow; P.hz = -0.045 * bow; P.sway = 0; look = q.up > 0.5 ? null : moonlet; lookK = 1; const cup = (s: number): V3 => mix3(mix3([s * 0.05, y0 * 0.75, 0.13], [l[0] + s * 0.034, l[1] + 0.012, z], q.down), [s * 0.045, shY - 0.05 - P.crouch, 0.09], q.up); hl = cup(1); hr = cup(-1); wL = wR = 9; if (q.up > 0.5) look = xform(root, [0, shY - 0.07 - P.crouch, 0.15]); }
@@ -284,7 +284,7 @@ export class Figure {
   }
   /** What she is looking at while nothing is asked of her: mostly the moon. */
   private attention(S: Stage, e: Walker, moonUp: number): V3 | null {
-    const t = S.time, A = this.att; if (this.held) return this.held; if (this.hush && t > this.cheer) { A.kind = 'done'; A.until = t + 1; return (A.p = this.quiet(t) < BOWED ? this.last3 ?? A.p : this.aloft(S, e)); } if (t < this.eyesT) { const q = this.rt!; A.kind = 'done'; A.until = t; return (A.p = this.eyes === 'moon' ? this.aloft(S, e) : mad(mad(q.p, q.f, 4), q.u, 0.22)) /* (out over it: with her eyes on the water itself her face was gone) */; } if (t > this.cheer && (this.laughT > 0 /* (she has laughed at the moon: she stays with her, however long the page lies there) */ || t - this.cheer < 9) && moonUp > -0.1) { A.kind = 'moon'; A.until = t + 1; }
+    const t = S.time, A = this.att; if (this.held) return this.held; if (this.hush && t > this.cheer) { A.kind = 'done'; A.until = t + 1; return (A.p = this.quiet(t) < BOWED ? this.last3 ?? A.p : this.aloft(S, e)); } if (t < this.eyesT) { const q = this.rt!; A.kind = 'done'; A.until = t; return (A.p = this.eyes === 'me' ? S.eye /* (whoever plays is the moon, wherever the moon hangs) */ : this.eyes === 'moon' ? this.aloft(S, e) : mad(mad(q.p, q.f, 4), q.u, 0.22)) /* (out over it: with her eyes on the water itself her face was gone) */; } if (t > this.cheer && (this.laughT > 0 /* (she has laughed at the moon: she stays with her, however long the page lies there) */ || t - this.cheer < 9) && moonUp > -0.1) { A.kind = 'moon'; A.until = t + 1; }
     { const m = S.dip(e.id), him = S.pat(e.id); if (m) { A.kind = 'done'; A.until = t + 0.4; return (A.p = m); } if (him) { A.kind = 'done'; A.until = t + 0.4; return (A.p = him.eye); } }
     if (S.w.walkers.some((x) => x.id !== e.id && x.state === 'light' && (x.doing ?? x.goal?.target) === e.id)) { A.kind = 'friend'; A.until = t + 2.5; } // someone is giving her a light
     if (A.until < t || (A.kind === 'moon' && moonUp < -0.12)) {

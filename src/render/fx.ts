@@ -50,7 +50,7 @@ export class Fx {
   load(w: World) {
     this.w = w; this.fresh = true; reseed(w.def.seed * 7919 + 13); this.flat.clear(); this.pool.clear(); this.press.clear(); for (const e of this.em) e.on = false; this.hull.fill(0); this.swimT.fill(0); this.shoreN = this.crestN = 0; this.shore.fill(-1); this.crest.fill(-1); this.frozen.fill(0); this.spent.fill(0);
     this.touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches; this.lit1.fill(0); this.chose.fill(0); this.taps.length = 0; this.cutUp(w); this.bk = null; this.star = -1; this.starT = 0; for (const n of this.notes) n.a = n.ask = n.kind = n.out = n.held = n.turn = n.way = n.cold = n.arm = n.seek = n.why = n.next = n.look = 0; this.lean.fill(0); this.peril.fill(0); this.doom.fill(0); this.doomT = this.kin = 0; this.plain = 0; this.asked = null;
-    for (let c = 0; c < CELLS; c++) if (w.water.open[c] === 0) this.frozen[c] = 1; this.air.load(w); this.nPots = 0;
+    for (let c = 0; c < CELLS; c++) if (w.water.open[c] === 0) this.frozen[c] = 1; this.air.load(w); this.nPots = 0; this.pot0.fill(0); this.potT = 0;
     for (const q of w.def.props ?? []) { const c = POTS[q.kind]; if (!c || this.nPots >= 8 || w.def.palette === 'noon') continue; const s = q.s ?? 1, n = tangent([0, 1, 0], q.at), f = Array.isArray(q.rot) ? tangent([q.rot[0] - q.at[0], q.rot[1] - q.at[1], q.rot[2] - q.at[2]], q.at) : rotate(n, q.at, (-(q.rot ?? 0) * Math.PI) / 180), u = q.at, h = R + w.terrain.height(u) + (q.up ?? 0) - 0.02 + c[1] * s, x = [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]], P = [0, 1, 2].map((i) => u[i] * h + x[i] * c[0] * s + f[i] * c[2] * s); this.pots.set([P[0], P[1], P[2], s, rnd(), rnd() * 60, 1 / Math.hypot(P[0], P[1], P[2]), 0], this.nPots++ * 8); }
   }
 
@@ -96,7 +96,7 @@ export class Fx {
     this.air.view(cam, w); const zoom = cam.zoom, scale = 1 + 0.75 * (1 - zoom);
     if (this.fresh) { this.fresh = false; for (let i = 70; i > 0; i--) { this.air.populate(0.1, this.calm, w); this.pool.step(0.1, t - i * 0.1, w, this.wind, this.press, cam.vp, i, 0); this.press.clear(); } } // the weather was here before you were
     this.air.step(dt, t, this.calm, this.press, w);
-    this.emitters(dt, w); this.embers(dt, t, w); this.vessels(dt, w); this.swimmers(dt, w); this.waters(dt, w); this.dread(dt, w); this.signs(dt, t, w, cam);
+    this.emitters(dt, w); this.embers(dt, t, w, cam.eye); this.vessels(dt, w); this.swimmers(dt, w); this.waters(dt, w); this.dread(dt, w); this.signs(dt, t, w, cam);
     this.flat.step(dt, t, w, this.wind, this.press, cam.vp, this.tick, 1); this.air.birds(t, w, this.press, scale); this.pool.step(dt, t, w, this.wind, this.press, cam.vp, this.tick, scale);
   }
   /** Blended pass: depth test on, depth write off. */
@@ -230,17 +230,20 @@ export class Fx {
     }
     if (rnd() < dt * 5 * pw) { this.up(u, rr(1.1, 1.7), 0.3); const v = this.tmp; p.add(S.PUFF, x0 + u[0] * 0.5, y0 + u[1] * 0.5, z0 + u[2] * 0.5).vel(v[0], v[1], v[2]).phys(0.5, 1.2, 0.6).size(0.12, rr(0.34, 0.50)).ink(STEAM, 0.22, 0.1).turn(rr(-3, 3), rr(-0.4, 0.4)).life(rr(1.5, 2.4), 0.2, 0.4); }
   }
-  private pots = new Float32Array(8 * 8); private nPots = 0;
+  private pots = new Float32Array(8 * 8); private nPots = 0; /** is the house itself out of sight */ private pot1 = new Uint8Array(8); private pot0 = new Float32Array(8); private potT = 0;
   /** Embers now and then from every flame; smoke from every chimney. */
-  private embers(dt: number, t: number, w: World) {
+  private embers(dt: number, t: number, w: World, eye: V3) {
     if ((this.ck[2] -= dt) <= 0) {
       this.ck[2] = rr(0.25, 0.7); let n = 0; for (let i = 0; i < w.lamps.length; i++) if (w.lamps[i].lit) n++; const pick = (rnd() * (n + (w.hearth ? 0.9 : 0))) | 0; let j = 0, done = false;
       for (let i = 0; i < w.lamps.length && !done; i++) if (w.lamps[i].lit && j++ === pick) { const f = this.flame(w.lamps[i]); this.ember(f[0], f[1], f[2]); done = true; }
       if (!done && w.hearth) { const f = this.flame({ at: w.hearth, ground: w.terrain.height(w.hearth), kind: 'hearth' }); this.ember(f[0], f[1], f[2]); }
     }
+    const look = w.complete && (this.potT -= dt) < 0; if (look) this.potT = 0.25;
     for (let i = 0; i < this.nPots; i++) { // chimneys
-      const o = i * 8, q = this.pots, x = q[o], y = q[o + 1], z = q[o + 2], l = q[o + 6]; this.wind.at(x * l, y * l, z * l); const b = this.wind, k = Math.min(0.6, 1.2 * b.k) / (b.k || 1); let ax = x * l + b.x * k, ay = y * l + b.y * k, az = z * l + b.z * k; const n = 1 / Math.hypot(ax, ay, az), L = 0.72 * q[o + 3]; ax *= n; ay *= n; az *= n;
-      this.press.quad(S.SMOKE | H.AXIS, x + ax * L, y + ay * L, z + az * L, L, 0.46, ax, ay, az, q[o + 4], SMOKE[0], SMOKE[1], SMOKE[2], 0.58, t + q[o + 5], 0.12);
+      const o = i * 8, q = this.pots, x = q[o], y = q[o + 1], z = q[o + 2], l = q[o + 6];
+      if (look) { let hid = 0; const e = this.ut; for (let j = 1; j < 16 && !hid; j++) { const k = j * 0.022, X = x + (eye[0] - x) * k, Y = y + (eye[1] - y) * k, Z = z + (eye[2] - z) * k, r = Math.hypot(X, Y, Z); e[0] = X / r; e[1] = Y / r; e[2] = Z / r; if (r < R + w.terrain.height(e)) hid = 1; } this.pot1[i] = hid; } if (w.complete && (this.pot0[i] += (this.pot1[i] - this.pot0[i]) * Math.min(1, dt * 3)) > 0.97) continue; // (in a last picture no smoke hangs in the sky over a house that stands behind the hill)
+       this.wind.at(x * l, y * l, z * l); const b = this.wind, k = Math.min(0.6, 1.2 * b.k) / (b.k || 1); let ax = x * l + b.x * k, ay = y * l + b.y * k, az = z * l + b.z * k; const n = 1 / Math.hypot(ax, ay, az), L = 0.72 * q[o + 3]; ax *= n; ay *= n; az *= n;
+      this.press.quad(S.SMOKE | H.AXIS, x + ax * L, y + ay * L, z + az * L, L, 0.46, ax, ay, az, q[o + 4], SMOKE[0], SMOKE[1], SMOKE[2], 0.58 * (w.complete ? 1 - this.pot0[i] : 1), t + q[o + 5], 0.12);
     }
   }
   private ember(x: number, y: number, z: number) { const n = 1 / Math.hypot(x, y, z), u = this.ut; u[0] = x * n; u[1] = y * n; u[2] = z * n; this.up(u, rr(0.18, 0.4), 0.1); const v = this.tmp; this.pool.add(S.DOT, x + v[0] * 0.2, y + v[1] * 0.2, z + v[2] * 0.2).vel(v[0], v[1], v[2]).phys(-0.10, 0.5, 0.35, 0.9).size(rr(0.008, 0.013), 0.004).ink(EMBER, 0.95, 1.35, rr(1.3, 2.2)).life(rr(1.4, 2.8), 0.05, 0.45); }
@@ -248,7 +251,7 @@ export class Fx {
   private vessels(dt: number, w: World) {
     const H4 = this.hull; let i = 0;
     for (let j = 0; j < w.boats.length && i < 8; j++, i++) { const b = w.boats[j]; if (b.afloat) this.wake(dt, w, i, b.at, b.dir, b.alt, b.v, 0.13, 0.40, 1); if (b.afloat && b.rider && b.v > 0.03) this.oars(dt, w, i, b.at, b.dir, b.v); }
-    for (let j = 0; j < w.whales.length && i < 16; j++, i++) { const h = w.whales[j]; if (!h.stranded) { this.wake(dt, w, i, h.at, h.dir, h.alt, h.v, 0.34, 0.85, 1.9); H4[i * 4 + 3] -= dt; if (H4[i * 4 + 3] < 0) { H4[i * 4 + 3] = rr(1.4, 2.6); this.ring(h.at, w, 0.5, rr(1.1, 1.5), 2.2, 0.55); } } this.hem(dt, w, h, j); }
+    for (let j = 0; j < w.whales.length && i < 16; j++, i++) { const h = w.whales[j]; if (!h.stranded) { this.wake(dt, w, i, h.at, h.dir, h.alt, h.v, 0.34, 0.85, 1.9); H4[i * 4 + 3] -= dt; if (H4[i * 4 + 3] < 0) { H4[i * 4 + 3] = rr(1.4, 2.6); if (!w.complete) /* (in the last picture he is no mark, and a ring round him was one) */ this.ring(h.at, w, 0.5, rr(1.1, 1.5), 2.2, 0.55); } } this.hem(dt, w, h, j); }
   }
   private hems = new Float32Array(8 * 3);
   /** Dark blue in dark blue, under the glitter and under the moon: so while nobody rides him the sea draws a light line round him, in broken foam. Where somebody could walk down to him and get on, the line is whole and has lamplight in it. */

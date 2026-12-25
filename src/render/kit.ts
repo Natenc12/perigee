@@ -116,7 +116,9 @@ vec3 shadeFigure(vec3 alb,vec3 p,vec3 n,float g){
   vec3 l=lamps(p,n,.35); float k=dot(l,Y); return lit+alb*mix(vec3(k*1.15),l,.4)/(1.+.45*k);
 }
 void main(){ vec3 n=normalize(vN); if(!gl_FrontFacing&&vLeaf<.5) n=-n; vec3 a=pow(vC.rgb,vec3(2.2))*vTint.rgb; float g=vn(vP*17.); bool who=vTint.a<0.;
-  vec3 c=who?shadeFigure(a,vP,n,g):shadeSurface(a,vP,n,.30,g); float e=vC.a*abs(vTint.a); c=mix(c,a*(1.2+e*1.6),clamp(e,0.,1.)); o=vec4(c,who?float(${ALPHA.person}):float(${ALPHA.thing})); }`;
+  vec3 c=who?shadeFigure(a,vP,n,g):shadeSurface(a,vP,n,.30,g);
+  if(vTint.a<-1.5) c=max(c,a*vec3(1.,.94,.88)*(.10+.26*max(0.,dot(n,normalize(uEye.xyz-vP))))); // (a face stays a face with the lamp behind it: whoever looks at her is the moon)
+  float e=vC.a*abs(vTint.a); c=mix(c,a*(1.2+e*1.6),clamp(e,0.,1.)); o=vec4(c,who?float(${ALPHA.person}):float(${ALPHA.thing})); }`;
 
 export const FLOATS = 16;
 /** What the levels of detail are cut to, world units per unit scale. The last is about one texel of the shadow map, and what shadows are always cast from. */
@@ -171,7 +173,7 @@ export class Batches {
   /** Something is added to what stands there: this kind is laid out anew every frame. */
   private mix(k: Kind) { k.only = false; k.still!.sent = false; this.reserve(k, k.n + 1); k.data.set(k.still!.d, 0); }
   private reserve(k: Kind, n: number) { if (n * FLOATS > k.data.length) { const d = new Float32Array(Math.max(n * FLOATS, k.data.length * 2)); d.set(k.data); k.data = d; } }
-  /** Draw `kind` this frame. tint is linear RGB multiplier, glow scales emissive parts; below zero it also says that this is part of a person. */
+  /** Draw `kind` this frame. tint is linear RGB multiplier, glow scales emissive parts; below zero it also says that this is part of a person (−2: her head, see FS). */
   push(kind: string, m: M4, tint: ArrayLike<number> = WHITE, glow = 1) { const k = this.kind(kind); if (!k) return; if (k.only) this.mix(k); this.reserve(k, k.n + 1); pack(k.data, k.n++ * FLOATS, m, tint, glow); }
   addStatic(kind: string, m: M4, tint: ArrayLike<number> = WHITE, glow = 1) { let a = this.fixed.get(kind); if (!a) this.fixed.set(kind, (a = [])); const o = a.length; a.length += FLOATS; pack(a, o, m, tint, glow); }
   clear() { this.fixed.clear(); this.alive.clear(); for (const k of this.kinds.values()) k.still = null; }

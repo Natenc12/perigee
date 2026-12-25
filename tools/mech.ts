@@ -145,6 +145,15 @@ export const RULES: Record<string, () => string | false> = {
     const w = new World(base({ walkers: two, lamps: [{ id: 'x', at: go(A, 180, 6), h: 3 }] })); w.call('x', 'flora'); run(w, 12); if (!w.has('event:fetch')) return 'no trigger'; if (!w.lamps[0].lit) return 'never lit';
     const v = new World(base({ walkers: two, hearth: undefined, lamps: [{ id: 'x', at: go(A, 180, 6), h: 3 }] })), [e, f] = v.walkers; e.flame = false; v.call('x', 'flora'); run(v, 10); if (!f.goal) return 'with no fire anywhere she gave the errand up'; e.flame = true; run(v, 12); return !v.lamps[0].lit && 'she did not go on when there was fire again';
   },
+  'a lamp that has never burned she lights in passing and goes on, one that has gone out she leaves; and with nothing to do she lights whichever stands beside her': () => {
+    const lamps = [{ id: 'mid', at: go(A, 0, 4), h: 3 }, { id: 'end', at: go(A, 0, 10), h: 3 }], w = new World(base({ walkers: [{ id: 'ebba', at: go(A, 180, 5), age: 'woman' }], lamps })), [mid, end] = w.lamps; w.call('end'); let turned = 0; run(w, 16, () => { if (mid.lit && !end.lit && !w.walkers[0].goal) turned++; }); if (!mid.lit) return 'she went past it'; if (turned || !end.lit) return 'she forgot where she was going';
+    mid.lit = end.lit = false; w.call(go(A, 180, 5)); run(w, 14); if (mid.lit) return 'the one that had gone out was lit in passing'; w.call(go(go(A, 0, 4), 90, 4.6)); run(w, 14); if (!mid.lit) return 'she stands beside a dark one and does nothing';
+    const v = new World(base({ walkers: [{ id: 'ebba', at: go(A, 0, 6.5), age: 'woman' }], lamps })); run(v, 6); return v.lamps[0].lit && 'nobody had sent her, and she lit the one beside her door';
+  },
+  'on her way to a place, or with nowhere to go, the sea puts her light out: she goes for fire by herself, and then on': () => {
+    const at = go(A, 180, 5); for (const to of [at, null]) { const w = new World(base({ walkers: [{ id: 'ebba', at: go(A, 90, 5), age: 'woman' }], lamps: [{ id: 'x', at: go(A, 0, 9), h: 3 }] })), e = w.walkers[0]; run(w, 1); Object.assign(e, { flame: false, out: true }); if (to) { w.call(to); e.out = true; } run(w, 14); if (!e.flame) return `${to ? 'on her way' : 'standing about'} she stays in the dark`; if (to && far(e.pos, to) > 0.5) return 'she never got to where she was sent'; }
+    return false;
+  },
   'a wick under water is not lit': () => { const w = new World(base({ moon: { at: go(A, 90, 9.5) }, lamps: [{ id: 'x', at: go(A, 90, 10.6), h: 0.05 }] })); run(w, 4); w.call('x'); const ev = run(w, 12); return ev.some((e) => e.type === 'light') && w.lamps[0].t > 0 && !w.lamps[0].lit ? 'it was lit under water' : false; },
   'a dry boat says so, not more often than every twelve seconds': () => { const w = new World(base({ boats: [{ id: 'boat', at: go(A, 90, 8) }] })); run(w, 1); let n = 0; for (let k = 0; k < 10; k++) { w.call(k < 2 ? 'boat' : go(A, 90, 60)); n += w.events.concat(run(w, 2)).filter((e) => e.type === 'aground').length; } return !w.has('event:aground') ? 'never said' : n !== 2 && `said ${n} times in 20 s`; },
   'beats: a|b, unless, every, call:id': () => {

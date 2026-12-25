@@ -33,6 +33,8 @@ export interface Walker {
   flame: boolean; t: number /* time in state */; stride: number; wet: number; sun: number;
   goal: null | Errand;
   /** what the gesture under her hands is for, wherever she is sent meanwhile */ doing: string | null;
+  /** s the water has stood deeper than she can stand in */ under?: number;
+  /** the sea has put her light out, and nobody has sent her anywhere since */ out?: boolean;
   path: number[]; pi: number; repath: number; vessel: string | null; hopFrom?: V3; hopTo?: V3; hopT?: number; steps: number; reach: boolean; startled: number; waited: number;
   /** the way she is on was dry from end to end, when last seen */ sure: number; /** her last good look round, for a way and for a fire */ looked: number; fire: number; /** the cell that carries her */ on: number; /** when she last came out of the water */ dried: number; /** when she last looked about for a boat or for him */ hailed: number; /** steps she has been rubbing against a wall while running from the water */ rub: number; /** sent somewhere, and has not yet been told that it cannot be done */ asked: boolean; /** what she got out of short of where she was going, how high it lay, and where that was: it would only set her down in the same place again, as long as the sea stands as it does */ off: { id: string; alt: number; cell: number } | null;
 }
@@ -189,7 +191,7 @@ export class World {
     if (!target && !w.vessel) { const v = this.meant(at); if (v) return this.call(v, w.id); at = this.stand(at); }
     // Sent to a wheel on the way to a dark lamp, she turns the one and goes on to the other: that is what the wheel is for.
     let was = w.goal; while (was?.then) was = was.then; const then = was && this.sluices.some((s) => s.id === target) && !this.def.sluices!.find((s) => s.id === target)!.stay && this.lamps.some((l) => l.id === was!.target && !l.lit) ? was : undefined;
-    this.ends.delete(w); this.aim(w, { at: [...at] as V3, cell: cellAt(at), target, then }); w.asked = true; w.waited = -9;
+    this.ends.delete(w); this.aim(w, { at: [...at] as V3, cell: cellAt(at), target, then }); w.asked = true; w.out = false; w.waited = -9;
     if (lamp && !lamp.lit && !w.flame) this.fetch(w);
     for (const v of [...this.boats, ...this.whales]) if (v.id === w.vessel) v.repath = 0;
     this.events.push({ type: 'call', who: w.id, at: w.goal!.at, target, ok: true }); this.fire('called'); if (target) this.fire('call:' + target);
@@ -223,6 +225,11 @@ export class World {
   canWalk(w: Walker, p: V3) { return this.walk(cellAt(w.pos), cellAt(p), REACH * 0.85).reached; }
   private walk(from: number, to: number, r: number) { this.probe.begin(from, to, r, 'open', CELLS).run(); return this.probe.route; }
   private land: Land; private probe_?: Way; private get probe() { return (this.probe_ ??= new Way(this.land)); } private ways = new Map<Walker, Way>();
+  /** A dark lamp no further off than `far`, that she has fire for and dry ground to it; `fresh`: only one that has never burned. (Not one that takes two of them.) */
+  private byhand(w: Walker, far: number, fresh = false): Lamp | undefined {
+    return w.flame ? this.lamps.find((l) => !l.lit && angle(w.pos, l.at) * R < far && !(fresh && this.has(`lamp:${l.id}|douse:${l.id}`)) && Math.abs(this.floorAt(l.cell) - w.alt) < 0.5 && !this.saved(l) && !this.def.lamps.find((x) => x.id === l.id)?.both
+      && !this.drowned(l) && this.t - l.under >= CLEAR && !(this.water.open[l.cell] === 0 && this.deck[l.cell] > l.ground + Math.min(l.h, 0.5)) && this.probe.begin(cellAt(w.pos), l.cell, REACH * 0.85, 'open', 400).run() && this.probe.route.reached && this.probe.route.cells.length < 9) : undefined;
+  }
   /** Kept for the end, and it is not the end yet. */
   saved(l: Lamp) { return !!this.def.lamps.find((x) => x.id === l.id)?.last && this.lamps.some((o) => o !== l && !o.lit); }
   private fires(w: Walker) { const f: { id: string; at: V3 }[] = []; for (const l of this.lamps) if (l.lit) f.push(l); if (this.hearth) f.push({ id: 'hearth', at: this.hearth }); for (const o of this.walkers) if (o !== w && o.flame && !o.vessel) f.push({ id: o.id, at: o.pos }); return f; }
@@ -536,9 +543,11 @@ export class World {
       w.alt = lerp(w.alt, Math.max(this.footing(w.pos), this.floorAt(cellAt(w.hopTo!))) /* over what she lands on, not down into the deep she jumps across */, 0.14) + Math.sin(w.hopT * Math.PI) * 0.03; if (w.hopT >= 1) this.set(w, 'idle'); return;
     }
     const foot = c === cellAt(w.pos) ? this.footing(w.pos) : this.floorAt(c); // (the other foot carries her)
-    if (w.state !== 'swim' && wet > SWIM) {
+    // (The front of a wave stands as high as her chest for a moment, and is past: so soon the sea does not take her.)
+    w.under = wet > SWIM ? (w.under ?? 0) + STEP : 0;
+    if (w.state !== 'swim' && wet > SWIM && (w.under > 0.25 || wet > 0.8)) {
       this.set(w, 'swim'); w.path = []; w.repath = 0; if (this.t - w.dried > 6) this.events.push({ type: 'swim', who: w.id, at: w.pos }); this.fire('event:swim'); // (bobbing up and down in one swell is one ducking)
-      if (w.flame) { w.flame = false; this.events.push({ type: 'lantern-out', who: w.id, at: w.pos }); this.fire('event:lantern-out'); }
+      if (w.flame) { w.flame = false; w.out = true; this.events.push({ type: 'lantern-out', who: w.id, at: w.pos }); this.fire('event:lantern-out'); }
     }
     if (w.state === 'swim') return this.swim(w, c, wet);
     w.alt = damp(w.alt, foot, 16, STEP);
@@ -556,7 +565,11 @@ export class World {
       if (c === w.path[w.path.length - 1] || w.t > 6 || (rub ? ++w.rub : (w.rub = 0)) > 24 /* against a wall, getting nowhere */) { this.set(w, w.goal ? 'wait' : 'idle'); w.repath = 0.35; w.path = []; w.reach = false; }
       else { this.follow(w, w.speed * 1.05, run, 2, c); return; }
     }
-    let g = w.goal; if (!g) { w.v = 0; if (w.state === 'sit') return; if (w.state !== 'idle') this.set(w, 'idle'); this.rest(w, c); return; }
+    // The sea has put her light out: whatever she was at, she goes for fire by herself, and from there on to where she had been sent. (Sent anywhere since, she does as she is told.)
+    if (w.out && !w.flame && !w.goal?.target && !w.goal?.then && this.lamps.some((l) => !l.lit)) { w.out = false; const f = this.nearestFire(w); if (f) { this.aim(w, { at: f.at, cell: cellAt(f.at), target: f.id, then: w.goal ?? undefined }); this.fire('event:fetch'); } }
+    let g = w.goal; if (!g) {
+      w.v = 0; if (w.state === 'sit') return; if (w.state !== 'idle') this.set(w, 'idle'); const l = w.t > 1 && w.steps && this.steps % 15 === 0 ? this.byhand(w, 0.9) : undefined; /* (what stands beside her door is not hers to begin with: that takes somebody to send her) */ if (l) this.aim(w, { at: l.at, cell: l.cell, target: l.id }); else this.rest(w, c); return;
+    }
 
     // Moving targets: vessels drift.
     if (g.target) { const e = this.entityAt(g.target); if (e && angle(e, g.at) * R > 0.15) { g.at = [...e] as V3; g.cell = cellAt(e); } }
@@ -584,6 +597,8 @@ export class World {
       if (!l || l.lit) return this.done(w); // (at a dark lamp with no fire in the world she stays, in case there is one again)
     }
     if (!g.target && near < 0.16) return this.done(w);
+    // On her way past a lamp that has never burned she stops and lights it, and goes on.
+    if (this.steps % 6 === 0 && (w.state === 'walk' || w.state === 'wait')) { const l = this.byhand(w, REACH, true); if (l && l !== lampOf(g.target)) { w.dir = tangent(sub(l.at, w.pos), w.pos); w.v = 0; w.doing = l.id; return this.set(w, 'light'); } }
 
     if (w.state === 'wait' && w.t > 0.6 && w.path.length <= 1 && this.getDown(w, c)) return;
 

@@ -19,7 +19,7 @@ export interface Thing { p: V3; r: number; px?: number; /** it is she herself: w
 /** …and what it costs to do without it. `hand`: a moon, or the place for one, where a hand has to be able to take her: on the near side, well inside the outline of her sphere. */
 export interface Part extends Thing { k: number; hand?: boolean; /** what the picture is for: it belongs near the middle */ mid?: boolean; /** somebody: seen from the feet up, and not over a wall */ who?: V3[] }
 export type Rect = [l: number, r: number, b: number, t: number];
-interface Look { focus: V3; zoom: number; until: number; secs?: number; tall: number; tilt?: number; shot?: Shot; /** the player asked for it: it keeps its place until they do something else */ keep?: boolean; /** the moon stays in the picture, if there is room: she has only just been put where she is */ sky?: boolean; /** how it is turned */ yaw?: number }
+interface Look { focus: V3; id?: string; zoom: number; until: number; secs?: number; tall: number; tilt?: number; shot?: Shot; /** the player asked for it: it keeps its place until they do something else */ keep?: boolean; /** the moon stays in the picture, if there is room: she has only just been put where she is */ sky?: boolean; /** how it is turned */ yaw?: number }
 interface Lens { w: number; vmax: number }
 /** Where the last picture is seen from, and how things stood when that was worked out. */
 interface Vista { yaw: number; tilt: number; moon: boolean; at: V3; /** …and all of them */ all: V3[]; /** where the moon hung */ sky: V3; t: number; key: string }
@@ -45,6 +45,7 @@ export class Director {
   /** What is printed over the picture, in −1..1: where the scale of distances begins, and the boxes that words, names and buttons take up. The guide measures them. */ scale = 1; taken: Rect[] = []; /** …and of these, what is being said */ words: Rect[] = []; /** what stands in the way of the eye; made when the chapter closes */ sight: Sight | null = null;
   override: null | { focus: V3; zoom?: number; tilt: number; rate?: number; seat?: [number, number]; rise?: number; /** half-height of the picture, instead of `zoom` */ half?: number; up?: V3; things?: Thing[] } = null;
   /** How much the player has turned and zoomed so far (radians; log of the factor): the prompts look at it. */ turned = 0; zoomed = 0;
+  /** The picture it is on its way to. */ to: Shot | null = null;
   /** The lamp the camera has just turned to by itself, so that it can be made to glint. */ glance: string | null = null;
   /** The lamp the chapter means to have lit next. (The nearest one may be one that the roads still to come will drown.) */ aim: string | null = null;
   /** Counts the times the player has asked to be shown something, and what it was: help that is about something else makes way. */ sought = 0; what: V3 | 'moon' | null = null;
@@ -79,8 +80,8 @@ export class Director {
   /** Where she stops, or floats, or waits for a boat to lift: the moon is wanted. */
   private waits(w: World) { const a = w.walkers[w.active], b = a.vessel && [...w.boats, ...w.whales].find((x) => x.id === a.vessel); return a.state === 'wait' || (!!b && b.v < 0.05); }
   /** Look at something for a while. */
-  lookAt(at: V3, zoom = 0.55, secs = 3, /** from how low, degrees (0 straight down) */ tilt?: number) {
-    if (this.asked || (this.look?.keep && !this.done)) return; /* the player has a question; the story can wait */ const L: Look = { focus: norm(at), zoom: authored(zoom), until: this.t + secs, secs, tall: 0.6, tilt: tilt === undefined ? undefined : tilt * DEG, sky: this.handT < 6 || (!this.used && this.seen < 12) /* (and in the first words of a chapter: she is who we are) */ };
+  lookAt(at: V3, zoom = 0.55, secs = 3, /** from how low, degrees (0 straight down) */ tilt?: number, /** who or what it is, if it can go somewhere: then the picture goes along */ id?: string) {
+    if (this.asked || (this.look?.keep && !this.done)) return; /* the player has a question; the story can wait */ const L: Look = { focus: norm(at), zoom: authored(zoom), until: this.t + secs, secs, tall: 0.6, tilt: tilt === undefined ? undefined : tilt * DEG, id, sky: this.handT < 6 || (!this.used && this.seen < 12) /* (and in the first words of a chapter: she is who we are) */ };
     if (this.done && zoom <= 0.05) this.later = L; /* the wide world is for when everything has been said: until then we are beside her */ else if (this.done || this.held > 0) this.look = L; else this.pend = { L, till: this.t + 8 }; if (!this.pend) this.held = 0;
   }
   /** Turn the world until this place can be seen, with her in the picture too if she is near, and stay there. */
@@ -412,7 +413,7 @@ export class Director {
     else if (this.closed || (over && (!L || (!L.keep && angle(L.focus, a.pos) < 14 * DEG)))) { ({ shot: s, lens } = this.closing(w, dt)); } // (a close look the story asks for at the very end is at her: this is it)
     else if (this.asked) { s = this.asked; const m = moonAt(w), q = Camera.on(c.lay(s), m.p); if (dragging && !behind(m.p, c.lay(s).dir) && Math.max(Math.abs(q[0]), Math.abs(q[1])) > 0.98 /* (on her way to the ring she is not to have the ring move away from her) */) { const f = this.compose(s, [m], c.lay(s).h, this.far(1.3), true); if (f.ok) s = this.asked = f.shot; } lens = { w: 2.6, vmax: 1.7 }; }
     else if ((dragging || this.nearT < 1.2) && !L?.keep) { s = this.held_(w, dragging); lens = { w: dragging ? 4 : 2.2, vmax: 0.9 }; }
-    else if (L) { s = L.shot ??= this.framed(w, L); lens = { w: L.keep ? 2.2 : 1.7, vmax: L.keep ? 1.3 : 0.95 }; if (this.t > L.until) { this.look = null; this.glance = null; if (L.keep) { this.take(w, s); this.apart = true; } } }
+    else if (L) { s = L.shot ??= this.framed(w, L); if (L.id && !L.keep && !this.job) { const q = w.entityAt(L.id), a = q ? angle(q, L.focus) : 0; if (q && a > 1e-4 && a < 0.4) { const ax = norm(cross(L.focus, q)); s.focus = norm(rotate(s.focus, ax, a)); s.up = tangent(rotate(s.up, ax, a), s.focus); L.focus = norm(q); } } lens = { w: L.keep ? 2.2 : 1.7, vmax: L.keep ? 1.3 : 0.95 }; if (this.t > L.until) { this.look = null; this.glance = null; if (L.keep) { this.take(w, s); this.apart = true; } } }
     else if (this.held > 0) { s = this.opening(w); lens = { w: 1, vmax: 0.4 }; }
     else { const p = this.play(w, dt); s = p.shot; lens = p.lens; }
     // Is anything to be seen of her, now or as soon as the camera has got there?
@@ -421,7 +422,7 @@ export class Director {
   /** Is that in the picture already, and near enough to be looked at? (While the moon is wanted, or has only just been moved, it is enough that it can be seen at all: it will shine.) */
   private shown(w: World, L: Look) {
     const c = this.cam, P = this.stand, T = this.tall(w, L.focus); if (!P) return false; const l = c.lay(P), h = c.field(L.zoom); if (!this.sees(l, T.p, 0.92)) return false;
-    return L.zoom < 0.12 ? l.h > h * 0.75 && this.moonIn(l, moonAt(w)) === 'whole' : l.h < h * (this.waits(w) || (this.handT < 6 && L.tilt === undefined /* (else the chapter wants it seen just so) */) ? 9 : this.used ? 3.2 : 1.8) && this.holds(l, [T], 0.08);
+    return L.zoom < 0.12 ? l.h > h * 0.75 && this.moonIn(l, moonAt(w)) === 'whole' : l.h < h * (this.waits(w) || (this.handT < 6 && L.tilt === undefined /* (else the chapter wants it seen just so) */) ? 9 : L.tilt !== undefined ? 1.6 : this.used ? 3.2 : 1.8) && this.holds(l, [T], 0.08);
   }
   /** The picture for a look. In the middle of a chapter the wide world is not set upright for the occasion, unless it lies on its side; and where the sun burns and she waits for shade, it means the sun, the moon and her. */
   private framed(w: World, L: Look): Shot {
@@ -460,7 +461,7 @@ export class Director {
   }
   private cause = 'first'; private goneBeat = 0; /** how much of a window the end plate takes: from the right, or on a tall one from below. What it was the last time, or on a tall one the most it has been; before the first, what a long title takes */ private plate = { of: '', wide: 0, tall: 0 };
   /** Critically damped springs, so that every move starts and ends softly and can be changed halfway. The world turns from the one picture to the other in one piece, about one axis and by the shortest way, while it comes nearer and finds its place. */
-  private ease(s: Shot, k: Lens, dt: number) {
+  private ease(s: Shot, k: Lens, dt: number) { this.to = s;
     const c = this.cam, v = this.v, w = k.w, e = Math.exp(-w * dt), sp = (x: number, to: number, n: keyof typeof v) => { const d = x - to, m = (v[n] + w * d) * dt; v[n] = (v[n] - w * m) * e; return to + (d + m) * e; }, A = frame(c), B = frame(s);
     c.zoom = sp(c.zoom, s.zoom, 'zoom'); c.tilt = clamp(sp(c.tilt, s.tilt, 'tilt'), -78 * DEG, 78 * DEG); c.seat = [sp(c.seat[0], s.seat[0], 'x'), sp(c.seat[1], s.seat[1], 'y')]; c.rise = sp(c.rise, s.rise, 'rise');
     // How far it has still to turn, and about what: the spring runs along that, led by a carrot never further off than the top speed allows.

@@ -182,7 +182,7 @@ export class Game implements Host {
     switch (e.type) {
       case 'say': this.bare(false); this.speech = this.ui.say(e.lines); break;
       case 'hint': this.guide.tell(e); break;
-      case 'look': this.dir.lookAt(e.at, e.zoom ?? 0.45, e.secs ?? 3, e.tilt); if (e.id && !w.complete) { this.r.fx.beckon = null; this.r.fx.beckon = e.id; } break; // (what we are to look at shines, or a wheel among stones is one more stone)
+      case 'look': this.dir.lookAt(e.at, e.zoom ?? 0.45, e.secs ?? 3, e.tilt, e.id); if (e.id && !w.complete) { this.r.fx.beckon = null; this.r.fx.beckon = e.id; } break; // (what we are to look at shines, or a wheel among stones is one more stone)
       case 'light': this.guide.progress(); break;
       case 'douse': if (!this.guide.asked(e.id)) this.stats.douses++; /* (what the help has asked for is not held against anybody) */ break; case 'swim': if (w.t - (this.wet[e.who] ?? -99) > 8 && !this.guide.asked(e.who)) this.stats.swims++; this.wet[e.who] = w.t; break; /* (who bobs about in one wave has got wet once) */ case 'board': case 'freed': case 'sluice': this.guide.progress(); break;
       case 'complete': if (this.finale) { this.finale.start(); break; } void this.finish(w); break;

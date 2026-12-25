@@ -354,8 +354,8 @@ export class World {
   /** The wheel that has to be turned before anything else is of use to whoever waits here, if there is one: the sign over her shows it, and the wheel itself shines. */
   first(w: Walker): string | null { const s = this.wheel(w); return s && (s.id !== w.goal!.target || !!s.court) && !s.hold?.(this) ? s.id : null; }
   private wheel(w: Walker) { return w.state === 'wait' && w.goal ? this.def.sluices?.find((s) => s.first?.(this, w)) : undefined; }
-  /** The doors that lead to where she is going (SluiceDef.court). */
-  private doors(at: V3): Set<number> | null { let D: Set<number> | null = null; this.def.sluices?.forEach((s, i) => { if (s.court && angle(at, s.court.at) < s.court.r * DEG) for (const c of this.sluices[i].cells) (D ??= new Set()).add(c); }); return D; }
+  /** The doors that lead to where she is going (SluiceDef.court), those that somebody can open: with both of them already at the end from which its wheel is out of reach, one has indeed to go round. */
+  private doors(at: V3): Set<number> | null { let D: Set<number> | null = null; this.def.sluices?.forEach((s, i) => { if (s.court && angle(at, s.court.at) < s.court.r * DEG && this.walkers.some((x) => angle(x.pos, s.court!.at) > 50 * DEG || angle(x.pos, s.at) < angle(x.pos, s.from) + 6 * DEG)) for (const c of this.sluices[i].cells) (D ??= new Set()).add(c); }); return D; }
   /** Where she would step off his back: the dry ground nearest on foot to the place she wants to go to, within `far` of him. */
   private landing(h: Whale, w: Walker, far: number): V3 | null { const p = flood(w.goal!.cell, this.homeward(w.goal!.cell, true), (c) => angle(cellDir(c), h.at) * R < far && this.wetAt(c) < WADE * 0.6 && Math.abs(this.floorAt(c) - w.alt) < 0.55 && !this.stuck(c), 12000); return p && cellDir(p[p.length - 1]); }
   /** For a search that starts at the place itself and looks for where one could come from: every step the other way round. What stands under a lamp is in the way: from beside it. `now`: only what is open this very moment. */

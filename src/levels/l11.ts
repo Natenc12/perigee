@@ -65,6 +65,8 @@ const again = (r: number) => {
   const of = new WeakMap<World, { at: V3[]; in: Set<string>; yes: boolean }>();
   return (w: World) => { let o = of.get(w); if (!o) of.set(w, (o = { at: [], in: new Set(), yes: false })); for (const x of w.walkers) if (x.state !== 'swim') o.in.delete(x.id); else if (!o.in.has(x.id)) { o.in.add(x.id); if (o.at.some((p) => angle(p, x.pos) < r * DEG)) o.yes = true; o.at.push([...x.pos]); } return o.yes; };
 };
+/** The two of them have come to the same end of the Table. */
+const same = (w: World) => { const [a, b] = w.walkers.map((x) => (angle(x.pos, table) < 50 * DEG ? Math.sign(T.xy(x.pos)[0]) : 0)); return a !== 0 && a === b && !w.sluices.slice(1).every((s) => s.open); };
 const P = (kind: string, at: V3, rot: number | V3 = 0, o: Partial<PropDef> = {}): PropDef => ({ kind, at, rot, ...o });
 
 export const L11: LevelDef = {
@@ -177,13 +179,14 @@ export const L11: LevelDef = {
     { on: 'event:saving', after: 0.3, every: 40, say: "Not that one yet. That one's for both of them." },
     // (…told as soon as anybody has to do with one of them, however early: nobody could guess it.)
     { on: `lamps:4|${WHEELS}|${by(T.at(10), 4.2)}|${by(T.at(-10), 4.2)}`, after: 0.7, look: { at: 'table', zoom: 0.44, secs: 4 }, say: ["Each wheel opens the other one's door.", 'Whoever built it had a sister.'] },
-    { on: 'lamps:4', after: 10, unless: WHEELS, look: { at: 'bell-door', zoom: 0.8, secs: 3.4 }, hint: 'Send each of them to the wheel by her door.', until: TURNED },
+    { on: 'lamps:4', after: 10, unless: WHEELS, when: (w) => !same(w), look: { at: 'bell-door', zoom: 0.8, secs: 3.4 }, hint: 'Send each of them to the wheel by her door.', until: TURNED },
     { on: 'lamps:4', after: 13.2, unless: WHEELS, look: { at: 'orchard-door', zoom: 0.8, secs: 5 } },
-    { on: 'time:5', every: 40, unless: 'complete', when: lasting(6, (w: World) => w.walkers.some((x) => !!w.first(x) && angle(x.pos, table) < 14 * DEG)), hint: 'This door is shut. Send each of them to the wheel by her door.', until: TURNED },
+    { on: 'time:5', every: 40, unless: 'complete', when: lasting(6, (w: World) => !same(w) && w.walkers.some((x) => !!w.first(x) && angle(x.pos, table) < 14 * DEG)), hint: 'This door is shut. Send each of them to the wheel by her door.', until: TURNED },
+    { on: 'time:5', every: 40, unless: 'complete', when: lasting(7, (w: World) => same(w) && w.lamps.slice(0, 4).every((l) => l.lit) && w.walkers.every((x) => x.state !== 'walk')), look: { at: 'table', zoom: 0.3, secs: 5 }, hint: 'They are both at the same end. One of them has to go round to the other door.', until: 'called|seconds:14' },
     // Both of them at the wheels, and one of the two lamps on the shores behind them is out.
     ...['bell', 'orchard'].map((id, i) => ({ on: 'time:5', every: 50, unless: 'complete', when: lasting(3, (w: World) => { const dark = (l: string) => !w.lamps.find((x) => x.id === l)!.lit; return dark(id) && !(i && dark('bell')) && [W1, W2].every((q) => w.walkers.some((x) => x.state !== 'walk' && angle(x.pos, q) < 6 * DEG)); }), look: { at: id, zoom: 0.5, secs: 5 }, say: 'Behind them a lamp was dark. Only I could see it.' })),
     // Sent to the lamp while the doors are shut; and later, when they are open, the picture stays close: this is what they came for.
-    { on: 'call:table', after: 0.4, unless: TURNED, hint: 'The doors are shut. Send each of them to the wheel by her door.', until: TURNED },
+    { on: 'call:table', after: 0.4, unless: TURNED, when: (w) => !same(w), hint: 'The doors are shut. Send each of them to the wheel by her door.', until: TURNED },
     { on: 'call:table', after: 0.2, every: 0.5, look: { at: 'table', zoom: 0.8, secs: 5 } },
     { on: 'sluice:bell-door', after: 0.1, look: { at: 'table', zoom: 0.8, secs: 5 } }, { on: 'sluice:orchard-door', after: 0.1, look: { at: 'table', zoom: 0.8, secs: 5 } },
     ...[['bell-door', 'orchard-door'], ['orchard-door', 'bell-door']].map(([a, b]) => ({ on: 'sluice:' + a, after: 13, unless: `call:${b}|sluice:${b}`, hint: 'The other door is still shut. Its wheel is beside the open one.', until: `call:${b}|sluice:${b}` })),

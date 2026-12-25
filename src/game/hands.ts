@@ -35,7 +35,7 @@ export class Hands {
   private past: Snap[] = []; /** …from the instant a press came down backwards */ private pressed: Snap[] | null = null;
   private snap(): Snap { const g = this.g, L = this.lens; return { t: g.time, L, T: g.world.complete && g.mode === 'play' ? [] : this.things(), M: g.r.fx.shown.slice(), moon: this.moonSight(L), ring: g.guide.ring }; }
   private keep() { const P = this.past, t = this.g.time; if (!this.g.inPlay || this.turning || this.dragging) { P.length = 0; return; } if (P.length && t - P[P.length - 1].t < 0.07) return; P.push(this.snap()); while (P[0].t < t - LATE) P.shift(); }
-  press(x: number, y: number) { void x; void y; this.pressed = this.g.inPlay ? [...this.past.filter((s) => s.t > this.g.time - LATE), this.snap()].reverse() : null; }
+  press() { this.pressed = this.g.inPlay ? [...this.past.filter((s) => s.t > this.g.time - LATE), this.snap()].reverse() : null; }
   /** In the hand, or let go of, and the sea still on its way after her: some chapters are slow. */
   get moving() { return this.dragging || this.idle < 0.35 || !!this.sent; }
   /** Under the finger itself, and not on a string. */
@@ -202,8 +202,8 @@ export class Hands {
     const [X, Y] = this.canvasXY(x, y), S = this.pressed ?? [this.snap()], done = w.complete && g.mode === 'play'; this.pressed = null;
     // The help has put a ring round the place she should go to. Whoever taps the ring means that, whatever else lies under the finger.
     { const ring = g.guide.ring; if (ring && !done) for (const s of S) { const q = place(s.L, scale(ring.at, R + w.terrain.height(ring.at) + 0.3)); if (s.ring?.to === ring.to && q[2] > 0.3 && Math.hypot(q[0] - X, q[1] - Y) < (this.touch ? 27 : 21)) { if (typeof ring.to === 'string') this.send(ring.to); else w.call(ring.to); return; } } }
-    // What was there when the finger came down, or a moment before; and a mark at the edge of the world, that stands for something behind it.
-    for (const s of S) { const t = this.thingAt(X, Y, s.L, s.T, s.M), o = this.offAt(X, Y, s.M, !!t); if (o) return this.go(o); if (t) return this.send(t.id); }
+    // What was there when the finger came down, or a moment before, if it is the picture that has moved since (nobody means the place she has just walked away from); and a mark at the edge of the world, that stands for something behind it.
+    for (const s of S) { const t = this.thingAt(X, Y, s.L, s.T, s.M), o = this.offAt(X, Y, s.M, !!t); if (s !== S[0] && !o) { if (!t || (t.id[0] === '@' && w.walkers.length < 2)) continue; const p = scale(t.at, R + t.lo), a = place(s.L, p), b = place(S[0].L, p); if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 8) continue; } if (o) return this.go(o); if (t) return this.send(t.id); }
     const u = done ? { id: undefined, at: this.surface(X, Y) } : this.under(x, y), at = u.at;
     if (!done && !u.id && (!at || !this.everDry(at))) { const l = this.darkNear(X, Y); if (l) return this.send(l); } // (nothing else there: then it was the lamp beside it)
     if (!at) { this.marks.miss(X, Y); g.audio.ui('miss'); return; }

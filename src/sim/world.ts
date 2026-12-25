@@ -26,7 +26,7 @@ const CLEAR = 0.8;             // the wick has to have been out of the water thi
 const LOOK = 4000;             // cells one walker may look at in a step while she thinks about her way
 
 /** Where she is going. `then`: what she was really sent for, while she turns aside: for fire, to a wheel, or to what will carry her there. */
-export interface Errand { at: V3; cell: number; target?: string; then?: Errand }
+export interface Errand { at: V3; cell: number; target?: string; then?: Errand; /** to the wheel at the other end of a court, with nobody there to open her door (World.beyond): she goes round */ round?: boolean }
 export interface Walker {
   id: string; age: Age; pos: V3; dir: V3 /* heading, tangent */; alt: number; speed: number; v: number;
   state: 'idle' | 'walk' | 'wait' | 'flee' | 'swim' | 'light' | 'aboard' | 'crank' | 'hop' | 'sit';
@@ -189,7 +189,7 @@ export class World {
     if (!target && !w.vessel) { const v = this.meant(at); if (v) return this.call(v, w.id); at = this.stand(at); }
     // Sent to a wheel on the way to a dark lamp, she turns the one and goes on to the other: that is what the wheel is for.
     let was = w.goal; while (was?.then) was = was.then; const then = was && this.sluices.some((s) => s.id === target) && !this.def.sluices!.find((s) => s.id === target)!.stay && this.lamps.some((l) => l.id === was!.target && !l.lit) ? was : undefined;
-    this.ends.delete(w); this.aim(w, { at: [...at] as V3, cell: cellAt(at), target, then }); w.asked = true; w.waited = -9;
+    this.ends.delete(w); this.aim(w, { at: [...at] as V3, cell: cellAt(at), target, then, round: this.beyond(target) || undefined }); w.asked = true; w.waited = -9;
     if (lamp && !lamp.lit && !w.flame) this.fetch(w);
     for (const v of [...this.boats, ...this.whales]) if (v.id === w.vessel) v.repath = 0;
     this.events.push({ type: 'call', who: w.id, at: w.goal!.at, target, ok: true }); this.fire('called'); if (target) this.fire('call:' + target);
@@ -352,10 +352,12 @@ export class World {
     return cellsNear(w.goal!.at, 0.8).some((c) => !this.block[c] && this.wetAt(c) <= WADE * 0.6) ? 'lift' : 'fall';
   }
   /** The wheel that has to be turned before anything else is of use to whoever waits here, if there is one: the sign over her shows it, and the wheel itself shines. */
-  first(w: Walker): string | null { const s = this.wheel(w); return s && (s.id !== w.goal!.target || !!s.court) && !s.hold?.(this) ? s.id : null; }
+  first(w: Walker): string | null { const s = this.wheel(w); return s && (s.id !== w.goal!.target || (!!s.court && !w.goal!.round)) && !s.hold?.(this) ? s.id : null; }
   private wheel(w: Walker) { return w.state === 'wait' && w.goal ? this.def.sluices?.find((s) => s.first?.(this, w)) : undefined; }
-  /** The doors that lead to where she is going (SluiceDef.court), those that somebody can open: with both of them already at the end from which its wheel is out of reach, one has indeed to go round. */
-  private doors(at: V3): Set<number> | null { let D: Set<number> | null = null; this.def.sluices?.forEach((s, i) => { if (s.court && angle(at, s.court.at) < s.court.r * DEG && this.walkers.some((x) => angle(x.pos, s.court!.at) > 50 * DEG || angle(x.pos, s.at) < angle(x.pos, s.from) + 6 * DEG)) for (const c of this.sluices[i].cells) (D ??= new Set()).add(c); }); return D; }
+  /** The doors that lead to where she is going (SluiceDef.court). Not the one she is on her way round to open. */
+  private doors(g: Errand): Set<number> | null { let D: Set<number> | null = null; this.def.sluices?.forEach((s, i) => { if (s.court && angle(g.at, s.court.at) < s.court.r * DEG && !(g.round && s.id === g.target)) for (const c of this.sluices[i].cells) (D ??= new Set()).add(c); }); return D; }
+  /** Both of them stand at the end from which this wheel is out of reach: then one has indeed to go round to it. (Asked when she is sent and never again: on the way it would be so and not so by turns, and she would run to and fro.) */
+  private beyond(id?: string) { const s = this.def.sluices?.find((s) => s.id === id); return !!s?.court && !this.sluices.find((x) => x.id === id)!.open && this.walkers.every((x) => angle(x.pos, s.court!.at) < 50 * DEG && angle(x.pos, s.at) > angle(x.pos, s.from) + 6 * DEG); }
   /** Where she would step off his back: the dry ground nearest on foot to the place she wants to go to, within `far` of him. */
   private landing(h: Whale, w: Walker, far: number): V3 | null { const p = flood(w.goal!.cell, this.homeward(w.goal!.cell, true), (c) => angle(cellDir(c), h.at) * R < far && this.wetAt(c) < WADE * 0.6 && Math.abs(this.floorAt(c) - w.alt) < 0.55 && !this.stuck(c), 12000); return p && cellDir(p[p.length - 1]); }
   /** For a search that starts at the place itself and looks for where one could come from: every step the other way round. What stands under a lamp is in the way: from beside it. `now`: only what is open this very moment. */
@@ -592,7 +594,7 @@ export class World {
     let y = this.ways.get(w); if (!y) this.ways.set(w, (y = new Way(this.land))); const T = this.toil(w);
     if (!y.busy && (w.repath -= STEP) <= 0 && !(this.t < T.care && w.pi < w.path.length - 1)) {
       const far = g.target ? REACH * 0.7 : 0, end = w.path[w.path.length - 1];
-      w.repath = 0.34; if (!(w.pi < w.path.length - 1 && w.reach && this.t - w.looked < 2 && angle(cellDir(end), g.at) * R <= (vessel ? 1 : far + 0.1) && this.dry(w))) { y.doors = this.doors(g.at); y.begin(c, g.cell, far, 'both', 24000, vessel ? ('freed' in vessel ? 1.65 : 1.05) : 0, vessel && 'freed' in vessel ? vessel.alt + BACK - 0.06 : 99); } else w.sure = this.t;
+      w.repath = 0.34; if (!(w.pi < w.path.length - 1 && w.reach && this.t - w.looked < 2 && angle(cellDir(end), g.at) * R <= (vessel ? 1 : far + 0.1) && this.dry(w))) { y.doors = this.doors(g); y.begin(c, g.cell, far, 'both', 24000, vessel ? ('freed' in vessel ? 1.65 : 1.05) : 0, vessel && 'freed' in vessel ? vessel.alt + BACK - 0.06 : 99); } else w.sure = this.t;
     }
     if (y.busy && y.run(LOOK)) {
       // A wave over the road is no reason to turn round and take another: she goes on to the edge of it, and only then thinks again.

@@ -190,7 +190,7 @@ export const L11: LevelDef = {
     { on: 'call:table', after: 0.2, every: 0.5, look: { at: 'table', zoom: 0.8, secs: 5 } },
     { on: 'sluice:bell-door', after: 0.1, look: { at: 'table', zoom: 0.8, secs: 5 } }, { on: 'sluice:orchard-door', after: 0.1, look: { at: 'table', zoom: 0.8, secs: 5 } },
     ...[['bell-door', 'orchard-door'], ['orchard-door', 'bell-door']].map(([a, b]) => ({ on: 'sluice:' + a, after: 13, unless: `call:${b}|sluice:${b}`, hint: 'The other door is still shut. Its wheel is beside the open one.', until: `call:${b}|sluice:${b}` })),
-    { on: by(table, 6), after: 2.5, unless: 'complete', hint: 'Send them both to the table.', until: 'complete' },
+    { on: 'time:5', every: 40, unless: 'complete', when: lasting(2.5, (w: World) => w.sluices.slice(1).every((s) => s.open) && w.lamps.slice(0, 4).every((l) => l.lit)), hint: 'Send them both to the table.', until: 'complete' },
     // (Whoever is there first waits beside it.)
     { on: 'event:company', after: 6, unless: 'complete', look: { at: 'table', zoom: 0.8, secs: 5 }, hint: 'Send them both to the table.', until: 'complete' },
     // (The lamp stays dark for as long as the first of these stands there.)

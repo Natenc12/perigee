@@ -290,8 +290,8 @@ export class Planner {
     const s = yield* this.search(b, at, boat ? 1.05 : REACH, this.now, L, this.duds.filter((d) => d.key === key), 9, false, only); return s && { ...base, ...s };
   }
   /** The same for a word nobody asked for (Guide.nudge), where there are two of them: what the other one, or a lamp, would have to pay for it is known before it is said. */
-  *spare(who: number, to: string | V3, /** can that place be seen just now? */ sees: (at: V3) => boolean, /** it is a raft before her that lies too low */ up = false): Generator<void, Answer | null> {
-    const t = this.then, bad: V3[] = []; let p: Answer | null = null; for (let k = 0; k < 4; k++) {
+  *spare(who: number, to: string | V3, /** can that place be seen just now? */ sees: (at: V3) => boolean, /** it is a raft before her that lies too low */ up = false, /** the place found the last time: the moon has been moved since */ again?: V3): Generator<void, Answer | null> {
+    const t = this.then, bad: V3[] = []; let p: Answer | null = null; if (again) { const q = yield* this.priced({ kind: 'moon', who, to, at: this.place(to)!, id: str(to), moon: again }); this.then = t; if (q.kind === 'moon' && !q.price) return q; } for (let k = 0; k < 4; k++) {
       const a = yield* this.opens(who, to, k < 3 ? (at) => sees(at) && !bad.some((q) => angle(q, at) < 16 * DEG) : undefined); if (a && a.kind !== 'moon') return a; if (!a) { if (k === 3 || p?.back) break; k = 2; continue; }
       const q = yield* this.priced(a); this.then = t; if (q.kind === 'moon' && !q.price) return q; if (!p || (q.back && !p.back)) p = q; if (!a.moon) break; bad.push(a.moon); if (k === 2 && p.back) break; // (rather where a hand can put her than behind the world; and rather another place than one that somebody has first to make way for)
     }

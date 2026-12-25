@@ -1,5 +1,6 @@
 import { DEG, V3, angle, go, ll, slerp } from '../core/math.ts';
 import type { LevelDef, PropDef } from '../sim/types.ts';
+import type { World } from '../sim/world.ts';
 import { homestead, trail } from './l01.ts';
 
 // Low Lamps — teaches: a lamp set low goes out when the sea climbs to it, so every one she lights takes away a piece of the sky.
@@ -35,6 +36,10 @@ const overHarbour = go(foot, 222, 82), farHarbour = go(foot, 42, 98), overChapel
 // Where one stands to wait: for the road to the chapel, for the one to the harbour, and there for the one to the bell. (Each is close by the lamp before it, and says to anybody who comes in another order: home first, or across to the harbour first. The help puts a ring round it to be tapped, so it lies on the slope that can be seen from that lamp: on the bank by the harbour road, behind the hill from the chapel, a finger in the middle of the ring met the sky.)
 const brow = H.at(SLIP, 15), landing = H.at(150, 12), stair = go(harbour, mouth, 5);
 
+const SLATE = go(go(H.house, 158, 2.7), 68, 4.5);
+
+const LAST = (w: World) => { const lit = (id: string) => w.lamps.find((l) => l.id === id)!.lit; return lit('bell') && !lit('slip'); };
+
 export const L03: LevelDef = {
   id: 'low-lamps', n: 3, title: 'Low Lamps', year: 'Ebba is ten', palette: 'kelp', seed: 21,
   terrain(t) {
@@ -51,8 +56,8 @@ export const L03: LevelDef = {
     t.pad(go(chapel, 117, 1.5), 3, 1.45, { edge: 3 }).pad(go(bell, 348, 1.5), 2.6, 1.5, { edge: 3.2 });
     t.pad(chapelLamp, 2.2, 1.16, { edge: 1.6, path: 0.7 }).pad(bellLamp, 2.2, 1.16, { edge: 1.6, path: 0.7 });
     const lip = H.at(SLIP, 8.5); t.road([lip, H.at(SLIP, 14), foot, go(foot, SLIP, 4)], 3.8, [t.height(lip), 0.8, -0.2, -0.55], { edge: 1.6, stone: 1, paint: 0.2 }).pad(slip, 1.1, -0.17, { edge: 0.9, stone: 1 });
-    t.road([go(harbour, mouth + 180, 4), quay, steps], 4, [1.28, 1.25, -0.2], { edge: 1.3, stone: 1, paint: 0.2 }).pad(stepsLamp, 1.1, -0.17, { edge: 1, stone: 1 });
-    t.road([pierRoot, go(pierIsle, PIER, 12.5), pierHead], 3.6, [1.1, -0.04, -0.1], { edge: 1.3, stone: 1, paint: 0.2 }).pad(pierHead, 2.2, -0.11, { edge: 1.2, stone: 1 });
+    t.road([go(harbour, mouth + 180, 4), quay, steps], 4, [1.28, 1.25, -0.2], { edge: 1.3, stone: 1, paint: 0.2 }).pad(stepsLamp, 1.1, -0.07, { edge: 1, stone: 1 });
+    t.road([pierRoot, go(pierIsle, PIER, 12.5), pierHead], 3.6, [1.1, -0.04, -0.1], { edge: 1.3, stone: 1, paint: 0.2 }).pad(pierHead, 2.2, -0.04, { edge: 1.2, stone: 1 });
     // ways worn by feet
     trail(t, [go(H.house, 158, 3), H.at(178, 6), H.at(SLIP, 10)]); trail(t, [go(H.house, 158, 3), H.at(110, 7.5), pilgrims[0], H.at(121, 21)]); trail(t, [go(H.house, 158, 3), H.at(215, 6), ...sands, quay]); trail(t, [go(H.house, 158, 3), H.at(60, 7), ...nets, pierRoot]);
     trail(t, [quay, to(harbour, bell, 5), strand[0]]); trail(t, [...strand.slice(2), bellLamp]); trail(t, [pilgrims[5], chapelLamp, to(chapel, home, 2)]);
@@ -60,14 +65,16 @@ export const L03: LevelDef = {
   moon: { at: ll(24, 44) }, // 45° off the slip: the lamp there starts with its cap just out of the water
   hearth: H.hearth,
   walkers: [{ id: 'ebba', at: H.door, age: 'child' }],
+  // The one below the house is the lowest: the road to the bell drowns it every time, and that is the lesson. The two at the harbour and on the pier stand a hand higher, on a plinth: they go out only with the moon well over them
+  // (or under them), and not because she was carried past; or she who has learned it already has to walk half round the world again at the end, for a lamp there was nothing more to learn from.
   lamps: [
-    { id: 'slip', name: 'Slip lamp', at: slip, kind: 'stone', h: 0.24, low: true }, { id: 'chapel', name: 'Chapel lamp', at: chapelLamp, h: 0.6 }, { id: 'steps', name: 'Harbour lamp', at: stepsLamp, kind: 'stone', h: 0.24, low: true },
-    { id: 'bell', name: 'Bell lamp', at: bellLamp, h: 0.6 }, { id: 'pier', name: 'Pier lamp', at: pierLamp, kind: 'stone', h: 0.24, low: true },
+    { id: 'slip', name: 'Home lamp', at: slip, kind: 'stone', h: 0.24, low: true }, { id: 'chapel', name: 'Chapel lamp', at: chapelLamp, h: 0.6 }, { id: 'steps', name: 'Harbour lamp', at: stepsLamp, kind: 'stone', h: 0.34, low: true },
+    { id: 'bell', name: 'Bell lamp', at: bellLamp, h: 0.6 }, { id: 'pier', name: 'Pier lamp', at: pierLamp, kind: 'stone', h: 0.34, low: true },
   ],
   camera: { at: ll(26, 8), zoom: 0, yaw: 9 }, // the shell looks from 36° south of this. Turned a little, so that every lamp and the whole moon stand clear of the first words in any window
   props: [
     ...H.props.filter((p) => p.kind !== 'rowboat_old'),
-    { kind: 'slate', at: go(go(H.house, 158, 2.7), 68, 4.5), rot: 146, s: 0.9 }, // by the door, turned a little to whoever stands there: the last lines are about it
+    { kind: 'slate', at: SLATE, rot: 146, s: 0.9 }, // by the door, turned a little to whoever stands there: the last lines are about it
     // the slip: a shed for the boats, and behind it two turned over until spring (out of the way of the last picture, which is of her and the lamp at the foot of the slip)
     { kind: 'boatshed', at: H.at(243, 11.6), rot: 250, solid: 2.2 }, { kind: 'rowboat_old', at: H.at(259, 12.8), rot: 258, solid: 1.3 }, { kind: 'rowboat_old', at: H.at(273, 12.2), rot: 264, solid: 1.3, v: 1 },
     { kind: 'mooring_post', at: go(foot, 98, 2.6) },
@@ -99,14 +106,14 @@ export const L03: LevelDef = {
     { on: 'event:lantern-out|event:fetch', after: 0.9, every: 8, unless: 'complete', hint: 'When her lantern is out, she has to go back to a fire first.', until: 'seconds:7' }, // (as a rule, because by the time it is read she may have it burning again)
     { on: 'event:fetch', after: 1.1, every: 8, unless: 'complete', look: { at: 'ebba', zoom: 0.2, secs: 4 } }, // (whoever had turned to the lamp to send her there sees nothing of her)
     { on: 'event:relit|lamp:steps|lamp:pier', after: 1.5, unless: 'complete', say: "Every low lamp she lights is somewhere I can't go now." },
-    // The road to the bell is hardly to be had without drowning the slip: whatever was done before, by now it is dark.
-    { on: 'lamp:bell', after: 2, unless: 'complete', say: 'Signe always lit the slip last, on her way in. I never wondered why.' },
-    { on: 'lamp:bell', after: 2.4, unless: 'complete', look: { at: 'slip', zoom: 0.6, secs: 5 } }, // (close enough that the moon, who has to be over the house for this, stands above the picture and not in front of it)
-    { on: 'complete', after: 1.4, say: ["By the door she keeps a tally of the lamps she's lit.", "There isn't a column for me."] },
+    // The road to the bell is hardly to be had without drowning the lamp below the house. It is said when both are so, the bell lit and that one dark, whichever comes last: while it still burns nobody could tell which lamp is meant.
+    { on: 'lamp:bell|douse:slip', after: 2, every: 3, when: LAST, once: 'last', say: 'Signe always lit the one below the house last, on her way home. I never wondered why.' },
+    { on: 'said:last', after: 0.6, unless: 'complete', look: { at: 'slip', zoom: 0.6, secs: 5 } }, // (close enough that the moon, who has to be over the house for this, stands above the picture and not in front of it)
+    { on: 'complete', after: 0.9, say: "By the door she keeps a tally of the lamps she's lit." }, { on: 'complete', after: 6.6, say: "There isn't a column for me." },
   ],
   // Up the slip and home, and there she stands beside the door they speak of, with her back to it. (From the other islands it is too far for a last line: there she stays by the lamp.)
   after: [{ to: go(go(H.house, 158, 3), 68, 1.9), face: go(H.house, 158, 30), within: 40 }],
-  closing: { yaw: 0, tilt: 76, zoom: 1.5 }, // the front of the house, and her in front of it, looking out; near and low enough to see the door under its eaves
+  closing: { yaw: 0, tilt: 76, zoom: 1.5, first: { at: SLATE, with: [{ at: SLATE, h: 0.36, r: 0.42 }], yaw: 0, tilt: 74, zoom: 1.7, secs: 5.6 } }, // the front of the house, and her in front of it, looking out; near and low enough to see the door under its eaves
   solution: [
     { call: 'slip' }, { wait: 2 }, { moon: farHarbour }, { until: 'lit:slip', max: 20 },
     { call: brow, wait: 30 }, { call: 'chapel' }, { until: 'lit:chapel', max: 30 }, { call: landing, wait: 30 },

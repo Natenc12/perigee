@@ -1,5 +1,6 @@
 // Small things every screen needs: elements, time, focus.
 import type { Host } from '../game/api.ts';
+import type { LevelDef } from '../sim/types.ts';
 import type { Device } from './verbs.ts';
 
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = '', attrs: Record<string, string> = {}): HTMLElementTagNameMap[K] {
@@ -114,8 +115,8 @@ export class Nav {
 }
 /** How long, in as few words as a column of the almanac has room for. */
 export const span = (secs: number): string => { const m = Math.round(secs / 60); return secs < 50 || m <= 1 ? 'a minute' : m < 55 ? `${words(m)} minutes` : m < 75 ? 'an hour' : 'most of a night'; };
-/** A plain sentence about how long it took. There is no score; it is only an observation. */
-export function took(secs: number, swims: number, douses: number, who = 'She'): string {
-  const b = span(secs), t = secs < 50 ? 'Less than a minute.' : /^m/.test(b) ? cap(b) + '.' : `About ${b}.`;
+/** A plain sentence about how long it took. There is no score; it is only an observation. (And under two of the ends there is nothing to be counted: the night of the wreck, and the last one.) */
+export function took(d: LevelDef, r: { secs: number; swims: number; douses: number }): string {
+  const { secs } = r, who = d.walkers.length > 1 ? 'They' : 'She', [swims, douses] = d.id === 'the-wreck' || d.id === 'perigee' ? [0, 0] : [r.swims, r.douses], b = span(secs), t = secs < 50 ? 'Less than a minute.' : /^m/.test(b) ? cap(b) + '.' : `About ${b}.`;
   const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${words(n)} times`); return t + (swims > 0 && swims < 20 ? ` ${who} got wet ${times(swims)}.` : douses > 0 && douses < 20 ? ` ${cap(words(douses))} ${douses === 1 ? 'lamp' : 'lamps'} had to be lit again.` : '');
 }

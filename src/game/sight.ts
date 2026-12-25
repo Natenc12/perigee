@@ -1,11 +1,15 @@
 // What stands between the eye and a thing: the land, and everything solid on it, by the very shapes that are drawn. So the camera knows a fence from a house,
 // a birch it can look past from a willow it cannot, and the bushes that nobody placed.
-import { R, cellAt } from '../core/grid.ts';
-import { V3, angle, dot, norm, scale } from '../core/math.ts';
+import { R, cellAt, cellDir } from '../core/grid.ts';
+import { V3, angle, cross, dot, mad, norm, scale, slerp, sub, tangent } from '../core/math.ts';
 import { FLOATS, cut } from '../render/kit.ts';
 import { MODELS } from '../render/models/index.ts';
 import type { World } from '../sim/world.ts';
 
+declare module '../sim/types.ts' {
+  interface Closing { /** what the words over this picture speak of, besides the people: it is in it, whole, and they are not spoken before it is. `h`: its middle over the ground, `r`: half its size */ with?: { at: V3; h?: number; r?: number }[]; /** still water in which the moon is to be seen, small and round, when the last lamp burns: here (it lies in the picture's `with` as well) */ mirror?: V3 }
+  interface Beat { /** at the end of a chapter: these words wait, nine seconds at the most, till this is so, and all that comes after them waits too */ till?: (w: World) => boolean }
+}
 /** The triangles of a kind, cut coarsely, and how far they reach from its foot. Worked out once for the whole game. */
 interface Form { p: Float32Array; r: number }
 const FORMS = new Map<string, Form>();
@@ -41,6 +45,11 @@ export class Sight {
     return false;
   }
 }
-/** Points up and down somebody standing (or sitting) at p, and to either side of the chest as the eye has it. */
-export const figure = (p: V3, foot: number, tall: number, right: V3): V3[] => { const at = (u: number, x = 0): V3 => { const r = R + foot + tall * u; return [p[0] * r + right[0] * x, p[1] * r + right[1] * x, p[2] * r + right[2] * x]; }; return [at(0.18), at(0.5), at(0.92), at(0.66, 0.11), at(0.66, -0.11)]; };
+/** Points up and down somebody standing (or sitting) at p, and to either side of the chest and of the feet as the eye has it (sitting on the ground she is wider than high). */
+export const figure = (p: V3, foot: number, tall: number, right: V3): V3[] => { const at = (u: number, x = 0): V3 => { const r = R + foot + tall * u; return [p[0] * r + right[0] * x, p[1] * r + right[1] * x, p[2] * r + right[2] * x]; }; return [at(0.18), at(0.5), at(0.92), at(0.66, 0.11), at(0.66, -0.11), at(0.2, 0.13), at(0.2, -0.13)]; };
 export const above = (p: V3, h: number): V3 => scale(p, R + h);
+/** Where somebody on her way will be, so many world units further along it, and which way she will be going there; and with her whoever goes along with her (`by`), as they go now: beside her or behind. */
+export const onward = (a: World['walkers'][number], far: number, by = a): { at: V3; dir: V3 } => {
+  let at = a.pos, dir = a.dir, left = far / R; for (let i = a.pi; i < a.path.length && left > 0; i++) { const q = cellDir(a.path[i]), e = angle(at, q); if (e > 1e-4) dir = tangent(q, at); const next = e >= left ? slerp(at, q, left / e) : q; left -= e; at = next; } dir = tangent(dir, at);
+  const o = sub(by.pos, a.pos), near = Math.hypot(...o) * R < 1.2, side = near ? dot(o, cross(a.pos, a.dir)) : 0.3 / R; return { at: by === a ? at : norm(mad(mad(at, dir, near ? dot(o, a.dir) : 0), cross(at, dir), side)), dir };
+};

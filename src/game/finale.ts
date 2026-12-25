@@ -121,9 +121,16 @@ export class Finale {
   /** Wandering about afterwards somebody may call her back, by the scale. She comes, all the way, and the sea with her: over the low road again, as high as it ever was; and it goes when she is sent off once more.
    *  The water is counted, for what has run dry takes some from the rest when it fills. */
   static again(w: World, dt: number) {
-    const k = smooth(0, 0.92, w.moon.near), W = w.water, bed = W.bed, d = W.d, S = SEAS.get(w) ?? [0, 0, 1, 1], was = w['lowered'], low = was + clamp(1 - k - was, -0.22 * dt, 0.22 * dt); w.recede = Math.min(w.recede, 0.55 * low); /* (once she has been called she stays within call) */ if (low === was) return; w['lowered'] = low;
+    const k = smooth(0, 0.92, w.moon.near), W = w.water, bed = W.bed, d = W.d, S = SEAS.get(w) ?? [0, 0, 1, 1], was = w['lowered'], low = was + clamp(1 - k - was, -0.22 * dt, 0.22 * dt); w.recede = 0.55 * low; /* (one place on the scale is one distance, however often she comes and goes) */ if (low === was) return; w['lowered'] = low;
     let v = 0, e = 0, n = 0; for (let c = 0; c < CELLS; c++) { v += d[c]; e += Math.max(0, w.sea - low - bed[c]); if (d[c] > 0.004) n++; }
     const to = lerp(S[1], S[0], (e - S[3]) / (S[2] - S[3])), a = clamp((to - v) / Math.max(1, n), -0.3 * dt, 0.3 * dt); for (let c = 0; c < CELLS; c++) if (d[c] > 0.004) d[c] = Math.max(0, d[c] + a);
+  }
+  private static line: { eye: V3; ray: V3; set: V3 } | null = null; private static r = 0; private static of: World | null = null;
+  /** On her way out or in by the scale she stays where she stands in the picture. Over the same spot of the ground she would come down behind the hill as she came near, and somebody who has called her closer wants to see her closer. */
+  static hold(g: Game) {
+    const w = g.world, m = w.moon, r = w.moonR, was = Finale.r, eye = g.cam.eye, L = Finale.line; Finale.r = r; if (Finale.of !== w || g.hands.steering || (L && angle(L.set, m.target) > 1e-3) || angle(m.dir, m.target) > 0.02) { Finale.of = w; Finale.line = null; return; } if (r === was) return;
+    if (!L || Math.hypot(L.eye[0] - eye[0], L.eye[1] - eye[1], L.eye[2] - eye[2]) > 1e-3) { const to = add(scale(m.dir, was), scale(eye, -1)), ray = norm(to); Finale.line = null; if (dot(to, ray) < -dot(eye, ray) - 1) return; /* (she hangs on this side of the world, before the land: she goes and comes over the same ground, and is not lost by it) */ Finale.line = { eye: [...eye], ray, set: m.target }; }
+    const l = Finale.line!, b = dot(eye, l.ray), q = Math.sqrt(Math.max(0, b * b - dot(eye, eye) + r * r)), d = norm(add(eye, scale(l.ray, q - b))); g.hands.put(d); m.target = l.set = d;
   }
   /** The world as the finale leaves it, for the title screen and for wandering about in afterwards. */
   static after(w: World) {

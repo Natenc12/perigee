@@ -13,7 +13,7 @@ export const H = { BILL: 0, AXIS: 32, FLAT: 64, FREE: 96 } as const;
 export const B = { HAZE: 0, CLOUD: 1, AURORA: 2, SHEET: 3 } as const;
 /** Signs: marks with a size on the screen rather than in the world, so that they can be found from any distance. LAMP and STAR belong to unlit lamps and to nothing else; HERE is for people, CLASP for whatever is to be tapped.
  *  From WAVES to BLOSSOM and from RAFT on they are words on a paper token. Those that speak of a height carry an arrow, UP or DOWN: added to the kind here, and handed to the press as the whole part of the seed. */
-export const M = { LAMP: 0, STAR: 1, RING: 2, WAVES: 3, SUN: 4, LANTERN: 5, BLOSSOM: 6, HERE: 8, CLASP: 9, WHEEL: 10, RAFT: 11, BOAT: 12, ICE: 13, STEP: 14, NEARER: 15, UP: 32, DOWN: 64 } as const;
+export const M = { LAMP: 0, STAR: 1, RING: 2, WAVES: 3, SUN: 4, LANTERN: 5, BLOSSOM: 6, DROWN: 7, HERE: 8, CLASP: 9, WHEEL: 10, RAFT: 11, BOAT: 12, ICE: 13, STEP: 14, NEARER: 15, TURN: 16, UP: 32, DOWN: 64 } as const;
 
 /** floats per quad instance: pos.xyz size | axis.xyzw | rgb a | code aspect param k */
 export const QF = 16;
@@ -34,10 +34,10 @@ vec3 airLight(vec3 p,vec3 up){
 const QUAD_VS = `${FRAME}${LIT}
 layout(location=0) in vec4 iPos; layout(location=1) in vec4 iAx; layout(location=2) in vec4 iCol; layout(location=3) in vec4 iFx;
 uniform vec3 uR,uU; uniform float uPx;
-out vec2 q; flat out vec4 vC; flat out vec4 vA; flat out int vS; flat out float vR;
+out vec2 q; flat out vec4 vC; flat out vec4 vA; flat out int vS; flat out int vDry; flat out float vR;
 vec3 qr(vec4 r,vec3 v){ return v+2.*cross(r.xyz,cross(r.xyz,v)+r.w*v); }
 void main(){
-  int code=int(iFx.x+.5), mode=code>>5; vS=code&31; vR=iPos.w; q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+  int code=int(iFx.x+.5), mode=code>>5&3; vS=code&31; vDry=code>>7; vR=iPos.w; q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
   vec3 c=iPos.xyz, V=uEye.xyz-c, up=normalize(c); float D=length(V); V/=D; vec3 X,Y; float s=iPos.w, w=s*iFx.y, al=iCol.a, seed=iAx.w, k=iFx.w, nl=1.;
   // a mark is never thinner than the finest line the block can hold: it goes paler instead
   float mn=uPx*D*.72*max(1.,uRes.y/900.); if(w<mn){ al*=max(.22,w/mn); w=mn; } if(s<mn) s=mn;
@@ -50,7 +50,7 @@ void main(){
   vC=vec4(col,al); vA=vec4(iFx.z,iFx.y,seed,max(0.,k-1.)); gl_Position=uVP*vec4(p,1.); if(al<=.002) gl_Position=vec4(2,2,2,1);
 }`;
 const QUAD_FS = `${FRAME}${NOISE}
-in vec2 q; flat in vec4 vC; flat in vec4 vA; flat in int vS; flat in float vR; layout(location=0) out vec4 o;
+in vec2 q; flat in vec4 vC; flat in vec4 vA; flat in int vS; flat in int vDry; flat in float vR; layout(location=0) out vec4 o;
 float cut(float d){ return clamp(.5-d/max(fwidth(d),1e-4),0.,1.); }
 uniform float uLive; float sq(float x){ return x*x; }
 void main(){
@@ -63,8 +63,8 @@ void main(){
     case 3: { // puff: overlapping lobes, two tones, torn away with age
       float d=length(q*vec2(.95,1.2)+vec2(0,.12))-.52; for(int i=0;i<4;i++){ float h=h21(vec2(float(i),sd*97.)), g=float(i)*1.5708+sd*6.28; vec2 m=vec2(cos(g),sin(g))*(.30+.14*h); d=min(d,length(q-m)-(.36+.14*h)); }
       float n=vn2(q*1.9+sd*31.)*.7+vn2(q*4.7-sd*17.)*.3; d+=smoothstep(.10,1.,t)*(n*1.25+.08*t); a=cut(d); c*=mix(.80,1.05,cut(length(q-vec2(-.20,.30))-.62+(n-.5)*.4+t*.5)); break; }
-    case 4: { // ripple: a carved ring that thins, breaks and is gone
-      vec2 e=q/max(r,1e-3); float n=vn2(e*2.1+sd*41.)*.7+vn2(e*5.+sd*13.)*.3, w=mix(.050,.014,sqrt(t))*min(1.,.42/max(vR,.01)); float R1=.91+.03*(n-.5);
+    case 4: { // ripple: a carved ring that thins, breaks and is gone; where it comes to a dry beach the stroke tapers off
+      vec2 e=q/max(r,1e-3); float n=vn2(e*2.1+sd*41.)*.7+vn2(e*5.+sd*13.)*.3, w=mix(.050,.014,sqrt(t))*min(1.,.42/max(vR,.01)); if(vDry!=0){ float g=atan(y,x)*2.546479+16.; int k=int(floor(g)); w*=smoothstep(.5,.05,mix(float(vDry>>(k&15)&1),float(vDry>>(k+1&15)&1),fract(g))); if(w<.002) break; } float R1=.91+.03*(n-.5);
       a=cut(abs(r-R1)-w*(.55+.9*n))*cut(t*t*1.15-.04-n); float R2=mix(.35,.66,t); if(sd>.45) a=max(a,.7*cut(abs(r-R2)-w*.7*(.4+n))*cut(t*1.2+.02-n)); break; }
     case 5: { float h=(y+1.)*.5; float w=.80*pow(max(0.,sin(3.1416*pow(h,.72))),.85); a=cut(max(abs(x)-w,y-(.70+.42*abs(x)))); c*=mix(vec3(.90,.62,.66),vec3(1.04),smoothstep(-.9,.35,y)); break; }
     case 6: { // maple: five points and a stalk
@@ -151,7 +151,7 @@ void main(){
 const SIGN_VS = `${FRAME}
 layout(location=0) in vec4 iPos; layout(location=1) in vec4 iCol; layout(location=2) in vec4 iInk; layout(location=3) in vec4 iFx; uniform vec2 uPix; uniform float uThru;
 out vec2 q; flat out vec4 vC; flat out vec3 vI; flat out vec4 vA; flat out int vS;
-void main(){ vS=int(iFx.x+.5); vec3 V=normalize(uEye.xyz-iPos.xyz); q=(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.)*iPos.w; vC=vec4(iCol.rgb,iCol.a*(uThru>.5?iInk.w:1.)); vI=iInk.rgb; vA=vec4(iFx.yzw,iPos.w);
+void main(){ vS=int(iFx.x+.5); vec3 V=normalize(uEye.xyz-iPos.xyz); q=(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.)*(iPos.w+(iFx.w<0.?floor(-iFx.w*.1)+2.:0.)); vC=vec4(iCol.rgb,iCol.a*(uThru>.5?iInk.w:1.)); vI=iInk.rgb; vA=vec4(iFx.yzw,iPos.w);
   vec4 c=uVP*vec4(iPos.xyz+V*.28,1.); c.xy+=q*uPix*c.w; gl_Position=vC.a<=.004?vec4(2,2,2,1):c; }`;
 const SIGN_FS = `${FRAME}${NOISE}
 in vec2 q; flat in vec4 vC; flat in vec3 vI; flat in vec4 vA; flat in int vS; layout(location=0) out vec4 o;
@@ -180,18 +180,29 @@ void main(){
     float R1=S*.86, k=abs(fract(atan(p.y,p.x)/1.5708)-.5)/.31, w=2.3*sqrt(max(0.,1.-k*k*k))*(.86+.4*vn2(e*2.4+sd*13.)); float d=max(abs(l-R1)-w,(k-1.)*.31*1.5708*l), m=cut(d), gap=smoothstep(3.2,.6,d)*.78; r=vec4(vI*gap,gap); r=vec4(vC.rgb*m,m)+r*(1.-m);
   } else if(vS==10){ // a hand wheel: a thin rim, four spokes, a hub. sd: how far it has been turned. t: 0 wanted .. 1 somebody is on her way to it
     float R1=S*.76, w=mix(.80,1.25,t); vec2 u=vec2(cos(sd)*p.x+sin(sd)*p.y,cos(sd)*p.y-sin(sd)*p.x); float d=min(min(abs(l-R1)-w,max(min(abs(u.x),abs(u.y))-w*.85,l-R1)),l-S*.21), m=cut(d), gap=smoothstep(2.8,.5,d)*.80; r=vec4(vI*gap,gap); r=vec4(vC.rgb*m,m)+r*(1.-m);
-  } else { // a paper token with a word cut in it, for people who do not read. It turns over like a card: t is how much of its width we see
-    p.x/=max(t,.04); px/=max(t,.25); l=length(p); e=p/max(l,1e-3); float R1=S*.90, disc=cut(l-R1*(1.+.035*(vn2(e*1.9+sd*11.)-.5))), rim=cut(l-R1+1.1), s=S*.68; vec2 u=p/s; float d=9., w=floor(sd);
+  } else if(vS==7){ // the sea is on its way to a flame that burns: a ring of foam draws in on it, and the flame ducks, leans and gutters. t: how near its end it is, 0..1, and tenfold how much of the flame there is to be seen
+    float some=min(1.,floor(t)/9.); t=fract(t); float k=fract(now*.62+sd), n=vn2(e*3.1+sd*31.), b=S*mix(.92,.50,k)*(.90+.20*n), live=smoothstep(0.,.22,k)*smoothstep(1.,.84,k), wd=mix(.7,2.1,vn2(e*2.3+sd*9.+k))*max(1.,S/20.), torn=smoothstep(.16,.34,vn2(e*4.3+sd*5.)), ring=cut(abs(l-b)-wd)*live*torn;
+    float gust=.5+.5*sin(now*15.)*sin(now*6.3+sd*9.), f=mix(.95,.60,t*(.35+.65*gust)); /* (any lower and it is an eye) */ vec2 u=vec2(p.x,p.y+S*.30)/S; u.x-=max(u.y,0.)*.75*t*(gust-.25); float d=flame(vec2(u.x,u.y/f-.17)*2.45)*S/2.45*f;
+    float fl=cut(d)*some, ink=smoothstep(3.2,.8,d)*.90*some, gap=smoothstep(2.2,.4,abs(l-b)-wd)*.80*live*torn, core=cut(d+S*.105);
+    float K=max(ink,gap); r=vec4(vI*K,K); r=vec4(vec3(.93,.96,.94)*ring,ring)+r*(1.-ring); r=vec4(mix(vC.rgb,vec3(1.,.95,.78),core)*fl,fl)+r*(1.-fl);
+  } else { // a paper token with a word cut in it, for people who do not read, and a stem to whoever says it. It turns over like a card: t is how much of its width we see. vA.z below zero: ten times the length of the stem and, on top of that, which way it goes
+    float tail=9.; if(vA.z<0.){ float L=floor(-vA.z*.1), an=-vA.z-L*10.; vec2 D=vec2(cos(an),sin(an)); float x=dot(p,D), h=mix(S*.40,.7,clamp((x-S*.62)/(S*.28+L),0.,1.)); tail=max(abs(dot(p,vec2(-D.y,D.x)))-h,max(S*.3-x,x-S*.90-L)); }
+    float stem=cut(tail), pith=cut(tail+1.2); p.x/=max(t,.04); px/=max(t,.25); l=length(p); e=p/max(l,1e-3); float R1=S*.90, disc=cut(l-R1*(1.+.035*(vn2(e*1.9+fract(sd)*11.)-.5))), rim=cut(l-R1+1.1), s=S*.68; disc=max(disc,stem); rim=max(rim,pith); vec2 u=p/s; float d=9., w=floor(sd), hot=0.;
     if(vS==3){ d=min(wave(u+vec2(0,.46),.84,now),wave(u+vec2(.2,.86),.50,now)); d=min(d,arrow((u-vec2(0,.44))/1.05,w)*1.05); } // the sea, and which way it has to go
-    else if(vS==11){ d=min(box(u+vec2(0,.24),vec2(.80,.10)),min(length(vec2(abs(u.x)-.46,u.y+.44))-.12,wave(u+vec2(0,.82),.66,now))); d=min(d,arrow((u-vec2(0,.46))/.98,w)*.98); } // a pontoon: a plank on its barrels
+    else if(vS==11){ float y=clamp((u.y+.46)/.40,0.,1.), k=u.x/mix(.94,.62,y); d=max(max(abs(u.y+.26)-.20,(abs(k)-1.)*.8),.030-abs(fract(k*1.5)-.5)*.6); d=min(d,box(u+vec2(0,.60),vec2(.94,.075))); d=min(d,wave(u+vec2(0,.97),.62,now)); d=min(d,arrow((u-vec2(0,.52))/.92,w)*.92); } // a pontoon, seen as one stands before it: three planks and their edge, and the water under them. (On two barrels it had eyes and a mouth)
     else if(vS==12){ d=min(max(max(u.y+.16,-u.y-.60),abs(u.x)-.86-(u.y+.16)*.75),wave(u+vec2(0,.88),.56,now)); d=min(d,w>.5?arrow((u-vec2(0,.50))/.92,w)*.92:max(max(.05-u.x,-u.y-.02),dot(u-vec2(.05,1.02),vec2(.86,.51)))); if(w<.5) d=min(d,box(u-vec2(-.07,.40),vec2(.055,.62))); } // a boat; with a sail when she only wants fetching
     else if(vS==13){ float a=atan(u.x,u.y), k=floor(a/1.0472+.5)*1.0472; vec2 v=vec2(cos(k)*u.x-sin(k)*u.y,cos(k)*u.y+sin(k)*u.x); v.x=abs(v.x); d=min(seg(v,vec2(0),vec2(0,.98))-.085,seg(v,vec2(0,.48),vec2(.24,.76))-.07); } // frost
     else if(vS==14){ d=min(box(u-vec2(-.42,-.72),vec2(.50,.14)),box(u-vec2(.46,-.14),vec2(.38,.72))); d=min(d,arrow((u-vec2(-.42,-.02))/.86,w>1.5?2.:1.)*.86); } // too high a step, or too deep
     else if(vS==15){ d=max(length(u-vec2(-.05,.70))-.42,.36-length(u-vec2(.16,.82))); d=min(d,arrow((u-vec2(0,-.13))/.80,2.)*.80); d=min(d,length(u-vec2(0,-1.72))-1.06); } // the moon, nearer to the world
+    else if(vS==16){ float a=now*.7; vec2 v=vec2(cos(a)*u.x+sin(a)*u.y,cos(a)*u.y-sin(a)*u.x); d=min(abs(length(u)-.74)-.09,min(length(u)-.22,max(min(abs(v.x),abs(v.y))-.065,length(u)-1.06))); } // a wheel that wants turning first
     else if(vS==4){ d=length(u)-.38; float a=atan(u.y,u.x), k=floor(a/.7854+.5)*.7854; vec2 v=vec2(cos(k)*u.x+sin(k)*u.y,cos(k)*u.y-sin(k)*u.x); d=min(d,box(v-vec2(.80,0.),vec2(.16,.075))); }
-    else if(vS==5){ d=abs(box(u-vec2(0,-.10),vec2(.33,.40)))-.075; d=min(d,box(u-vec2(0,.44),vec2(.50,.085))); d=min(d,box(u-vec2(0,-.62),vec2(.46,.08))); d=min(d,max(abs(length(u-vec2(0,.56))-.25)-.06,.52-u.y)); float f=fract(now*.42+.6), k=.21*smoothstep(0.,.10,f)*(1.-smoothstep(.30,.52,f)); if(k>.03) d=min(d,flame((u+vec2(0,.13))/k)*k); } // hers: a flame in it that flares up, sinks, and leaves it empty
+    else if(vS==5){ // hers, and out: the glass is black, and what is left of the flame goes up in a thread. As the token is put up one sees it happen (the whole part of sd: how far that has got, in thousandths), and after that it stays out
+      float f=w*.001, on=1.-smoothstep(.10,.16,f), x=abs(u.x), glass=length((u+vec2(0,.36))/vec2(.94,1.))-.40;
+      d=min(box(u+vec2(0,.90),vec2(.46,.10)),max(x-.27+(u.y-.10)*.5,abs(u.y-.12)-.10)); d=min(d,u.y<.10?max(abs(x-.60+.10*smoothstep(-.2,-.9,u.y))-.055,-u.y-.86):abs(length(vec2(x,(u.y-.10)*1.05))-.60)-.055); // foot and cap, and the wire she carries it by
+      d=min(d,on>.5?abs(glass+.05)-.05:max(glass,.05-seg(u,vec2(-.20,-.40),vec2(-.13,-.18)))); if(on>.5){ float k=.32*(1.-.75*smoothstep(.02,.13,f)); hot=clamp(.5-flame((u+vec2(0,.42))/k)*k*s/px,0.,1.); }
+      float v=(u.y-.24)/.92; if(v>0.&&v<1.&&on<.5) d=min(d,(abs(u.x-.17*sin(v*7.+.2-now*.9)*smoothstep(0.,.4,v))-mix(.10,.06,v)*smoothstep(0.,.5,(f-.14)*2.2-v+.5))*.8); }
     else { d=length(u)-.15; for(int i=0;i<5;i++){ float g=float(i)*1.2566+1.5708; vec2 v=u-vec2(cos(g),sin(g))*.50; vec2 w=vec2(cos(g)*v.x+sin(g)*v.y,cos(g)*v.y-sin(g)*v.x); d=min(d,length(w/vec2(1.25,.86))-.26); } }
-    float g=clamp(.5-d*s/px,0.,1.); vec3 c=mix(vI,vC.rgb,rim); c=mix(c,vI,g*rim); r=vec4(c,1.)*disc;
+    float g=clamp(.5-d*s/px,0.,1.); vec3 c=mix(vI,vC.rgb,rim); c=mix(c,vI,g*rim); c=mix(c,vec3(.95,.42,.10),hot*rim); r=vec4(c,1.)*disc;
   }
   r*=vC.a; if(r.a<.004) discard; o=r;
 }`;
@@ -228,15 +239,20 @@ export class Press {
     d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = size; d[o + 4] = c[0]; d[o + 5] = c[1]; d[o + 6] = c[2]; d[o + 7] = a; d[o + 8] = ink[0]; d[o + 9] = ink[1]; d[o + 10] = ink[2]; d[o + 11] = thru; d[o + 12] = kind; d[o + 13] = param; d[o + 14] = seed; d[o + 15] = waver;
   }
   /** `live`: 0 for people who have asked for less movement; the marks then hold still. */
-  draw(right: number[], top: number[], px: number, cssW: number, cssH: number, live = 1) {
-    if (!this.nq && !this.nb && !this.ns) return; const gl = this.gl; gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
+  draw(right: number[], top: number[], px: number, live = 1) {
+    if (!this.nq && !this.nb) return; const gl = this.gl; gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); // destination alpha is where contour ink may print
     if (this.nb) { this.bp.use(); gl.uniform3fv(this.bp.u('uR'), right); gl.uniform3fv(this.bp.u('uU'), top); gl.bindVertexArray(this.bv); gl.bindBuffer(gl.ARRAY_BUFFER, this.bb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.bands, 0, this.nb * BF); gl.drawElementsInstanced(gl.TRIANGLES, this.bi, gl.UNSIGNED_SHORT, 0, this.nb); }
     if (this.nq) {
       const p = this.qp; p.use(); gl.uniform3fv(p.u('uR'), right); gl.uniform3fv(p.u('uU'), top); gl.uniform1f(p.u('uPx'), px); gl.uniform1f(p.u('uLive'), live);
       gl.bindVertexArray(this.qv); gl.bindBuffer(gl.ARRAY_BUFFER, this.qb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.quads, 0, this.nq * QF); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.nq);
     }
-    if (this.ns) {
+    gl.bindVertexArray(null); gl.enable(gl.CULL_FACE);
+  }
+  /** The signs: last of all, when the moon is there already, or she would lie over them as she does over everything else. */
+  print(cssW: number, cssH: number, live = 1) {
+    if (!this.ns) return; const gl = this.gl; gl.disable(gl.CULL_FACE); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
+    {
       const p = this.sp; p.use(); gl.uniform2f(p.u('uPix'), 2 / cssW, 2 / cssH); gl.uniform1f(p.u('uLive'), live); gl.bindVertexArray(this.sv); gl.bindBuffer(gl.ARRAY_BUFFER, this.sb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.signs, 0, this.ns * SF);
       gl.depthFunc(gl.GREATER); gl.uniform1f(p.u('uThru'), 1); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.ns); gl.depthFunc(gl.LESS); gl.uniform1f(p.u('uThru'), 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.ns);
     }

@@ -31,16 +31,19 @@ export interface Host {
   /** The credits count how far away the moon has got; 0..1, as they count, so that the one in the sky goes with it. */ distance?(u: number): void;
   sound(kind: UiSound): void;
   /** The scene itself, for reading only: captions look where Ebba, the moon and the dark lamps are before they choose a corner, and what a menu calls itself comes from `index`. */ readonly world?: World; readonly cam?: Camera; readonly index?: number; /** what the help is showing just now */ readonly about?: { moon: V3 | null; at: V3 | null } | null;
+  /** The picture that is on its way, while this one is still turning into it, and the lamp the chapter means to have lit next: words stand for four seconds and more, and what will lie under them by then counts as much as what lies there now. */ readonly coming?: Camera | null; readonly due?: string | null; /** The sign beside each of the walkers, if there is one: how far off the middle of them it stands, and its half-width, CSS px. */ readonly signs?: ({ x: number; y: number; r: number } | null)[];
 }
 export type UiSound = 'move' | 'press' | 'back' | 'open' | 'page' | 'tick' | /** a tap on nothing */ 'miss' | /** a tap that took hold of something */ 'hit' | /** not that one, not now */ 'refuse' | /** the answer to a question sets out… */ 'help' | /** …and has come to its place */ 'ghost';
 
 export interface HudState {
-  lamps: { id: string; lit: boolean; /** must be left till last, and it is not time yet */ saved?: boolean }[]; walkers: { id: string; name: string; flame: boolean; active: boolean }[];
+  lamps: { id: string; lit: boolean; /** must be left till last, and it is not time yet */ saved?: boolean; /** where the moon is being taken now the sea will put it out, 0..1 */ peril?: number }[]; walkers: { id: string; name: string; flame: boolean; active: boolean }[];
   near: null | { value: number; min: number; max: number; /** the help button is showing how far away to stand, 0..1 */ mark?: number | null };   // null hides the distance control
   /** No part of the moon's disc can be seen. x, y: which way she is, in screen space (y down). hidden: she is behind the world, not past the frame; `at` is then the nearest point of the planet's rim in CSS px. */
   moonAway: null | { x: number; y: number; hidden: boolean; at?: { x: number; y: number } };
   /** The same of the woman the player is with, when nothing of her can be seen and the picture is not on its way back to her by itself. */
   herAway?: null | { x: number; y: number; hidden: boolean; at?: { x: number; y: number }; id: string };
+  /** …and of the lamp that is next, when it is out of sight and nobody is on her way to it: a small unlit lamp stands for it. */
+  ahead?: null | { x: number; y: number; hidden: boolean; at?: { x: number; y: number }; id: string };
   /** Projected pointer targets under the cursor, for a small label */ hover: null | { x: number; y: number; text: string };
   canHint: boolean; free: boolean; paused: boolean;
   /** The last lamp is lit and the closing words are being said: nothing of all this is needed any more. */ done?: boolean; /** She is in the player's hand just now. */ held?: boolean;
@@ -57,6 +60,7 @@ export interface Ui {
   hud(s: HudState): void;                                // called every few frames; must diff cheaply
   /** The moon speaks. Queue lines; each stays long enough to read. Resolves when the queue empties. */
   say(lines: string[], opt?: { speaker?: 'moon' | 'ebba'; slow?: boolean }): Promise<void>;
+  /** So long nothing happens, by the clock the words are written by: it stops with the game, and no sooner. */ rest(secs: number): Promise<void>;
   hint(text: string | null): void;                       // control prompt; null clears
   pause(open: boolean): void;
   /** Chapter finished panel → Host.next / toTitle. `run`: how it went this time. */

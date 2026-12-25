@@ -18,6 +18,7 @@ const ROW = 1.35;              // her pace at the oars
 const WHALE_DRAFT = 0.5, FETCH = WHALE_DRAFT + 0.12; // …and he; and how deep a calm high tide has to be to fetch him back
 const HULL = 0.75, BACK = 1.1; // how far below her feet what carries her may lie when she gets on: a boat, or he (she gets off him onto what is so much higher, and has to be able to come back)
 const NODECK = -99;
+const HEAD = 1.24; // from the middle of him to the hand of whoever scratches his nose
 const BODY = [-1.25, -0.85, -0.45, 0, 0.45, 0.85, 1.25]; // along the whale, tail to nose
 const GASP = 1.6;              // a flame lives this long under a passing wave…
 const FRESH = 3.2;             // …and a new one at least this long: whoever has opened the way to it is to see it burn before the sea has it back
@@ -33,16 +34,16 @@ export interface Walker {
   goal: null | Errand;
   /** what the gesture under her hands is for, wherever she is sent meanwhile */ doing: string | null;
   path: number[]; pi: number; repath: number; vessel: string | null; hopFrom?: V3; hopTo?: V3; hopT?: number; steps: number; reach: boolean; startled: number; waited: number;
-  /** the way she is on was dry from end to end, when last seen */ sure: number; /** her last good look round, for a way and for a fire */ looked: number; fire: number; /** the cell that carries her */ on: number; /** when she last came out of the water */ dried: number; /** when she last looked about for a boat or for him */ hailed: number; /** steps she has been rubbing against a wall while running from the water */ rub: number; /** sent somewhere, and has not yet been told that it cannot be done */ asked: boolean;
+  /** the way she is on was dry from end to end, when last seen */ sure: number; /** her last good look round, for a way and for a fire */ looked: number; fire: number; /** the cell that carries her */ on: number; /** when she last came out of the water */ dried: number; /** when she last looked about for a boat or for him */ hailed: number; /** steps she has been rubbing against a wall while running from the water */ rub: number; /** sent somewhere, and has not yet been told that it cannot be done */ asked: boolean; /** what she got out of short of where she was going, how high it lay, and where that was: it would only set her down in the same place again, as long as the sea stands as it does */ off: { id: string; alt: number; cell: number } | null;
 }
 export interface Lamp { id: string; at: V3; cell: number; ground: number; h: number; lit: boolean; glow: number; kind: string; t: number; /** s the sea has stood over the wick while it burned */ gasp: number; /** when the wick was last under water */ under: number; /** the open sea comes to it */ low?: boolean }
-export interface Boat { id: string; at: V3; dir: V3; alt: number; afloat: boolean; roll: number; pitch: number; v: number; rider: string | null; path: number[]; pi: number; repath: number; /** when it last floated or grounded */ since: number; /** began above the tide, in water of its own */ tarn?: boolean; /** seconds at the oars since she last lay still */ trip: number; /** when it was last said that she lies dry */ told: number; /** s she has lain still with somebody in her who wants to get on */ rest: number }
+export interface Boat { id: string; at: V3; dir: V3; alt: number; afloat: boolean; roll: number; pitch: number; v: number; rider: string | null; path: number[]; pi: number; repath: number; /** when it last floated or grounded */ since: number; /** began above the tide, in water of its own */ tarn?: boolean; /** seconds at the oars since she last lay still */ trip: number; /** when it was last said that she lies dry */ told: number; /** s she has had somebody in her who wants to get on, and has got no further than `mark` */ rest: number; mark: V3 }
 export interface Raft { id: string; at: V3; cells: number[]; alt: number; base: number; max: number; r: number; dir: V3; long: number }
 export interface Bloom { id: string; pts: V3[]; hs: number[]; cells: { c: number; h: number }[]; open: number; angle: number; mid: V3; w: number; solid: boolean }
 export interface Sluice { id: string; at: V3; cell: number; cells: number[]; open: boolean; k: number; closed: number; openH: number; from: V3; to: V3 }
 /** How her walk is going: `best` the shortest way left so far and `t` when that was, `turns` how often she has turned to a longer one, `care` until when she goes cell by cell, `halt` until when she has given it up, `book` the cell that she leaves by the middle; `swell` how far the sea beside it still swings about the height where it will come to rest. */
 interface Toil { swell: number; t: number; best: number; turns: number; turned: number; mark: number; bogs: number; fresh: boolean; care: number; halt: number; book: number }
-export interface Whale { id: string; at: V3; dir: V3; alt: number; v: number; stranded: boolean; freed: boolean; rider: string | null; /** there is dry ground before him from which she could go on, and he makes for it */ shore?: boolean; path: number[]; pi: number; repath: number; breath: number; t: number; /** began above the tide, in water of its own */ tarn?: boolean; /** until when he counts as having rock at his cheeks */ tight: number; /** he goes backwards, if his way lies behind him */ back: boolean; /** s he has had somewhere to go and got no further than `mark` */ held: number; mark: V3; /** as in Boat */ rest: number }
+export interface Whale { /** where he comes to lie when all is done */ berth?: number; id: string; at: V3; dir: V3; alt: number; v: number; stranded: boolean; freed: boolean; rider: string | null; /** there is dry ground before him from which she could go on, and he makes for it */ shore?: boolean; path: number[]; pi: number; repath: number; breath: number; t: number; /** began above the tide, in water of its own */ tarn?: boolean; /** until when he counts as having rock at his cheeks */ tight: number; /** he goes backwards, if his way lies behind him */ back: boolean; /** and is doing so */ aft?: boolean; /** s he has had somewhere to go and got no further than `mark` */ held: number; mark: V3; /** let past what has held him, until when */ slip?: number; /** as in Boat */ rest: number }
 
 /** The last ground that was worked out. It never changes, and a chapter begun from the title or begun again stands on the same. */
 let last: { def: LevelDef; t: Terrain; g: Float32Array } | null = null;
@@ -52,7 +53,7 @@ export class World {
   readonly deck = new Float32Array(CELLS).fill(NODECK);  // dynamic walkable surfaces: rafts, blossoms, ice
   readonly dyn = new Uint8Array(CELLS); // cells that sometimes carry a deck
   readonly block = new Uint8Array(CELLS);
-  readonly cold = new Float32Array(CELLS); private born = new Float32Array(CELLS).fill(-99) /* when it froze */;
+  readonly cold = new Float32Array(CELLS); private born = new Float32Array(CELLS).fill(-99) /* when it froze, or let go again */;
   t = 0; steps = 0; sea: number; amp: number;
   /** `held`: she is in somebody's hand, who says so every frame. She closes the last bit of the way about twice as briskly then; nothing else changes. */
   moon: { dir: V3; target: V3; near: number; nearTarget: number; av: number; vel: V3; range: [number, number]; held: boolean; /** (the hand's) where she is drawn, while the sea is still coming after her: `dir` is the one the sea feels, but a shadow that is seen is a shadow */ seen?: V3 | null };
@@ -104,10 +105,10 @@ export class World {
       return { id: b.id, pts: L.pts, hs: L.hs, cells, open: 0, angle: b.angle ?? 50, mid: L.c, w: w * 2, solid: false };
     });
     this.lamps = def.lamps.map((l) => ({ id: l.id, at: l.at, cell: cellAt(l.at), ground: this.terrain.height(l.at), h: l.h ?? 0.42, lit: !!l.lit, glow: l.lit ? 1 : 0, kind: l.kind ?? 'post', t: 0, gasp: 0, under: -99, low: l.low }));
-    this.boats = (def.boats ?? []).map((b) => ({ id: b.id, at: [...b.at] as V3, dir: b.heading ? tangent(sub(b.heading, b.at), b.at) : tangent([0.3, 1, 0.2], b.at), alt: this.surfaceOr(b.at), afloat: false, roll: 0.2, pitch: 0, v: 0, rider: null, path: [], pi: 0, repath: 0, since: -9, trip: 0, told: -99, rest: 0 }));
+    this.boats = (def.boats ?? []).map((b) => ({ id: b.id, at: [...b.at] as V3, dir: b.heading ? tangent(sub(b.heading, b.at), b.at) : tangent([0.3, 1, 0.2], b.at), alt: this.surfaceOr(b.at), afloat: false, roll: 0.2, pitch: 0, v: 0, rider: null, path: [], pi: 0, repath: 0, since: -9, trip: 0, told: -99, rest: 0, mark: b.at as V3 }));
     this.whales = (def.whales ?? []).map((w) => ({ id: w.id, at: [...w.at] as V3, dir: w.heading ? tangent(sub(w.heading, w.at), w.at) : tangent([0, 1, 0.1], w.at), alt: this.surfaceOr(w.at), v: 0, stranded: true, freed: false, rider: null, path: [], pi: 0, repath: 0, breath: 3, t: 0, tight: -9, back: false, held: 0, mark: w.at, rest: 0 }));
     this.walkers = def.walkers.map((w) => this.person(w));
-    this.land = { bed: this.water.bed, d: this.water.d, open: this.water.open, deck: this.deck, block: this.block, dyn: this.dyn, slope: SLOPE, wade: PLAN, ebb: this.ebb, ice: !!def.ice, sunlit: this.sun?.scorch ? (c) => this.baked(c) : null };
+    this.land = { bed: this.water.bed, d: this.water.d, open: this.water.open, deck: this.deck, block: this.block, dyn: this.dyn, slope: SLOPE, wade: PLAN, ebb: this.ebb, ice: !!def.ice, top: this.sea + this.most + 0.12, sunlit: this.sun?.scorch ? (c) => this.baked(c) : null };
     if (this.boats.length || this.whales.length) void this.calm; if (this.whales.length) void this.clear; // (worked out here, not in the middle of somebody's first stroke)
     this.beats = def.beats.slice();
     this.fire('start');
@@ -115,7 +116,7 @@ export class World {
   private person(w: WalkerDef): Walker {
     const SPD: Record<Age, number> = { child: 1.75, youth: 2.05, woman: 1.95, elder: 1.6, old: 1.05 };
     return { id: w.id, age: w.age, pos: [...w.at] as V3, dir: tangent(this.def.moon.at, w.at), alt: this.terrain.height(w.at), speed: w.speed ?? SPD[w.age], v: 0, state: 'idle', flame: w.flame ?? w.id === 'ebba',
-      t: 0, stride: 0, wet: 0, sun: 0, goal: null, path: [], pi: 0, repath: 0, vessel: null, steps: 0, reach: true, startled: -9, waited: -9, doing: null, sure: -9, looked: -9, fire: 0, on: -1, dried: -99, hailed: -99, rub: 0, asked: false };
+      t: 0, stride: 0, wet: 0, sun: 0, goal: null, path: [], pi: 0, repath: 0, vessel: null, steps: 0, reach: true, startled: -9, waited: -9, doing: null, sure: -9, looked: -9, fire: 0, on: -1, dried: -99, hailed: -99, rub: 0, asked: false, off: null };
   }
   /** Somebody arrives: Flora in the finale, or whoever `after` brings in when a chapter is over. */
   join(w: WalkerDef) { if (!this.walkers.some((x) => x.id === w.id)) this.walkers.push(this.person(w)); }
@@ -124,6 +125,8 @@ export class World {
   // ---------------------------------------------------------------- queries
   /** Tidal amplitude at the moon's present distance. near 0 → ×0.45, 0.5 → ×1, 1 → ×1.75 */
   get pull() { const n = this.moon.near; return this.amp * (n < 0.5 ? lerp(0.45, 1, n * 2) : lerp(1, 1.75, n * 2 - 1)) * (1 - this.recede * 0.72); }
+  /** The most that moon and sun together can lift it in this chapter. */
+  private get most() { const n = this.moon.range[1]; return this.amp * (n < 0.5 ? lerp(0.45, 1, n * 2) : lerp(1, 1.75, n * 2 - 1)) + (this.sun?.amp ?? 0); }
   /** Finale only: 0..1, the moon leaving for good. */
   recede = 0; private lowered = 0;
   /** Finale only: let mean sea level fall to `to` (world units below the start), gently. */
@@ -131,7 +134,7 @@ export class World {
   /** Finale only: a lamp nobody in the story lit. */
   kindle(at: V3) { const id = 'f' + this.lamps.length; this.lamps.push({ id, at, cell: cellAt(at), ground: this.terrain.height(at), h: 9, lit: true, glow: 0, kind: 'post', t: this.t, gasp: 0, under: -99 }); this.events.push({ type: 'light', id, at }); }
   /** Depth of a calm high tide at every cell: a boat is never carried where that could not fetch it back (waves run much further up a beach). */
-  private get calm() { if (this.calm_) return this.calm_; const n = this.moon.range[1], h = this.sea + this.amp * (n < 0.5 ? lerp(0.45, 1, n * 2) : lerp(1, 1.75, n * 2 - 1)) + (this.sun?.amp ?? 0) - 0.02; this.crest = h; const d = (this.calm_ = this.ground.map((g) => Math.max(0, h - g))), nb = grid().nb8;
+  private get calm() { if (this.calm_) return this.calm_; const h = this.sea + this.most - 0.02; this.crest = h; const d = (this.calm_ = this.ground.map((g) => Math.max(0, h - g))), nb = grid().nb8;
     this.bank = d.map((_, c) => { for (let k = 0; k < 8; k++) if (nb[c * 8 + k] >= 0 && d[nb[c * 8 + k]] <= DRAFT) return 1.5; return 0; }); return d; }
   private calm_: Float32Array | null = null; private crest = 0 /* how high that is */; private bank = new Float32Array(0) /* boats keep an oar's length off the land when they can */;
   /** Distance of the moon from the planet's centre in world units (drawn scale). */
@@ -200,7 +203,7 @@ export class World {
   /** A new place to go; whatever her hands are doing they finish first. */
   private aim(w: Walker, g: Walker['goal']) { w.goal = g; w.repath = 0; w.path = []; w.pi = 0; w.sure = -9; w.looked = w.vessel ? 0 : -9; const y = this.ways.get(w); if (y) y.busy = false; this.toils.delete(w); }
   /** She turns aside to a wheel, or to what will carry her: not for fire. */
-  private aside(g: Errand) { const t = g.target; return !!g.then && (this.sluices.some((s) => s.id === t) || this.boats.some((b) => b.id === t) || this.whales.some((h) => h.id === t)); }
+  private aside(g: Errand) { const t = g.target; return !!g.then && (!t /* (only a way round to it) */ || this.sluices.some((s) => s.id === t) || this.boats.some((b) => b.id === t) || this.whales.some((h) => h.id === t)); }
   /** Turn aside for fire, if there is any. */
   private fetch(w: Walker) { const g = w.goal!, f = this.nearestFire(w); w.fire = 1.2; if (!f) return; this.aim(w, { at: f.at, cell: cellAt(f.at), target: f.id, then: g }); this.fire('event:fetch'); }
   /** That one is for the end. She stays where she is and says so. False, and nothing happens, when it is not a lamp that is being kept. (`call` asks here by itself.) */
@@ -253,7 +256,10 @@ export class World {
   /** Seconds since the moon came to rest. */
   still = 0;
   private last = [9, 9, 9, 9, 9];
+  /** From the last lamp on ice and sea stay as they are, wherever the moon was on her way to or is taken now: they bear them home. (Not for whoever wanders there afterwards.) */
+  private get hushed() { return !!this.def.ice && this.complete && (this.told || this.completeT < 0.5); }
   private setTide() {
+    if (this.hushed) return;
     const m = this.moon.dir, p = this.pull, s = this.sun, k = [m[0], m[1], m[2], p, s ? s.dir[0] : 0], l = this.last;
     if (Math.abs(k[0] - l[0]) + Math.abs(k[1] - l[1]) + Math.abs(k[2] - l[2]) + Math.abs(k[3] - l[3]) + Math.abs(k[4] - l[4]) < 1e-7) return;
     this.last = k; this.water.setPotential(s ? [{ dir: m, amp: p }, { dir: s.dir, amp: s.amp }] : [{ dir: m, amp: p }]);
@@ -271,15 +277,17 @@ export class World {
     let fz = 0, th = 0, at = -1;
     for (let c = this.steps & 7; c < CELLS; c += 8) {
       const k = D[c * 3] * m[0] + D[c * 3 + 1] * m[1] + D[c * 3 + 2] * m[2];
-      if (k < cf && w.d[c] > 0.015) this.cold[c] = Math.min(1, this.cold[c] + rate); else if (k > ct && !this.told /* (it bears them home, wherever the moon was on her way to when the last lamp was lit) */) this.cold[c] = Math.max(0, this.cold[c] - rate * 2.2);
+      if (k < cf && w.d[c] > 0.015) this.cold[c] = Math.min(1, this.cold[c] + rate); else if (k > ct && !this.hushed) this.cold[c] = Math.max(0, this.cold[c] - rate * 2.2);
       const was = w.open[c] === 0;
       if (!was && this.cold[c] >= 1 && w.d[c] > 0.015) { w.open[c] = 0; this.deck[c] = w.bed[c] + w.d[c]; this.dyn[c] |= 2; fz++; this.frozenCount++; at = c; this.born[c] = this.t; }
-      else if (was && this.cold[c] < 0.35) { w.open[c] = 1; this.deck[c] = NODECK; this.dyn[c] &= ~2; th++; this.frozenCount--; at = c; }
+      else if (was && this.cold[c] < 0.35) { w.open[c] = 1; this.deck[c] = NODECK; this.dyn[c] &= ~2; th++; this.frozenCount--; at = c; this.born[c] = this.t; }
       // Young ice still gives, for one second. It took in its neighbours one by one while a swell went by, and now they level out among themselves; what has been hard for longer stays as it is, and so does any real ledge. (Not longer: this spreads, and in five seconds it wears down the high ice about a rock, which is somebody's way up.)
       if (w.open[c] === 0 && this.t - this.born[c] < 1) for (let k = c * 4, e = k + 4; k < e; k++) { const q = nb[k]; if (w.open[q] !== 0) continue; const soft = this.t - this.born[q] < 1, z = w.bed[q] + w.d[q] - w.bed[c] - w.d[c], a = z < 0 ? -z : z; if (a > (soft ? 0.3 : 0.12)) continue; const f = Math.max(z * 0.12, 0.02 - w.d[c]); if (soft) { if (w.d[q] - f < 0.02) continue; w.d[q] -= f; this.deck[q] = w.bed[q] + w.d[q]; } w.d[c] += f; this.deck[c] = w.bed[c] + w.d[c]; }
     }
     if (fz > 25) this.events.push({ type: 'freeze', at: cellDir(at), n: fz }); if (th > 25) this.events.push({ type: 'thaw', at: cellDir(at), n: th });
   }
+  /** How many seconds ago the ice went that lay here. */
+  thawed(c: number) { return this.water.open[c] === 0 ? Infinity : this.t - this.born[c]; }
   private stepDecks() {
     const w = this.water;
     for (const r of this.rafts) {
@@ -323,26 +331,36 @@ export class World {
     else if (push < 0.05 ? g > w.surfaceAt(b.at) - 0.1 : b.v > 0.05 && b.at === at0) to = c;
     if (to >= 0) b.at = turnToward(b.at, cellDir(to), (0.8 * STEP) / R);
     if (r && b.afloat) { const v = cellAt(b.at) * 3, cur: V3 = [w.vel[v], w.vel[v + 1], w.vel[v + 2]], q = norm(mad(b.at, cur, (0.22 * STEP) / R)); if (ok(q)) b.at = q; }
-    if (r) { r.pos = b.at; r.alt = b.alt; r.dir = b.dir; } b.rest = r && r.goal && b.v < 0.12 ? b.rest + STEP : 0;
+    if (r) { r.pos = b.at; r.alt = b.alt; r.dir = b.dir; } if (!r || !r.goal || angle(b.at, b.mark) * R > 0.35) { b.mark = b.at; b.rest = 0; } else b.rest += STEP; // (told by the way she makes, and not by her speed: the swell lifts a boat that is held and sets her down again twice in a second)
   }
-  /** What somebody needs who is to go by sea and cannot, whether she stands on the shore or sits there already: the sea has to `lift` what carries her (off the ground, or up to where she stands), to `fall` (so that she can step out), or to bring him `near`. Null when nothing is wanting, or not that. */
+  /** What somebody needs who is to go by sea and cannot, whether she stands on the shore or sits there already: the sea has to `lift` what carries her (off the ground, or up to where she stands), to `fall` (so that she can step out), or to bring him `near`; and so has it to fall for whoever needs a wheel turned first that it stands against. Null when nothing is wanting, or not that. */
   lacks(w: Walker): 'lift' | 'fall' | 'near' | null {
+    if (this.wheel(w)?.hold?.(this)) return 'fall';
     const g = w.goal, id = w.vessel ?? g?.target, h = this.whales.find((x) => x.id === id), b = this.boats.find((x) => x.id === id), v = h ?? b; if (!g || !v) return null;
     if (!w.vessel) {
       if (w.state !== 'wait') return null; const low = w.alt - v.alt >= (b ? HULL : BACK); if (b) return low && angle(b.at, w.pos) * R < 1.8 ? 'lift' : null; // (else it is the way to the boat that is wanting)
       return h!.stranded || (low && angle(v.at, w.pos) * R < 1.75 && w.alt - this.crest < 0.45) ? 'lift' : 'near';
     }
-    if (v.rest < 1.6) return null; if (h ? h.stranded : !b!.afloat) return 'lift'; const d = angle(v.at, g.at) * R; if (h) { // (close by the place itself, over a beach that will be dry when the sea falls, he is near enough)
+    if (v.rest < 1.6) return null; if (h ? h.stranded : !b!.afloat || this.t - b!.since < 1) return 'lift'; const d = angle(v.at, g.at) * R; if (h) { // (close by the place itself, over a beach that will be dry when the sea falls, he is near enough)
       let beach = false; if (d < 2.8 && !h.shore) for (const c of cellsNear(h.at, 1.55)) if (!this.block[c] && this.wetAt(c) > WADE * 0.6 && this.floorAt(c) > Math.max(this.ebb, this.sea - 0.1)) { beach = true; break; } return beach ? 'fall' : 'near'; }
-    if (d > 2.6) return 'lift'; let dry = false; for (const c of cellsNear(v.at, 1.55)) if (!this.block[c] && this.wetAt(c) <= WADE * 0.6) { dry = true; if (this.floorAt(c) - w.alt > 0.55) return 'lift'; } return dry ? null : 'fall';
+    if (d > 2.6) return 'lift'; let L = this.ashore_; if (!L || L.g !== g || this.t - L.t > 0.4) L = this.ashore_ = { g, t: this.t, v: this.shoal(w, v.at) }; return L.v; // (it is asked every frame)
   }
+  private ashore_: { g: Errand; t: number; v: 'lift' | 'fall' | null } | null = null;
+  /** The boat has come as near as it can. Dry ground beside it is of no use to her unless it leads to where she is going: from the gate of a pasture she may see nothing but grass, and the lamp is over the water. Where the place itself lies dry it is the boat that has to come over something yet; where it is awash there is nowhere to land. */
+  private shoal(w: Walker, at: V3): 'lift' | 'fall' | null {
+    const goal = w.goal!.cell, p = flood(goal, this.homeward(goal, true), (c) => !this.block[c] && angle(cellDir(c), at) * R < 1.55 && this.wetAt(c) <= WADE * 0.6 && !this.trough(c), 12000); if (p) { const z = this.floorAt(p[p.length - 1]) - w.alt; return z > 0.55 ? 'lift' : null; }
+    return cellsNear(w.goal!.at, 0.8).some((c) => !this.block[c] && this.wetAt(c) <= WADE * 0.6) ? 'lift' : 'fall';
+  }
+  /** The wheel that has to be turned before anything else is of use to whoever waits here, if there is one: the sign over her shows it, and the wheel itself shines. */
+  first(w: Walker): string | null { const s = this.wheel(w); return s && s.id !== w.goal!.target && !s.hold?.(this) ? s.id : null; }
+  private wheel(w: Walker) { return w.state === 'wait' && w.goal ? this.def.sluices?.find((s) => s.first?.(this, w)) : undefined; }
   /** Where she would step off his back: the dry ground nearest on foot to the place she wants to go to, within `far` of him. */
   private landing(h: Whale, w: Walker, far: number): V3 | null { const p = flood(w.goal!.cell, this.homeward(w.goal!.cell, true), (c) => angle(cellDir(c), h.at) * R < far && this.wetAt(c) < WADE * 0.6 && Math.abs(this.floorAt(c) - w.alt) < 0.55 && !this.stuck(c), 12000); return p && cellDir(p[p.length - 1]); }
   /** For a search that starts at the place itself and looks for where one could come from: every step the other way round. What stands under a lamp is in the way: from beside it. `now`: only what is open this very moment. */
   private homeward(goal: number, now: boolean) { const g = grid(), at = cellDir(goal); return (a: number, b: number) => { if (this.block[a]) return angle(cellDir(b), at) * R < REACH && Math.abs(this.floorAt(b) - this.floorAt(goal)) < LEVEL; for (let k = 0; k < 8; k++) if (g.nb8[a * 8 + k] === b) return footstep(this.land, b, a, g.nbDist[a * 8 + k], now) > 0; return false; }; }
   /** Could she walk to where she gets on it, as it lies now? `far`: 1.7, as far as she can step out of a boat; from 3.3 he comes in to her, if the moon has brought him there. */
   nears(w: Walker, v: Boat | Whale, far = 'freed' in v && this.brought(v) ? 3.3 : 1.7, c = cellAt(w.pos)): boolean {
-    const p = this.probe; p.begin(c, cellAt(v.at), 0.4, 'open', 24000, far).run(); const f = this.floorAt(p.route.cells[p.route.cells.length - 1]);
+    const p = this.probe; p.begin(c, cellAt(v.at), 0.4, 'open', 24000, far, 'freed' in v ? v.alt + BACK - 0.06 : 99).run(); const f = this.floorAt(p.route.cells[p.route.cells.length - 1]);
     return p.route.reached && ('freed' in v ? Math.abs(f - v.alt) < BACK : Math.abs(f - Math.max(v.alt, this.water.surfaceAt(v.at))) <= 0.85);
   }
   /** The moon has brought him where he is, and rests there. */
@@ -352,6 +370,7 @@ export class World {
     const g = w.goal; if (!g?.target || this.aside(g) || (!w.asked && this.t - w.hailed < 1.5)) return false; w.hailed = this.t;
     const V = [...this.boats, ...this.whales].filter((v) => !v.rider && ('afloat' in v || (v.freed && !v.stranded))).sort((p, q) => angle(p.at, w.pos) - angle(q.at, w.pos));
     for (const v of V) {
+      const o = w.off; if (o && o.id === v.id && o.cell === g.cell && Math.abs(v.alt + ('freed' in v ? 0.42 : 0) - o.alt) < 0.3) continue;
       if (!this.bySea(g.cell, v) || !this.nears(w, v, 'afloat' in v ? 1.7 : 3.3, c)) continue; this.aim(w, { at: [...v.at] as V3, cell: cellAt(v.at), target: v.id, then: g }); w.asked = false; return true;
     }
     return false;
@@ -372,15 +391,15 @@ export class World {
   }
   private shores = new Map<string, { near: Uint8Array; to: Map<number, boolean> }>();
   /** Steer a vessel along its path; returns throttle 0..1. `tight`: there is no turning round here, and what lies behind is made for tail first (throttle below 0). */
-  private sail(b: { at: V3; dir: V3; v: number; path: number[]; pi: number }, turn: number, ok: (c: number) => boolean, tight = false) {
+  private sail(b: { at: V3; dir: V3; v: number; path: number[]; pi: number; aft?: boolean }, turn: number, ok: (c: number) => boolean, tight = false) {
     const p = b.path; while (b.pi < p.length - 1 && angle(b.at, cellDir(p[b.pi])) * R < 0.45) b.pi++;
     if (!p.length || !ok(p[b.pi])) return 0;
     // Aim at the farthest nearby path cell in clear water, or she pins herself against the first headland.
-    let k = -1; for (let j = Math.min(p.length - 1, b.pi + 7); j >= 0 && k < 0; j--) { const to = cellDir(p[j]), n = Math.ceil((angle(b.at, to) * R) / 0.1), x = scale(tangent(cross(b.at, to), b.at), 0.012); let i = 1; for (; i <= n; i++) { const m = slerp(b.at, to, i / n); if (!ok(cellAt(add(m, x))) || !ok(cellAt(sub(m, x)))) break; } if (i > n) k = j; } if (k < 0) k = b.pi;
+    let k = -1; for (let j = Math.min(p.length - 1, b.pi + 7); j >= 0 && k < 0; j--) { const to = cellDir(p[j]), n = Math.ceil((angle(b.at, to) * R) / 0.1), x = scale(tangent(cross(b.at, to), b.at), 0.012); let i = 1; for (; i <= n; i++) { const m = slerp(b.at, to, i / n); if (!ok(cellAt(add(m, x))) || !ok(cellAt(sub(m, x)))) break; } if (i > n) k = j; } if (k < 0) k = b.pi; while (k < b.pi && angle(b.at, cellDir(p[k])) * R < 0.25) k++; // (not at where he is already, with a corner before the next step: there he would stay)
     const to = cellDir(p[k]), d = angle(b.at, to) * R; if (d < 0.35 && k >= b.pi) return 0;
-    let want = tangent(sub(to, b.at), b.at); const back = tight && dot(b.dir, want) < (b.v < 0 ? 0.3 : -0.2) ? -1 : 1; if (back < 0) want = scale(want, -1); const dd = clamp(dot(b.dir, want), -1, 1), ang = Math.acos(dd), s = dot(cross(b.dir, want), b.at) >= 0 ? 1 : -1;
+    let want = tangent(sub(to, b.at), b.at); const back = (b.aft = tight && dot(b.dir, want) < (b.aft ? 0.3 : -0.2)) ? -1 : 1; /* (once he has made up his mind which end goes first he keeps to it: with his way at right angles to him he would else turn neither) */ if (back < 0) want = scale(want, -1); const dd = clamp(dot(b.dir, want), -1, 1), ang = Math.acos(dd), s = dot(cross(b.dir, want), b.at) >= 0 ? 1 : -1;
     b.dir = tangent(rot(b.dir, b.at, s * Math.min(ang, turn * STEP)), b.at);
-    return (back < 0 ? -0.5 : 1) * sat(0.25 + dd) * sat(Math.max(d, k < b.pi ? 0.3 : 0) / 0.9); // round a corner, by the way the path goes
+    return (back < 0 ? -0.5 : 1) * sat(0.25 + dd) * sat(Math.max(d, k < b.pi ? (tight ? 0.9 : 0.3) : 0) / 0.9); // round a corner, by the way the path goes; and with all his strength, if his nose is at the rock there: that yields to him only so far as he swims
   }
   private glide(b: { at: V3; dir: V3; v: number }, dt: number, ok: (p: V3) => boolean) {
     if (Math.abs(b.v) < 1e-3) return; for (const a of [0, 0.7, -0.7, 1.3, -1.3]) { const q = norm(mad(b.at, a ? rot(b.dir, b.at, a) : b.dir, (b.v * dt * Math.cos(a)) / R)); if (ok(q)) { b.at = q; if (a) b.v *= 0.97; b.dir = tangent(b.dir, b.at); return; } } // slide along a bank
@@ -388,12 +407,14 @@ export class World {
   }
   /** So high that a wave might let her off there, and no calm tide would ever bring him up to her again. */
   private stuck(c: number) { return this.floorAt(c) > this.crest - 0.3 + BACK - 0.08; }
+  /** Bare for a moment between two waves: that is not dry land. */
+  private trough(c: number) { return !!this.water.open[c] && this.floorAt(c) < this.sea + this.water.eta[c] - 0.03; }
   /** Step ashore if there is dry ground in reach from which the goal can actually be walked to (or that is the goal). */
   private tryAlight(v: { id: string; at: V3; v: number; rider: string | null }, w: Walker) {
     if (!w.goal || this.steps % 10) return;
     const c0 = cellAt(v.at); let best = -1, bs = 1e9;
     for (const c of cellsNear(v.at, 1.55)) {
-      if (this.block[c] || this.wetAt(c) > WADE * 0.6 || (this.land.sunlit?.(c) ?? false)) continue; if ('afloat' in v && this.water.open[c] && this.floorAt(c) < this.sea + this.water.eta[c] - 0.03) continue; // a trough between two waves is not dry land
+      if (this.block[c] || this.wetAt(c) > WADE * 0.6 || (this.land.sunlit?.(c) ?? false)) continue; if ('afloat' in v && this.trough(c)) continue;
       if (Math.abs(this.floorAt(c) - w.alt) > 0.55) continue;
       if ('freed' in v) { if (this.stuck(c)) continue; let wall = false; for (let i = 1; i < 10 && !wall; i++) wall = this.floorAt(cellAt(slerp(v.at, cellDir(c), i / 10))) > Math.max(w.alt, this.floorAt(c)) + 0.45; if (wall) continue; } // nor does anyone jump a cliff to get to the far side of it
       const d = angle(cellDir(c), w.goal.at) * R; if (d < bs) { bs = d; best = c; }
@@ -402,9 +423,14 @@ export class World {
     const p = this.walk(best, w.goal.cell, w.goal.target ? REACH * 0.85 : 0);
     const end = p.cells[p.cells.length - 1];
     // Short of the goal, she only steps out if that brings her nearer to it than the boat has.
-    const left = angle(cellDir(end), w.goal.at) * R; if (!p.reached && (left > 1.2 || left > angle(cellDir(c0), w.goal.at) * R)) return;
+    const left = angle(cellDir(end), w.goal.at) * R; if (!p.reached && (left > 1.2 || left > angle(cellDir(c0), w.goal.at) * R)) return; w.off = p.reached ? null : { id: v.id, alt: w.alt, cell: w.goal.cell };
     v.rider = null; if ('afloat' in v) v.v = 0; w.vessel = null; w.state = 'hop'; w.t = 0; w.hopFrom = w.pos; w.hopTo = cellDir(best); w.hopT = 0; w.path = []; w.repath = 0; w.looked = w.sure = -9;
     this.events.push({ type: 'alight', who: w.id, id: v.id, at: w.pos }); this.fire('event:alight');
+  }
+  /** At the end his head comes to lie by her, and all the rest of him in deep water: a berth that far off as he is long in front, wherever there is most room behind it. */
+  private lieBy(h: Whale, friend: V3, can: (q: number) => boolean) {
+    const cost = (q: number) => { const x = cellDir(q), out = tangent(sub(x, friend), x); let k = 2 * Math.abs(angle(x, friend) * R - HEAD); for (const z of BODY) if (z < 0.6) k += 1.5 * Math.max(0, 0.6 - sample(this.water.d, norm(mad(x, out, -z / R)))); return k; };
+    let b = 1e9, to = -1; for (const q of cellsNear(friend, 2.4)) if (can(q)) { const k = cost(q) - (q === h.berth ? 0.25 : 0); if (k < b) { b = k; to = q; } } if (to >= 0) h.berth = to; return to >= 0 ? to : null;
   }
   private stepWhale(h: Whale) {
     const w = this.water, c = cellAt(h.at); let dep = Math.max(sample(w.d, h.at), w.d[c]); h.t += STEP;
@@ -422,14 +448,21 @@ export class World {
         // Once the moon has brought him close and stands there (while she is led on he follows, whoever else is waiting), he comes in to whoever stands on the shore and waits for him, and to the shore for whoever is on his back and wants to get off.
         const close = this.brought(h), friend = (close || this.told /* (when all is done he comes in to her by himself) */) && this.walkers.find((x) => !x.vessel && (this.told || (x.goal?.target === h.id && x.alt - h.alt < BACK)) && angle(x.pos, h.at) * R < (this.told ? 5 : 3.6))?.pos, r = close && h.rider ? this.walkers.find((x) => x.id === h.rider) : undefined, off = r?.goal && this.landing(h, r, 3.6); h.shore = !!off; const shore = friend || off, aim = shore || this.moon.dir; let to = cellAt(aim);
         if (!can(to) || room(to) > 0.5) for (const q of cellsNear(aim, can(to) ? 2 : 5)) if (can(q)) { const d = angle(cellDir(q), aim) * R + room(q) * (shore ? 0.12 : 0.4); if (d < bd) { bd = d; to = q; } } // …with room to lie there
+        if (this.told && friend) to = this.lieBy(h, friend, can) ?? to;
         const p = findPath(c, to, e); h.path = p.cells; h.pi = 0; h.repath = p.reached ? 0.6 : 1.4;
       }
       h.back = this.t < h.tight && (h.back || h.held > 1.1) && this.astern(h); // (he turns where he can; but there is a good deal of him, and in a gap no wider than he is long he cannot: he comes out of it as he went in, backwards, though not into a rock)
       push = this.sail(h, 1.7, (q) => w.d[q] > deep * 0.95 && ok(q), h.back);
       // What holds him for a second gives way: he must get on. Only all but there, and still pressed against something, will do.
-      const end = h.path[h.path.length - 1], left = angle(h.at, cellDir(end)) * R; if (this.clear[end] < 1.5 && left < h.v / 1.1) push = 0; /* (in a gate he cannot turn round: he drifts to a stop there, or he would swim in and out of it for ever) */ if (angle(h.at, h.mark) * R > 0.4 || this.t > h.tight + 2) { h.mark = h.at; h.held = 0; } else h.held += STEP; if (left < 1.6 && this.t < h.tight && h.held > 3) push = 0;
+      const end = h.path[h.path.length - 1], left = angle(h.at, cellDir(end)) * R; if (this.clear[end] < 1.5 && left < h.v / 1.1) push = 0; /* (in a gate he cannot turn round: he drifts to a stop there, or he would swim in and out of it for ever) */ if (angle(h.at, h.mark) * R > 0.4 || this.t > h.tight + 2 || left < 0.35 /* (to lie where he is wanted is not to be held) */) { h.mark = h.at; h.held = 0; } else h.held += STEP; if (left < 1.6 && this.t < h.tight && h.held > 3 && !h.back) push = 0; /* (not while he is on his way out backwards: that is slow, and he would lie down half way with his nose still in the gap) */
     }
-    h.v = damp(h.v, push * 2.9, 1.1, STEP); const from = h.at; this.glide(h, STEP, (p) => w.d[cellAt(p)] > WHALE_DRAFT * 0.8 && ok(cellAt(p))); this.shoulder(h, dep, ok);
+    // Left dry on her beach as the last lamp was lit, he would lie there across her for good: he slides back in.
+    if (this.told && h.stranded && !h.rider && h.berth === undefined) { const x = this.walkers.find((x) => !x.vessel && angle(x.pos, h.at) * R < 2); if (x) this.lieBy(h, x.pos, (q) => w.d[q] > WHALE_DRAFT * 1.2 && w.open[q] > 0 && safe(q)); }
+    { const x = this.told && h.berth !== undefined && !h.rider && angle(h.at, cellDir(h.berth)) * R < (h.stranded ? 2.4 : 1.1) ? this.walkers.find((x) => !x.vessel && angle(x.pos, h.at) * R < 3) : undefined; if (x) { push = 0; h.dir = turnTan(h.dir, tangent(sub(x.pos, h.at), h.at), h.at, 0.7 * STEP); h.at = turnToward(h.at, cellDir(h.berth!), (0.45 * STEP) / R); } }
+    h.v = damp(h.v, push * 2.9, 1.1, STEP); const from = h.at; this.glide(h, STEP, (p) => { const q = cellAt(p); return (w.d[q] > WHALE_DRAFT * 0.8 || (!h.stranded && w.d[q] >= w.d[c] - 0.004)) /* (afloat on a shoal, he may go wherever it is no shallower than where he is) */ && ok(q); });
+    // And if for all that he is held somewhere for seconds, with his way still before him, he is let past: along the middle of it, whatever his flanks may brush against. Nobody is to be kept waiting by a rock.
+    if (!h.stranded && h.held > 3.5 && Math.abs(push) > 0.05 && angle(h.at, cellDir(h.path[h.path.length - 1])) * R > 1.6) h.slip = this.t + 1.8;
+    if (this.t < (h.slip ?? -9) && !h.stranded) { const i = h.path.indexOf(cellAt(h.at)), to = i < 0 ? undefined : cellDir(h.path[Math.min(i + 3, h.path.length - 1)]); if (to && ok(cellAt(to))) { h.at = turnToward(h.at, to, (0.9 * STEP) / R); const d = tangent(sub(to, h.at), h.at); h.dir = tangent(add(h.dir, scale(d, 2.4 * STEP)), h.at); } } else this.shoulder(h, dep, ok);
     // Pressed to the corner of a cliff, he noses round it; nosed up against a bank while the water drains, he backs off it.
     if (h.at === from && Math.abs(push) > 0.05) { const i = h.path.indexOf(c); if (i < 0) h.repath = 0; else h.at = turnToward(h.at, cellDir(h.path[Math.min(i + 1, h.path.length - 1)]), (1.2 * STEP) / R); }
     else if (!h.stranded && Math.abs(push) < 0.05 && dep < WHALE_DRAFT * 1.2) { let to = c; for (let k = 0; k < 8; k++) { const q = grid().nb8[c * 8 + k]; if (q >= 0 && w.open[q] && ok(q) && w.d[q] > w.d[to] + 0.02) to = q; } h.at = turnToward(h.at, cellDir(to), (0.9 * STEP) / R); }
@@ -451,7 +484,7 @@ export class World {
   /** There is a good deal of him, and none of it goes through rock: wherever nose, tail or flank come too near he is moved off and round. As the water leaves him he settles along the basin and not across it. */
   private shoulder(h: Whale, dep: number, ok: (c: number) => boolean) {
     const F = this.clear, side = cross(h.at, h.dir), bed = this.water.bed; let along = 0, across = 0, turn = 0; const at = (z: number, x = 0) => norm(mad(mad(h.at, h.dir, z / R), side, x / R));
-    for (const z of BODY) { const p = at(z), near = 0.3 - sample(F, p); if (near <= 0) continue; const gz = (sample(F, at(z + 0.12)) - sample(F, at(z - 0.12))) / 0.24, gx = (sample(F, at(z, 0.12)) - sample(F, at(z, -0.12))) / 0.24, g = Math.hypot(gz, gx) || 1; along += (gz / g) * near; across += (gx / g) * near; turn += ((gx / g) * near * z) / 1.4; }
+    for (const z of BODY) { const p = at(z), near = 0.3 - sample(F, p); if (near <= 0) continue; const gz = (sample(F, at(z + 0.12)) - sample(F, at(z - 0.12))) / 0.24, gx = (sample(F, at(z, 0.12)) - sample(F, at(z, -0.12))) / 0.24, g = Math.hypot(gz, gx) || 1; if (!(h.back && z > 0 && gz > 0) /* (what his front half lies across he leaves the way he came: put off it forwards while he swims backwards, he would stay there) */) along += (gz / g) * near; across += (gx / g) * near; turn += ((gx / g) * near * z) / 1.4; }
     if (along || across || turn) {
       h.tight = this.t + 0.7; const give = 1 - 0.85 * smooth(0.5, 1.4, h.held), k = Math.min(1, (3 * STEP) / (Math.hypot(along, across) + 1e-6)) * 0.6 * give, q = norm(mad(mad(h.at, h.dir, (along * k) / R), side, (across * k) / R)); if (this.water.d[cellAt(q)] > Math.min(dep, WHALE_DRAFT) * 0.8 && ok(cellAt(q))) h.at = q; h.v *= 1 - Math.min(0.1, Math.hypot(along, across) * 0.1);
       h.dir = tangent(rot(h.dir, h.at, clamp(turn * 0.6, -2.6 * STEP, 2.6 * STEP) * give), h.at);
@@ -460,7 +493,7 @@ export class World {
   }
 
   /** The lowest the sea can lie anywhere under this chapter's moon, less a slosh and a wade: ground deeper than this is never dry, and nobody plans to walk it. */
-  private get ebb() { if (this.ebb_ !== undefined) return this.ebb_; const d = this.def, n = this.moon.range[1]; return (this.ebb_ = d.ice || d.flora ? -99 : this.sea - 0.5 * (this.amp * (n < 0.5 ? lerp(0.45, 1, n * 2) : lerp(1, 1.75, n * 2 - 1)) + (this.sun?.amp ?? 0)) - WADE - 0.12); }
+  private get ebb() { if (this.ebb_ !== undefined) return this.ebb_; const d = this.def; return (this.ebb_ = d.ice || d.flora ? -99 : this.sea - 0.5 * this.most - WADE - 0.12); }
   private ebb_?: number;
   private enter(_w: Walker, strict: boolean): Enter { return (a, b, dist) => footstep(this.land, a, b, dist, strict); }
   /** Can she take this step this instant? */
@@ -527,7 +560,7 @@ export class World {
     if (g.target) { const e = this.entityAt(g.target); if (e && angle(e, g.at) * R > 0.15) { g.at = [...e] as V3; g.cell = cellAt(e); } }
     const lampOf = (id?: string) => (id === undefined ? undefined : this.lamps.find((x) => x.id === id));
     // Sent to a dark lamp without fire: the first flame in reach will do, whichever it is, and she keeps an eye open for a nearer one. With fire in hand again, on with the errand.
-    const aside = this.aside(g); if (g.then && w.flame && !aside) { this.aim(w, g.then); g = w.goal!; }
+    const aside = this.aside(g); if (g.then && (g.target ? w.flame && !aside : angle(w.pos, g.at) * R < 0.5)) { this.aim(w, g.then); g = w.goal!; }
     const dark = !w.flame && !aside && lampOf(g.then?.target ?? g.target); if (dark && !dark.lit) {
       const f = this.fires(w).find((q) => angle(w.pos, q.at) * R < REACH && Math.abs(this.floorAt(cellAt(q.at)) - w.alt) < 0.5); if (f) { w.dir = tangent(sub(f.at, w.pos), w.pos); w.v = 0; w.doing = f.id; this.set(w, 'light'); return; }
       if ((w.fire -= STEP) <= 0) { w.fire = 1.2; if (!g.then) { this.fetch(w); g = w.goal!; } else { const n = this.nearestFire(w), d = angle(w.pos, g.at) * R; if (n && n.id !== g.target && (n.open ? !w.reach || n.d < d * 0.7 : w.state === 'wait' && n.d < d * 0.6)) { this.aim(w, { at: n.at, cell: cellAt(n.at), target: n.id, then: g.then }); g = w.goal!; } } }
@@ -556,7 +589,7 @@ export class World {
     let y = this.ways.get(w); if (!y) this.ways.set(w, (y = new Way(this.land))); const T = this.toil(w);
     if (!y.busy && (w.repath -= STEP) <= 0 && !(this.t < T.care && w.pi < w.path.length - 1)) {
       const far = g.target ? REACH * 0.7 : 0, end = w.path[w.path.length - 1];
-      w.repath = 0.34; if (!(w.pi < w.path.length - 1 && w.reach && this.t - w.looked < 2 && angle(cellDir(end), g.at) * R <= (vessel ? 1 : far + 0.1) && this.dry(w))) y.begin(c, g.cell, far, 'both', 24000, vessel ? ('freed' in vessel ? 1.65 : 1.05) : 0); else w.sure = this.t;
+      w.repath = 0.34; if (!(w.pi < w.path.length - 1 && w.reach && this.t - w.looked < 2 && angle(cellDir(end), g.at) * R <= (vessel ? 1 : far + 0.1) && this.dry(w))) y.begin(c, g.cell, far, 'both', 24000, vessel ? ('freed' in vessel ? 1.65 : 1.05) : 0, vessel && 'freed' in vessel ? vessel.alt + BACK - 0.06 : 99); else w.sure = this.t;
     }
     if (y.busy && y.run(LOOK)) {
       // A wave over the road is no reason to turn round and take another: she goes on to the edge of it, and only then thinks again.
@@ -568,7 +601,7 @@ export class World {
     const P = w.path, need = w.state === 'wait' ? (w.t < 0.5 ? 99 : 5) : 2; let ahead = need < 99 && !this.bogged(w, T) && !(w.state === 'wait' && !w.reach && P.length < 5) /* as near as she can get, or a step back from it: near enough */, prev = w.pi > 0 ? P[w.pi - 1] : c;
     for (let k = w.pi, m = 0; ahead && k < P.length && m < need; k++) { if (P[k] === c) { prev = c; continue; } if (!this.free(w, prev, P[k])) { ahead = false; break; } prev = P[k]; m++;
       if (this.dyn[P[k]] & 1 && this.rafts.some((r) => r.cells.includes(P[k]) && !r.cells.includes(c))) break; } // a raft she can step onto is far enough: past it there is only water, and she would wait at its edge for ever
-    if (w.age === 'old' && !this.steady(w, T, c)) ahead = false;
+    if (w.age === 'old' ? !this.steady(w, T, c) : this.sun?.scorch && this.still < 5 && this.ebbing(w, c)) ahead = false;
     if (P.length <= 1 || !ahead) {
       w.v = damp(w.v, 0, 14, STEP); T.care = 0; if (w.state === 'wait' && w.t > 1) T.t = -1;
       if (P.length > 1) w.dir = turnTan(w.dir, tangent(sub(cellDir(P[Math.min(P.length - 1, w.pi + 2)]), w.pos), w.pos), w.pos, 5 * STEP);
@@ -578,7 +611,7 @@ export class World {
       this.rest(w, c); return;
     }
     if (w.state !== 'walk') this.set(w, 'walk');
-    this.follow(w, w.speed * (wet > 0.03 ? 0.72 : 1), (a, b) => this.free(w, a, b), this.t < T.care ? 0 : 6, c);
+    if (!this.abreast(w, c)) this.follow(w, w.speed * (wet > 0.03 ? 0.72 : 1), (a, b) => this.free(w, a, b), this.t < T.care ? 0 : 6, c);
     if (w.pi >= P.length - 1 && !g.target && angle(w.pos, cellDir(P[P.length - 1])) * R < 0.12) this.done(w);
   }
   /** Open sea well out, one cell in nine: from the swell there one can tell how much is still to come. */
@@ -594,6 +627,8 @@ export class World {
     }
     return !low || this.still > 0.8;
   }
+  /** At noon two pull at the sea, and when one of them moves it runs off the low road for a moment and comes back. She lets it: is this the edge of such a road? */
+  private ebbing(w: Walker, c: number) { const low = (q: number) => this.floorAt(q) < this.sea - 0.05 && !this.dyn[q]; return (w.state === 'wait' || !low(c)) && w.path.slice(w.pi, w.pi + 5).some(low); }
   /** Is she getting anywhere? Whatever keeps her on the spot (two ways that each look shorter from the other's first step, a corner she cannot quite get round), she notices after three seconds, or when she has turned back four times:
    *  then she takes the way she has cell by cell, without another thought; and when twice that has not helped she gives it up for a while and stands. */
   private bogged(w: Walker, T: Toil) {
@@ -611,6 +646,13 @@ export class World {
   private drowned(l: Lamp) { return this.over(l) > 0; }
   /** Where the open sea comes to rest over a place when the moon is where she has been told to go. */
   private tideAt(d: V3) { return this.sea - this.lowered + this.pull * P2(dot(d, this.moon.target)); }
+  /** On the way home a child goes beside whoever has come for her, not behind: at arm's length, on whichever side there is room for her, as long as they have the same way. */
+  private abreast(w: Walker, c: number): boolean {
+    if (!this.told || w.age !== 'child' || !this.ends.has(w)) return false; const o = this.walkers.find((x) => x !== w && x.age !== 'child' && x.state === 'walk' && this.ends.has(x) && !!x.goal && angle(x.pos, w.pos) * R < 1.1 && angle(x.goal.at, w.goal!.at) * R < 1); if (!o) return false;
+    const side = cross(o.pos, o.dir), now = dot(sub(w.pos, o.pos), side) < 0 ? -1 : 1, room = (p: V3) => { const n = Math.ceil((angle(w.pos, p) * R) / 0.05); let prev = c; for (let i = 1; i <= n; i++) { const q = cellAt(norm(mad(w.pos, sub(p, w.pos), i / n))); if (q !== prev && (this.block[q] || Math.abs(this.floorAt(q) - this.floorAt(prev)) > 0.2 || this.wetAt(q) > 0.05)) return false; prev = q; } return Math.abs(this.floorAt(prev) - o.alt) < 0.3; };
+    const p = [now, -now].map((s) => norm(mad(o.pos, side, (s * 0.3) / R))).find(room); if (!p) return false; const d = angle(w.pos, p) * R, was = w.pos; w.pos = turnToward(w.pos, p, Math.min(d, w.speed * (1 + Math.min(0.8, 4 * d)) * STEP) / R); w.v = damp(w.v, (angle(was, w.pos) * R) / STEP, 8, STEP);
+    w.dir = turnTan(w.dir, d > 0.15 ? tangent(sub(p, was), w.pos) : tangent(o.dir, w.pos), w.pos, 5 * STEP); return true;
+  }
   /** `c`: the cell that carries her. `look`: how many cells ahead she cuts across; 0: from the middle of one to the middle of the next, no short cuts. */
   private follow(w: Walker, speed: number, ok: (a: number, b: number) => boolean, look: number, c: number) {
     const P = w.path, last = P.length - 1; if (look || angle(w.pos, cellDir(c)) * R < 0.05) for (let j = Math.min(last - 1, w.pi + look); j >= w.pi; j--) if (P[j] === c) { w.pi = j + 1; break; } // (`pi`: the next one after the cell that carries her)
@@ -646,7 +688,7 @@ export class World {
     for (const a of all) {
       const w = this.walkers.find((x) => x.id === of(a)); if (!w || w.vessel || w.state === 'swim' || this.ends.has(w) || angle(w.pos, a.to) > (a.within ?? 180) * DEG) continue; const from = cellAt(w.pos), b = a.sit ? this.bench(a.to, 1.6) : undefined;
       // (One look whether the bench can be got to at all, before trying the places at it one by one: a search that fails goes through everything she can reach.)
-      const ok = (p: V3) => this.walk(from, cellAt(p), 0).reached, near = b && this.walk(from, cellAt(b.at), 0.8), at = (near && near.reached ? this.before(b, w).slice(0, 4).find(ok) ?? cellDir(near.cells[near.cells.length - 1]) : undefined) ?? [this.stand(a.to)].find(ok); if (!at && all.slice(all.indexOf(a) + 1).some((b) => of(b) === w.id)) continue; /* (there is a second place, for when there is no dry way to the first) */ this.ends.set(w, a); if (a.pace) w.speed = a.pace; if (at) this.aim(w, { at, cell: cellAt(at) }); else this.settle(w);
+      const ok = (p: V3) => this.walk(from, cellAt(p), 0).reached, near = b && this.walk(from, cellAt(b.at), 0.8), at = (near && near.reached ? this.before(b, w).slice(0, 4).find(ok) ?? cellDir(near.cells[near.cells.length - 1]) : undefined) ?? [this.stand(a.to)].find(ok); if (!at && all.slice(all.indexOf(a) + 1).some((b) => of(b) === w.id)) continue; /* (there is a second place, for when there is no dry way to the first) */ this.ends.set(w, a); if (a.pace) w.speed = a.pace; const to = at && { at, cell: cellAt(at) }; if (to) this.aim(w, a.via && ok(a.via) ? { at: a.via, cell: cellAt(a.via), then: to } : to); else this.settle(w);
     }
   }
   /** The bench that is meant, if one stands within `far` of p, and the way it looks. */
@@ -685,11 +727,11 @@ export class World {
   }
   /** Finish a lighting / cranking gesture. It is for what she bent down to, even if she has been sent elsewhere since. */
   private act(w: Walker) {
-    const id = w.doing, l = this.lamps.find((x) => x.id === id), s = this.sluices.find((x) => x.id === id), was = w.flame; w.doing = null;
+    const id = w.doing, l = this.lamps.find((x) => x.id === id), s = this.sluices.find((x) => x.id === id), was = w.flame, up = l && !l.lit && was ? this.def.lamps.find((x) => x.id === id)?.rest : undefined; w.doing = null;
     if (w.state === 'crank' && s) { s.open = !s.open; this.events.push({ type: 'sluice', id: s.id, at: s.at, open: s.open }); this.fire('event:sluice'); this.fire('sluice:' + s.id); }
     else if (l && !l.lit && w.flame) { if (this.drowned(l) || this.saved(l)) return this.set(w, 'idle'); l.lit = true; l.t = this.t; this.events.push({ type: 'light', id: l.id, at: l.at }); this.fire('lamp:' + l.id); this.fire('lamps:' + this.litCount); this.fire('lamp'); if (this.has('douse:' + l.id)) this.fire('event:relit'); }
     else if (!w.flame && (!l || l.lit)) { w.flame = true; this.events.push({ type: 'lantern-lit', who: w.id, at: w.pos }); this.fire('event:lantern-lit'); }
-    if (w.goal?.target === id) this.done(w); else { if (!was && w.goal?.then && !this.aside(w.goal)) this.aim(w, w.goal.then); this.set(w, 'idle'); }
+    if (w.goal?.target === id) { this.done(w); if (up && !w.goal) this.aim(w, { at: up, cell: cellAt(up) }); } else { if (!was && w.goal?.then && !this.aside(w.goal)) this.aim(w, w.goal.then); this.set(w, 'idle'); }
   }
   private stepLamps() {
     let all = this.lamps.length > 0;
@@ -704,7 +746,7 @@ export class World {
     const f = this.def.finish;
     if (all) this.fire('all-lit');
     if (all && (!f || this.walkers.filter((w) => !f.who || w.id === f.who).every((w) => angle(w.pos, f.at) * R < (f.r ?? 0.8)))) {
-      this.complete = true; if (this.sun?.scorch && angle(this.moon.dir, this.sun.dir) < 6 * DEG) this.moon.target = [...this.sun.dir] as V3; // near enough to put it out is near enough to stand exactly before it, for the last picture
+      this.complete = true; if (this.sun?.scorch && angle(this.moon.dir, this.sun.dir) < 7 * DEG) this.moon.target = [...this.sun.dir] as V3; // near enough to put it out is near enough to stand exactly before it, for the last picture
       this.events.push({ type: 'complete' }); this.fire('complete');
     }
   }

@@ -33,8 +33,10 @@ out vec3 vP,vN,vC; out vec4 vPaint; out vec3 vST; out float vH;
 void main(){ vP=aPos; vN=aNor; vC=aCrag; vPaint=aPaint; vST=aST.xyz; vH=aST.w; gl_Position=uVP*vec4(aPos,1.); }`;
 /** The dashed ring of low water, on the sea and, while the words are about it, over the ground too: just where a road is bare there is no sea to draw it on. `rim`: angle from it; `pw`: width of a pixel there. */
 const DASHES = `uniform vec4 uPull; // the rings of high water, the dashed ring, how much that one is being spoken of, and how much broader it is for that
+uniform vec4 uFord; // where the sea lies over the road somebody waits at, and how much that matters: there the dashes light up, and grow, for there it is that they are wanted
+float ford(vec3 up){ return uFord.w<=0.?0.:uFord.w*smoothstep(.075,.012,1.-dot(up,uFord.xyz)); }
 float dashes(vec3 up,float rim,float pw){ float pd=smoothstep(.05,.8,uPull.y); if(pd<=0.||rim>.05) return 0.; vec3 mx=normalize(cross(uMoon.xyz,abs(uMoon.y)<.9?vec3(0,1,0):vec3(1,0,0)));
-  float az=atan(dot(up,cross(uMoon.xyz,mx)),dot(up,mx)), hw=min(.012,uRes.y*.00055*pw)*pd*uPull.w /* close to, no broader than a line should be */, e=abs(fract(az*17.825)-.5)-.31*pd; return (1.-smoothstep(hw-.05*pw,hw+.05*pw+.002,rim))*(1.-smoothstep(-.02,.02,e))*pd; }`;
+  float az=atan(dot(up,cross(uMoon.xyz,mx)),dot(up,mx)), hw=min(.012,uRes.y*.00055*pw)*pd*uPull.w*(1.+.7*ford(up)) /* close to, no broader than a line should be */, e=abs(fract(az*17.825)-.5)-.31*pd; return (1.-smoothstep(hw-.05*pw,hw+.05*pw+.002,rim))*(1.-smoothstep(-.02,.02,e))*pd; }`;
 const TERRAIN_FS = `${FRAME}${NOISE}${LIGHT}${DASHES}
 in vec3 vP,vN,vC; in vec4 vPaint; in vec3 vST; in float vH; layout(location=0) out vec4 o;
 uniform sampler2DArray uSea,uGround; uniform float uTH; uniform vec3 cSand,cWet,cGrass,cMeadow,cRock,cPath,cStone,cGarden,cSnow,cFoam; uniform float uSnow;
@@ -70,7 +72,7 @@ void main(){
   a=mix(a,mix(a*.84,cWet,.16),damp*(1.-film)); a=mix(a,mix(a*.90,cWet,.12),film); a=mix(a,cWet*.8,smoothstep(.10,.5,over)*.7);
   float pale=max(1.-gr,pth)*(1.-rk)*(1.-smoothstep(${LIMIT},over)); a*=1.+.10*pale*dry; // (what can still be walked on keeps the warmth of sand at night too, wet as it is)
   vec3 c=shadeLand(a,vP,normalize(mix(n,normalize(vC),face)),.32,g2*.6+g*.4,pale*(.62+.38*dry),mix(.060,.037,max(rk,face)));
-  if(uPull.z>0.) c=mix(c,cFoam,uPull.z*.8*dashes(up,abs(acos(clamp(dot(up,uMoon.xyz),-1.,1.))-1.5708),max(length(dFdx(vP)),length(dFdy(vP)))));
+  if(uPull.z>0.||uFord.w>0.) c=mix(c,cFoam,max(uPull.z,ford(up))*.8*dashes(up,abs(acos(clamp(dot(up,uMoon.xyz),-1.,1.))-1.5708),max(length(dFdx(vP)),length(dFdy(vP)))));
   o=vec4(c,1.);
 }`;
 
@@ -121,14 +123,15 @@ void main(){
   // The pull made visible while the moon is being moved: rings of high water, and the low road between them. The dashes shrink to nothing as they go.
   float pl=smoothstep(.05,.8,uPull.x), hi=0., dash=dashes(up,rim,pw); if(pl>0.) hi=line(th*7.64,.8)*smoothstep(1.0,.2,min(th,3.1416-th))*pl; c=mix(c,cFoam,hi*.30+dash*.75);
   // foam: white paper left uncut, a thread along the waterline and, where the sea is running, a few more behind it
-  float run=smoothstep(.10,.55,churn), dsh=max(dep,0.)/max(length(vec2(dFdx(dep),dFdy(dep)))/max(length(px)+length(py),1e-5)*2.,.02), ed=1.-smoothstep(.02,.035+.05*r0*(1.+1.5*run),dsh);
+  float run=smoothstep(.10,.55,churn), dsh=abs(dep)/max(length(vec2(dFdx(dep),dFdy(dep)))/max(length(px)+length(py),1e-5)*2.,.02), ed=1.-smoothstep(.02,.035+.05*r0*(1.+1.5*run),dsh);
   float sq=sqrt(max(dep,0.)), lap=line(sq*3.-T*.16,.7)*smoothstep(.20,.05,dep)*smoothstep(.50,.64,r0+.12), fm=line(sq*7.5+(r0-.5)*1.5-T*.55,.25+.5*run)*run*smoothstep(.42,.60,seg*.6+r0*.4+run*.12)*smoothstep(.75,.30,dep)*smoothstep(.0,.03,dep)*smoothstep(.05,.15,lean);
   float f=max(max(ed,fm*.8),lap*.7);
-  float ec=eclipseAt(vP), sh=mix(1.,shadowAt(vP,up),.75*smoothstep(.05,.5,macro))*ec;
+  if(f>.01){ float z=0.; for(int i=0;i<4;i++){ vec2 g=vec2(i==0?1.:i==1?-1.:0.,i==2?1.:i==3?-1.:0.)*1.3; vec3 t=vec3(vST.xy+g/${N}.,vST.z); z=max(z,texture(uSea,vec3((t.xy*${N}.+1.)/${M}.,t.z)).x-texture(uGround,vec3((t.xy*uTH+1.)/(uTH+2.),t.z)).x); } f*=smoothstep(.015,.06,z); } // where there is no more than a film for a pace around there is no sea to have an edge: on a floor run dry that drew a scribble
+  float ec=mix(1.,eclipseAt(vP),smoothstep(.02,.42,dot(up,uSun.xyz))) /* toward the evening her shadow is drawn out for ever: at sea it thins away there, or it would stop at a straight edge */, sh=mix(1.,shadowAt(vP,up),.75*smoothstep(.05,.5,macro))*ec;
   vec3 lit=c*(uLightCol.rgb*uLightCol.w*(.50+.40*day)*mix(.55,1.,sh)+uFill.rgb*uFill.w*.75);
   lit=mix(lit,cFoam*(uLightCol.rgb*.75*day*mix(.6,1.,sh)+uFill.rgb*uFill.w*.8+.06),f*(1.-ice));
   lit*=mix(vec3(.60,.56,.74),vec3(1.),ec); // (the sea is dark as it is: on it her shadow needs a colour of its own, or nobody sees it lie there)
-  lit=mix(lit,cFoam,dash*uPull.z*.8); // (while the words are about it, it has a light of its own)
+  lit=mix(lit,cFoam,dash*max(uPull.z,ford(up)*.95)*.8); // (while the words are about it, and where it is wanted, it has a light of its own)
   // A drowned lamp keeps a window of clear water over it, or nobody would ever find it.
   float clear=0.; for(int i=0;i<4;i++) if(uSunk[i].w>0.) clear=max(clear,uSunk[i].w*smoothstep(.0052,.0010,1.-dot(up,uSunk[i].xyz)));
   // Toward the limb a look down through the window would miss the bed and come out at the sky: how near the ray passes the planet's centre says whether anything lies behind.
@@ -178,7 +181,7 @@ export class Planet {
   private clear = new Float32Array(32); readonly floes: Floes; seaTex: WebGLTexture; flowTex: WebGLTexture; groundTex: WebGLTexture | null = null;
   private sea?: Uint16Array; private flow?: Uint16Array; private wet = new Float32Array(6 * N * N);
   private Q = 160; /** whose ground the mesh shows */ private made: object | null = null;
-  /** 0..1 strength of the tide-ring overlay */ pull = 0; /** …of the dashed ring in it, which outlasts the hand: it stays until the sea has come to rest, so that whoever looks on sees where it is still going */ ring = 0; private call = 0; private broad = 1; calm = false;
+  /** 0..1 strength of the tide-ring overlay */ pull = 0; /** …of the dashed ring in it, which outlasts the hand: it stays until the sea has come to rest, so that whoever looks on sees where it is still going */ ring = 0; private call = 0; private broad = 1; /** where the dashes ought to lie, and how much somebody waits for that; Fx knows */ readonly ford = new Float32Array(4); calm = false;
   /** lamps on the water: foot + strength, bearing of the eye, strength along it; and up to four drowned lamps */
   private gn = 0; private gf = new Float32Array(64); private ga = new Float32Array(48); private gm = new Uint32Array(16); private sunk = new Float32Array(16); private icy = 0; private mean = 0;
   constructor(private gl: GL) {
@@ -190,7 +193,7 @@ export class Planet {
 
   /** Sculpt the mesh for a world. Yields between faces so the chapter card can keep breathing. */
   *build(w: World, quality: number): Generator<number> {
-    const gl = this.gl, Q = quality > 1 ? 168 : quality > 0 ? 128 : 96; this.wet.fill(0); this.floes.reset(); this.sent = null; this.owed = this.ring = this.call = 0; if (w.def.ice) for (const _ of this.floes.ready(w)) { void _; yield 0; } // (the first sheet takes as long as four frames: not in one of them)
+    const gl = this.gl, Q = quality > 1 ? 168 : quality > 0 ? 128 : 96; this.wet.fill(0); this.floes.reset(); this.sent = null; this.owed = this.ring = this.call = 0; this.ford.fill(0); if (w.def.ice) for (const _ of this.floes.ready(w)) { void _; yield 0; } // (the first sheet takes as long as four frames: not in one of them)
     if (this.made === w.terrain && this.Q === Q) return; this.made = null; this.Q = Q; // begun again, or from the title: the same ground is still here
     const S = Q + 3, V = Q + 1, vn = 6 * V * V;
     const pos = new Float32Array(vn * 3), nor = new Int8Array(vn * 4), crag = new Int8Array(vn * 4), paint = new Uint8Array(vn * 4), st = new Float32Array(vn * 4), idx = new Uint32Array(6 * Q * Q * 6), hs = new Uint16Array(6 * (Q + 2) * (Q + 2));
@@ -302,7 +305,7 @@ export class Planet {
   drawShadow(key: V3) { this.dp.use(); this.gl.bindVertexArray(this.tVao); this.patchwork(this.tCut, key); }
   drawTerrain(col: Record<string, number[]>, snow: number, eye: V3, vp: Float32Array) {
     const gl = this.gl, p = this.tp; p.use(); bindTex(gl, 1, this.seaTex, gl.TEXTURE_2D_ARRAY); bindTex(gl, 2, this.groundTex, gl.TEXTURE_2D_ARRAY); gl.uniform1i(p.u('uSea'), 1); gl.uniform1i(p.u('uGround'), 2); gl.uniform1f(p.u('uTH'), this.Q); gl.uniform1i(p.u('uShadowMap'), 0); gl.uniform1f(p.u('uSnow'), snow);
-    for (const [k, v] of [['cSand', 'sand'], ['cWet', 'wet'], ['cGrass', 'grass'], ['cMeadow', 'meadow'], ['cRock', 'rock'], ['cPath', 'path'], ['cStone', 'stone'], ['cGarden', 'garden'], ['cSnow', 'snow'], ['cFoam', 'foam']]) gl.uniform3fv(p.u(k), col[v]); gl.uniform4f(p.u('uPull'), this.pull, this.ring, this.call, this.broad);
+    for (const [k, v] of [['cSand', 'sand'], ['cWet', 'wet'], ['cGrass', 'grass'], ['cMeadow', 'meadow'], ['cRock', 'rock'], ['cPath', 'path'], ['cStone', 'stone'], ['cGarden', 'garden'], ['cSnow', 'snow'], ['cFoam', 'foam']]) gl.uniform3fv(p.u(k), col[v]); gl.uniform4f(p.u('uPull'), this.pull, this.ring, this.call, this.broad); gl.uniform4fv(p.u('uFord'), this.ford);
     gl.bindVertexArray(this.tVao); this.patchwork(this.tCut, eye, vp);
   }
   /** With `hulls` (see Actors): only the open sea nothing shows through, before the ground is painted (depth on, no blending); afterwards, without them, the rest. */
@@ -310,7 +313,7 @@ export class Planet {
     const deep = !!hulls; if (hulls && hulls.length > 32) return; // (more than the shader can keep clear of: then all of it comes afterwards)
     const gl = this.gl, p = this.wp, S = col.sky; p.use(); this.day = 1 - 0.75 * Math.min(1, Math.max(0, (0.21 * S[0] + 0.72 * S[1] + 0.07 * S[2] - 0.12) / 0.28));
     gl.uniform1i(p.u('uDeep'), deep ? 1 : 0); if (hulls) { for (let i = 0; i < 32; i++) this.clear[i] = i < hulls.length ? hulls[i] : i % 4 === 3 ? 2 : 0; gl.uniform4fv(p.u('uHull'), this.clear); } gl.uniform1i(p.u('uGn'), this.gn); if (this.gn) { gl.uniform4fv(p.u('uGf'), this.gf); gl.uniform3fv(p.u('uGa'), this.ga); gl.uniform1uiv(p.u('uGm'), this.gm); } gl.uniform4fv(p.u('uSunk'), this.sunk); gl.uniform1f(p.u('uIce'), this.icy); gl.uniform1f(p.u('uMean'), this.mean); bindTex(gl, 1, this.seaTex, gl.TEXTURE_2D_ARRAY); bindTex(gl, 2, this.groundTex, gl.TEXTURE_2D_ARRAY); bindTex(gl, 3, this.flowTex, gl.TEXTURE_2D_ARRAY); bindTex(gl, 4, this.floes.tex, gl.TEXTURE_2D_ARRAY); gl.uniform1i(p.u('uFloe'), 4);
-    gl.uniform1i(p.u('uShadowMap'), 0); gl.uniform1i(p.u('uSea'), 1); gl.uniform1i(p.u('uGround'), 2); gl.uniform1i(p.u('uFlow'), 3); gl.uniform1f(p.u('uTH'), this.Q); gl.uniform4f(p.u('uPull'), this.pull, this.ring, this.call, this.broad);
+    gl.uniform1i(p.u('uShadowMap'), 0); gl.uniform1i(p.u('uSea'), 1); gl.uniform1i(p.u('uGround'), 2); gl.uniform1i(p.u('uFlow'), 3); gl.uniform1f(p.u('uTH'), this.Q); gl.uniform4f(p.u('uPull'), this.pull, this.ring, this.call, this.broad); gl.uniform4fv(p.u('uFord'), this.ford);
     for (const [k, v] of [['cDeep', 'deep'], ['cSea', 'sea'], ['cShallow', 'shallow'], ['cFoam', 'foam'], ['cIce', 'snow']]) gl.uniform3fv(p.u(k), col[v]);
     gl.bindVertexArray(this.wVao); this.patchwork(this.wCut, eye, vp);
   }

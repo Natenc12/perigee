@@ -32,6 +32,8 @@ export function moon(a: number, cls = '', tilt = -20): string {
 /** Outer edge of the whole lamp in ink (`.u`, shown only in play): the mark has to be read on the moon's own face as well as on the night. */
 const L_ROOF = 'M8.8 2.2 15.6 8.3 15.1 9.6 2.6 9.5 2.2 8.4Z', L_GLASS = 'M4.2 10.6 13.7 10.7 12.6 18.4 5.4 18.3Z', L_POST = 'M8.1 19.4 10 19.4 10.2 28.6 12.6 29.4 12.7 31.2 5.2 31.1 5.4 29.3 7.9 28.7Z', L_GLOW = 'M9 .8 9 -3M2.2 4.2-.6 1.6M15.8 4.2 18.6 1.6', L_SMOKE = 'M8.6 7.4C6 4.6 11.4 2.8 8.9-.6 7.4-2.6 9.6-4.4 9-6.4M11.6 6.6C13.8 4.2 10.4 2.2 12.4-.4';
 export const LAMP = `<svg class="lamp" viewBox="0 0 18 32" aria-hidden="true"><path class="u" d="${L_ROOF}${L_GLASS}${L_POST}M8 9H10V20H8Z"/><path class="u u-glow" d="${L_GLOW}"/><path class="l-glow" d="${L_GLOW}"/><path class="l-roof" d="${L_ROOF}"/><path class="l-glass" d="${L_GLASS}"/><path class="l-post" d="${L_POST}"/><g class="l-smoke"><path class="u" d="${L_SMOKE}"/><path d="${L_SMOKE}"/></g></svg>`;
+/** The same, dark, without a frame: for the mark that points to one. 18 × 32. */
+export const POST = `<path class="b" d="${L_ROOF}${L_GLASS}${L_POST}M8 9H10V20H8Z"/><path d="${L_ROOF}${L_POST}"/><path class="g" d="${L_GLASS}"/>`;
 /** Hand lantern, for the walkers. */
 export const LANTERN = `<svg class="lantern" viewBox="0 0 14 20" aria-hidden="true"><path class="l-ring" d="M4.2 5.4C4.2 1 9.9 1 9.9 5.4"/><path class="l-roof" d="M2.6 5.6 11.4 5.5 11.9 7.4 2.2 7.5Z"/><path class="l-glass" d="M3.4 8.5 10.7 8.5 10.2 15.6 3.9 15.6Z"/><path class="l-roof" d="M2.4 16.6 11.7 16.5 11.6 18.4 2.5 18.5Z"/></svg>`;
 

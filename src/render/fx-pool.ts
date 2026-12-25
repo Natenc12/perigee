@@ -30,7 +30,7 @@ export const isSea = (w: World, x: number, y: number, z: number) => { const c = 
 /** Which standing population a particle belongs to (0 = passing effect). */
 export const G = { NONE: 0, FLY: 1, LEAF: 2, SNOW: 3, RAIN: 4, MOTE: 5, PETAL: 6, HEAT: 7, SCUD: 8, DART: 9, FOOT: 10, GLINT: 11, COUNT: 12 } as const;
 /** What happens at the floor. */
-export const F = { NONE: 0, DIE: 1, REST: 2, DRIP: 3, SETTLE: 4 } as const;
+export const F = { NONE: 0, DIE: 1, REST: 2, DRIP: 3, SETTLE: 4, /** a ring on the sea: where it runs out over a beach it is not printed */ WET: 5 } as const;
 /** How a particle moves beyond simple ballistics. */
 export const MV = { FREE: 0, FIREFLY: 1, TUMBLE: 2, DART: 3, STILL: 4 } as const;
 
@@ -44,6 +44,11 @@ export class Wind {
   tick(t: number) { this.k = this.speed * (1 + this.gust * (0.6 * Math.sin(t * 0.43) + 0.4 * Math.sin(t * 1.13 + 1.7))); }
   /** Velocity at a unit direction, left in x,y,z. */
   at(ux: number, uy: number, uz: number) { const k = this.k; this.x = (this.ay * uz - this.az * uy) * k; this.y = (this.az * ux - this.ax * uz) * k; this.z = (this.ax * uy - this.ay * ux) * k; }
+}
+
+/** Sixteen bits, one for each sixteenth of a wide ring of radius r: is it dry there? From the right of its heading round toward the heading itself. */
+function ashore(w: World, x: number, y: number, z: number, hx: number, hy: number, hz: number, r: number) {
+  const l = 1 / Math.hypot(x, y, z), ux = x * l, uy = y * l, uz = z * l, rx = hy * uz - hz * uy, ry = hz * ux - hx * uz, rz = hx * uy - hy * ux; let m = 0; for (let i = 0; i < 16; i++) { const g = i * 0.392699, a = Math.cos(g) * r, b = Math.sin(g) * r; if (!isSea(w, x + rx * a + hx * b, y + ry * a + hy * b, z + rz * a + hz * b)) m |= 1 << i; } return m;
 }
 
 export class Pool {
@@ -128,7 +133,7 @@ export class Pool {
       if (hold === H.BILL) ax = roll;
       else if (hold === H.AXIS) { if (d[o + P.vel] > 0) { const l = 1 / (Math.sqrt(vx * vx + vy * vy + vz * vz) || 1); ax = vx * l; ay = vy * l; az = vz * l; } else if (ax === 0 && ay === 0 && az === 0) { ax = ux; ay = uy; az = uz; } }
       else if (hold === H.FREE) { if (d[o + P.move] === MV.STILL && d[o + P.own] !== 0) aw = d[o + P.own]; else { const h = roll * 0.5, s = Math.sin(h); ax *= s; ay *= s; az *= s; aw = Math.cos(h); if (d[o + P.fmode] === F.REST && d[o + P.move] === MV.STILL) { lay(ux, uy, uz, roll); ax = O[0]; ay = O[1]; az = O[2]; aw = O[3]; } } }
-      press.quad(code, x, y, z, sz, d[o + P.asp], ax, ay, az, aw, d[o + P.r], d[o + P.g], d[o + P.b], a, par, d[o + P.k]);
+      press.quad(d[o + P.fmode] === F.WET && sz > 0.4 ? code + (ashore(w, x, y, z, ax, ay, az, sz * 0.91) << 7) : code, x, y, z, sz, d[o + P.asp], ax, ay, az, aw, d[o + P.r], d[o + P.g], d[o + P.b], a, par, d[o + P.k]);
     }
   }
 }

@@ -40,7 +40,7 @@ export class Almanac implements Panel {
   mark = (e: HTMLElement) => { this.el.querySelectorAll('.now').forEach((x) => x.classList.remove('now')); e.classList.add('now'); if (e.dataset.i) { e.parentElement!.classList.add('now'); this.stand(e, !this.c.nav.pointing); } };
   private jumped = false; private wander = false;
   private stand(e: HTMLElement, move: boolean) {
-    if (!e.dataset.i) return; const i = +e.dataset.i, r = this.c.host.progress.done[this.c.host.levels[i].id], tell = r?.secs && !this.wander ? took(r.secs, r.swims, r.douses, this.c.host.levels[i].walkers.length > 1 ? 'They' : 'She') : ''; if (this.told.textContent !== tell) this.told.textContent = tell; const col = e.parentElement!, x = col.offsetLeft + col.offsetWidth * 0.36, s = this.scroll; this.walker.style.transform = `translateX(calc(${x.toFixed(1)}px - 50%))`;
+    if (!e.dataset.i) return; const i = +e.dataset.i, r = this.c.host.progress.done[this.c.host.levels[i].id], tell = r?.secs && !this.wander ? took(this.c.host.levels[i], r) : ''; if (this.told.textContent !== tell) this.told.textContent = tell; const col = e.parentElement!, x = col.offsetLeft + col.offsetWidth * 0.36, s = this.scroll; this.walker.style.transform = `translateX(calc(${x.toFixed(1)}px - 50%))`;
     const a = ageAt(i); this.walker.querySelectorAll('.fig').forEach((f) => f.classList.toggle('is', f.classList.contains('a-' + a)));
     if (move || !this.jumped) { const to = col.offsetLeft + col.offsetWidth / 2 - s.clientWidth / 2; if (Math.abs(to - s.scrollLeft) > 2) s.scrollTo({ left: to, behavior: this.jumped && !this.c.calm() && this.el.classList.contains('on') ? 'smooth' : 'auto' }); this.jumped = true; }
   }

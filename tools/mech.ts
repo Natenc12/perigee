@@ -4,7 +4,7 @@
 // pod(): the whale, led into every corner he can get into: does he ever lie where he is while the moon is elsewhere, and can he always be led out again? node tools/mech.mjs --whale [chapter ...] [--turns=12 --wild=6 --seed=1]
 // strand(): the hand goes wild at every step of the script: does anybody end where nothing leads on? node tools/mech.mjs --stranded [chapter ...] [--n=60 --seed=1 --scene=12] [--part=0/4]
 // swing(): every chapter's sea under a hand that throws the moon about for two minutes. node tools/mech.mjs --sea [chapter ...] [--js] [--part=0/4]
-import { CELLS, R, cellAt, cellDir, grid } from '../src/core/grid.ts';
+import { CELLS, R, cellAt, cellDir, cellsWithin, grid } from '../src/core/grid.ts';
 import { DEG, angle, dot, go, ll, norm, rng, scale, turnToward } from '../src/core/math.ts';
 import type { V3 } from '../src/core/math.ts';
 import type { GameEvent, LevelDef } from '../src/sim/types.ts';
@@ -287,6 +287,14 @@ export const RULES: Record<string, () => string | false> = {
   'in the harbour of chapter 7 she asks for the sea to fall, not for him to come nearer; and when all is done he comes in to her by himself': () => {
     for (const m of [go(LEVELS[6].lamps[3].at, 100, 2), ll(-4, -157)]) { const w = new World({ ...LEVELS[6], beats: [] }), e = w.walkers[0], h = w.whales[0], k = w.lamps[3].at; for (const l of w.lamps) l.lit = l.id !== 'kettle'; w.steer(m); run(w, 9); Object.assign(h, { at: go(k, 100, 11), freed: true, stranded: false, tarn: undefined, rider: e.id, alt: 0.4 }); Object.assign(e, { vessel: h.id, pos: h.at }); w.call('kettle'); run(w, 9);
     if (!e.vessel || w.lacks(e) !== 'fall') return `she is ${e.state} and wants ${w.lacks(e)}`; w.steer(go(k, 100, 70)); for (let i = 0; i < 40 && !w.complete; i++) run(w, 1); if (!w.complete) return 'she never lit it'; run(w, 9); const d = far(h.at, e.pos); if (d > 1.8) return `he lies ${d.toFixed(1)} from her`; w.dispose(); }
+  },
+  'the front of a wave that is past in a blink does not take her; water that stands over her does': () => {
+    for (const secs of [0.15, 1]) { const w = new World(base({ lamps: [{ id: 'x', at: go(A, 0, 9), h: 3 }] })), e = w.walkers[0]; run(w, 0.5); for (let i = 0; i < secs * 60; i++) { for (const c of cellsWithin(e.pos, 9)) w.water.d[c] = 0.5; w.step(); } if (e.flame !== secs < 0.5) return e.flame ? 'she stands in it with her lantern lit' : 'a splash put her light out'; }
+    return false;
+  },
+  'shut in behind the gate of chapter 7 he lies in the pool, not across the sill or with his nose on the beach': () => {
+    const k = ll(5, -166), K = (x: number) => go(k, 100, x), w = new World({ ...LEVELS[6], beats: [] }), h = w.whales[0]; Object.assign(h, { at: K(24), dir: norm(go(K(24), 280, 90)), stranded: false, freed: true }); w.steer(K(2)); w.moon.dir = K(2); run(w, 14); const q = angle(h.at, k) / DEG; if (q > 11) return 'he never came in: ' + q.toFixed(0);
+    w.steer(K(60)); run(w, 14); const dry = [-0.85, -0.45, 0, 0.45, 0.85].filter((z) => w.water.d[cellAt(norm([0, 1, 2].map((i) => h.at[i] + (h.dir[i] * z) / R) as V3))] < 0.3).length; return dry > 0 && `${dry} parts of him are dry, his middle ${(angle(h.at, k) / DEG).toFixed(0)} from the middle of the bowl`;
   },
   'where the moon rests over a gate he comes to rest in it, and does not swim in and out': () => {
     const w = new World({ ...LEVELS[6], beats: [] }), e = w.walkers[0], h = w.whales[0], at = go(LEVELS[6].lamps[3].at, 95, 2); for (const l of w.lamps) l.lit = l.id !== 'kettle'; w.steer(ll(1, -143)); run(w, 9); Object.assign(h, { at: ll(-1, -144), freed: true, stranded: false, tarn: undefined, rider: e.id, alt: 0.4 }); Object.assign(e, { vessel: h.id, pos: h.at }); w.call('kettle'); run(w, 2); w.steer(ll(4, -154)); run(w, 20);

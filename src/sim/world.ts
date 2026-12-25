@@ -1,6 +1,6 @@
 // The whole game, minus eyes and ears. Deterministic at a fixed 1/60 s step; no DOM, no clocks, no Math.random.
 import { CELLS, R, cellAt, cellDir, cellsWithin, grid, sample } from '../core/grid.ts';
-import { DEG, V3, add, angle, clamp, cross, damp, dot, lerp, ll, mad, norm, rng, sat, scale, slerp, smooth, sub, tangent, turnToward } from '../core/math.ts';
+import { DEG, V3, add, angle, clamp, cross, damp, dot, go, lerp, ll, mad, norm, rng, sat, scale, slerp, smooth, sub, tangent, turnToward } from '../core/math.ts';
 import { Enter, LEVEL, Land, Way, findPath, flood, footstep } from './path.ts';
 import { Paint, Terrain, polyline } from './terrain.ts';
 import type { Age, Beat, GameEvent, LevelDef, WalkerDef } from './types.ts';
@@ -458,10 +458,20 @@ export class World {
         const close = this.brought(h), friend = (close || this.told /* (when all is done he comes in to her by himself) */) && this.walkers.find((x) => !x.vessel && (this.told || (x.goal?.target === h.id && x.alt - h.alt < BACK)) && angle(x.pos, h.at) * R < (this.told ? 5 : 3.6))?.pos, r = close && h.rider ? this.walkers.find((x) => x.id === h.rider) : undefined, off = r?.goal && this.landing(h, r, 3.6); h.shore = !!off; const shore = friend || off, aim = shore || this.moon.dir; let to = cellAt(aim);
         if (!can(to) || room(to) > 0.5) for (const q of cellsNear(aim, can(to) ? 2 : 5)) if (can(q)) { const d = angle(cellDir(q), aim) * R + room(q) * (shore ? 0.12 : 0.4); if (d < bd) { bd = d; to = q; } } // …with room to lie there
         if (this.told && friend) to = this.lieBy(h, friend, can) ?? to;
-        const p = findPath(c, to, e); h.path = p.cells; h.pi = 0; h.repath = p.reached ? 0.6 : 1.4;
+        let p = findPath(c, to, e); const cut = !p.reached; h.lay = undefined;
+        // Cut off, he does not lie with his nose against what has fallen dry, or across it, but as near to it as there is water for all of him, and along that.
+        if (cut && !shore) {
+          const end = cellDir(p.cells[p.cells.length - 1]), near: number[] = [], dry = (x: V3, a: number, n: number) => { let v = 0; for (let z = 1; z <= n; z++) v = v > 0.12 ? v + 0.25 : v + 0.5 * Math.max(0, WHALE_DRAFT - sample(w.d, go(x, a, (0.21 * z) / R / DEG))); return v; }; let k = 1e9;
+          flood(c, (_f, q) => can(q), (q) => { if (angle(cellDir(q), end) * R < 1.5) near.push(q); return false; }, 6000);
+          for (const q of near) { const x = cellDir(q); let v = 9, b = 0; for (let a = 0; a < 180; a += 22.5) { const u = dry(x, a, 6) + dry(x, a + 180, 6); if (u < v) { v = u; b = a; } } for (let a = 0; a < 360; a += 45) v += dry(x, a, 2); v += 0.2 * angle(x, end) * R; if (v < k) { k = v; to = q; h.lay = go(x, b, 90); } }
+          p = findPath(c, to, e);
+        }
+        h.path = p.cells; h.pi = 0; h.repath = cut ? 1.4 : 0.6;
       }
       h.back = this.t < h.tight && (h.back || h.held > 1.1) && this.astern(h); // (he turns where he can; but there is a good deal of him, and in a gap no wider than he is long he cannot: he comes out of it as he went in, backwards, though not into a rock)
-      push = this.sail(h, 1.7, (q) => w.d[q] > deep * 0.95 && ok(q), h.back);
+      // Close to the rock he turns only as far as brings neither nose nor tail further into it.
+      const was = h.dir, tips = (d: V3) => Math.min(...[BODY[0], BODY[1], BODY[BODY.length - 2], BODY[BODY.length - 1]].map((z) => sample(this.clear, norm(mad(h.at, d, z / R)))));
+      push = this.sail(h, 1.7, (q) => w.d[q] > deep * 0.95 && ok(q), h.back); if (this.t < h.tight) { const now = tips(h.dir); if (now < 0 && now < tips(was)) h.dir = was; }
       // What holds him for a second gives way: he must get on. Only all but there, and still pressed against something, will do.
       const end = h.path[h.path.length - 1], left = angle(h.at, cellDir(end)) * R; if (this.clear[end] < 1.5 && left < h.v / 1.1) push = 0; /* (in a gate he cannot turn round: he drifts to a stop there, or he would swim in and out of it for ever) */ if (angle(h.at, h.mark) * R > 0.4 || this.t > h.tight + 2 || left < 0.35 /* (to lie where he is wanted is not to be held) */) { h.mark = h.at; h.held = 0; } else h.held += STEP; if (left < 1.6 && this.t < h.tight && h.held > 3 && !h.back) push = 0; /* (not while he is on his way out backwards: that is slow, and he would lie down half way with his nose still in the gap) */
     }
@@ -475,6 +485,7 @@ export class World {
     // Pressed to the corner of a cliff, he noses round it; nosed up against a bank while the water drains, he backs off it.
     if (h.at === from && Math.abs(push) > 0.05) { const i = h.path.indexOf(c); if (i < 0) h.repath = 0; else h.at = turnToward(h.at, cellDir(h.path[Math.min(i + 1, h.path.length - 1)]), (1.2 * STEP) / R); }
     else if (!h.stranded && Math.abs(push) < 0.05 && dep < WHALE_DRAFT * 1.2) { let to = c; for (let k = 0; k < 8; k++) { const q = grid().nb8[c * 8 + k]; if (q >= 0 && w.open[q] && ok(q) && w.d[q] > w.d[to] + 0.02) to = q; } h.at = turnToward(h.at, cellDir(to), (0.9 * STEP) / R); }
+    if (h.lay && !h.stranded && Math.abs(push) < 0.05 && h.path.length) { const to = cellDir(h.path[h.path.length - 1]), way = dot(h.dir, h.lay) < 0 ? scale(h.lay, -1) : h.lay; if (angle(h.at, to) * R < 0.6) { h.at = turnToward(h.at, to, (0.3 * STEP) / R); h.dir = turnTan(tangent(h.dir, h.at), tangent(way, h.at), h.at, 0.6 * STEP); } }
     const g = this.terrain.spot(h.at), r = h.rider && this.walkers.find((x) => x.id === h.rider), s = w.surfaceAt(h.at);
     h.alt = damp(h.alt, h.stranded ? Math.max(g, s - 0.35) : Math.max(Math.min(g, s - 0.3), s - (r ? 0.18 : 0.3) + Math.sin(h.t * 0.9) * 0.04), 3, STEP);
     if ((h.breath -= STEP) <= 0) { h.breath = 6 + 5 * hash(this.steps); this.events.push({ type: 'breach', id: h.id, at: h.at }); }

@@ -207,7 +207,7 @@ export class Guide {
     if (/^flora needs a light/i.test(t)) return !!w.walkers.find((x) => x.id === 'flora')?.flame;
     if (/^tap the boat/i.test(t)) return !!a.goal || bound(w.boats); // (sent anywhere across the water, she takes it by herself)
     if (/^tap the whale/i.test(t)) return bound(w.whales);
-    if (/\beach of them to the wheel/i.test(t) && w.lamps.some((l) => !l.lit && !w.def.lamps.find((d) => d.id === l.id)?.last)) return true; // (the sea has had one of their lamps since. Not the one at the table: that is dark, of course, and as long as it counted here none of this was ever shown)
+    if (/\beach of them to the wheel/i.test(t) && (w.lamps.some((l) => !l.lit && !w.def.lamps.find((d) => d.id === l.id)?.last) || w.def.sluices?.some((s, i) => s.court && w.sluices[i].open) /* (then it is only one of them) */)) return true; // (the sea has had one of their lamps since. Not the one at the table: that is dark, of course, and as long as it counted here none of this was ever shown)
     if (/^now drag the moon a long way/i.test(t) && w.whales.length) { const L = w.lamps.find((l) => p.until.split(/[|:]/).includes(l.id)); if (!L || !w.whales.some((h) => angle(h.at, L.at) * R < 3)) this.pooled = -1; else if (this.pooled < 0) this.pooled = w.t; if (this.pooled < 0 || w.t - this.pooled < 1) return true; } // (not before he is right inside: any sooner and he is shut out)
     if (/\bin front of the sun\b/i.test(t) && (a.state === 'walk' || !w.lamps.some((l) => !l.lit && angle(l.at, a.pos) * R < 3))) return true; // (she has first to stand where it counts)
     if (/^tap (a|the) lamp/i.test(t)) return (/in the boat/i.test(t) && !a.vessel) || (w.walkers.length === 1 && bound(w.lamps));

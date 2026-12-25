@@ -1,6 +1,6 @@
 // Where the words may go. Reads the shell's world and camera (never writes them) and answers two questions about a rectangle of screen:
 // how much would be hidden if words were printed there, and whether it lies on the sky or on the world.
-import { R } from '../core/grid.ts';
+import { R, cellDir } from '../core/grid.ts';
 import { angle, dot, mad, norm, project, scale, slerp, type V3 } from '../core/math.ts';
 import type { Host } from '../game/api.ts';
 import type { Camera } from '../render/camera.ts';
@@ -25,7 +25,7 @@ export function spots(host: Host, c: Camera | undefined = host.cam): Spot[] {
   const signs = host.signs ?? []; w.walkers.forEach((e, i) => { const n = out.length; put(scale(e.pos, R + e.alt + 0.3), 0.5, e === me ? HER : HER * 0.7); if (out.length > n) { out[n].one = true; const g = signs[i]; if (g) out.push({ x: out[n].x + g.x, y: out[n].y + g.y, r: g.r + 4, k: 16 }); /* (the sign beside her, that says what she is waiting for) */ } });
   for (const l of w.lamps) { const lit = l.lit && l.t > 0 && w.t - l.t < FRESH, sent = goals.includes(l.id), /** at the end: the one they stand by is in every picture of them */ by = w.complete && w.walkers.some((e) => angle(e.pos, l.at) * R < 2); if (l.lit && !lit && !sent && !by) continue; const n = out.length; on(l.at, 0.4, 0.5, lit || sent ? NOW : by || l.id === host.due ? NEXT : 9); if (out.length > n) out[n].air = 20; } // each wears a small mark, and it is what everybody is looking for
   for (const s of w.sluices) on(s.at, 0.3, 0.6, 5);
-  for (const e of w.walkers) if (e.goal && e.state !== 'wait') { const to = e.goal.at, d = angle(e.pos, to) * R, near = Math.min(d, 1.8); on(slerp(e.pos, to, near / Math.max(d, 1e-3)), 0.3, 0.5, 16); if (d > 2.4) on(to, 0.3, 0.5, d < 6 ? 12 : 5); } /* (where whoever is walking will be before the words have been read) */ for (const b of w.boats) on(b.at, 0.2, 0.7, 4); for (const b of w.whales) on(b.at, 0.2, 1.3, 6);
+  for (const e of w.walkers) if (e.goal && e.state !== 'wait') { const to = e.goal.at, d = angle(e.pos, to) * R, near = Math.min(d, 1.8); on(slerp(e.pos, to, near / Math.max(d, 1e-3)), 0.3, 0.5, 16); if (d > 2.4) on(to, 0.3, 0.5, d < 6 ? 12 : 5); } /* (where whoever is walking will be before the words have been read) */ if (w.sun?.scorch) for (const e of w.walkers) for (let i = e.pi + 8; e.goal && i < e.path.length && i < e.pi + 96; i += 12) on(cellDir(e.path[i]), 0.1, 0.4, 4); /* (at noon the road before her is what the shadow is drawn along) */ for (const b of w.boats) on(b.at, 0.2, 0.7, 4); for (const b of w.whales) on(b.at, 0.2, 1.3, 6);
   const m = disc(host, c === host.cam ? undefined : w.moon.target, c); if (m) out.push({ ...m, k: w.complete && !w.def.closing?.moon ? 8 : MOON, moon: true }); if (w.sun?.scorch) { const s = disc(host, w.sun.dir, c); if (s && !behind(c.eye, scale(w.sun.dir, w.moonR))) out.push({ x: s.x, y: s.y, r: s.r * 0.75, k: 6 }); } // (a small seal with long rays)
   const q = host.about; if (q?.moon) { const g = disc(host, q.moon, c); if (g) out.push({ ...g, k: 24 }); } if (q?.at) on(q.at, 0.4, 0.5, 30); // (words that say "here" and lie on it are no use)
   return out;

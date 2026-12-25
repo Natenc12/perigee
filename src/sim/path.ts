@@ -67,11 +67,11 @@ function chasm(L: Land, a: number, b: number, fa: number, fb: number, wet: numbe
   return 50 + 50 * Math.max(0, Math.abs(fb + wet - from) - run);
 }
 /** What it costs to step from a to b, `dist` apart: ≥1, or 0 for never. `strict`: only what can be walked this very moment. */
-export function footstep(L: Land, a: number, b: number, dist: number, strict: boolean): number {
+export function footstep(L: Land, a: number, b: number, dist: number, strict: boolean, /** the cells of doors that will be opened for her */ doors: Set<number> | null = null): number {
   if (L.block[b]) return 0; const { bed, deck } = L, dyn = L.dyn[b], fa = deck[a] > bed[a] ? deck[a] : bed[a], fb = deck[b] > bed[b] ? deck[b] : bed[b], rise = fb - fa; if (fb < L.ebb && !dyn) return 0;
   // What she can come down she can climb up again, to the hair: a step that only goes one way is a trap. Not so onto ice or a pontoon: those come and go, and she may jump down a little further.
   const wet = L.open[b] === 0 ? 0 : bed[b] + L.d[b] - fb, moves = dyn || L.dyn[a];
-  if ((rise > 0 ? rise : moves ? -rise * 0.8 : -rise) > L.slope * dist + 0.03) return strict ? 0 : L.ice ? chasm(L, a, b, fa, fb, wet, moves, dist) : moves ? 12 : 0; // (a deck may come level)
+  if ((rise > 0 ? rise : moves ? -rise * 0.8 : -rise) > L.slope * dist + 0.03) return strict ? 0 : L.ice ? chasm(L, a, b, fa, fb, wet, moves, dist) : moves || doors?.has(a) || doors?.has(b) ? 12 : 0; // (a deck may come level)
   let k = rise > 0 ? 1 + (rise / dist) * 0.8 : 1;
   if (wet > L.wade) { if (strict) return 0; k += 5 + wet * 26; } else if (wet > 0.03) k += 0.6;
   if (L.sunlit !== null && L.sunlit(b)) { if (strict) return 0; k += 5; }
@@ -88,7 +88,7 @@ export const LEVEL = 0.4;
 export class Way {
   private cost = new Float32Array(CELLS); private from = new Int32Array(CELLS); private stamp = new Int32Array(CELLS); private heap = new Heap(); private gen = 0;
   private start = 0; private goal = 0; private r = 0; private left = 0; private best = 0; private bh = 0; private strict = true; private both = true;
-  busy = false; route: Route = { cells: [], reached: false, cost: 0 }; /** the way found is open now */ open = false; from0 = 0;
+  busy = false; route: Route = { cells: [], reached: false, cost: 0 }; /** the way found is open now */ open = false; from0 = 0; /** shut doors that are worth waiting at, this once */ doors: Set<number> | null = null;
   constructor(private L: Land) {}
   /** `mode`: 'open' only a way that is open now, 'any' the best that may come, 'both' the one and then the other. `r`: this near the goal will do, on the same level with it: at the foot of a wall she is not beside what stands on top.
    *  `near`: (for a vessel, which lies at no level) coming this close on a way that is open is better than waiting for one that leads all the way; but not to a place higher than `top`, from which she could not get on. */
@@ -114,7 +114,7 @@ export class Way {
       if (n <= 0) return -2; const c = heap.pop(); if (stamp[c] === shut) continue; stamp[c] = shut; n--;
       const x = D[c * 3] - gx, y = D[c * 3 + 1] - gy, z = D[c * 3 + 2] - gz, hc = Math.sqrt(x * x + y * y + z * z) * R, g0 = cost[c]; if (hc < this.bh && (!strict || this.floor(c) <= this.top)) { this.bh = hc; this.best = c; } /* (no way through: as near as she can get, however far round. Charging for the detour was tried and left out: no better over forty runs of chapter 9, and in one of them it turned her back below the Rock) */ if (c === goal || (hc <= r && !(Math.abs(this.floor(c) - level) > LEVEL))) return c;
       for (let e = c * 8, end = e + 8; e < end; e++) {
-        const q = nb8[e]; if (q < 0 || stamp[q] === shut) continue; const dist = nbDist[e], m = footstep(L, c, q, dist, strict); if (m <= 0) continue;
+        const q = nb8[e]; if (q < 0 || stamp[q] === shut) continue; const dist = nbDist[e], m = footstep(L, c, q, dist, strict, this.doors); if (m <= 0) continue;
         const nc = g0 + dist * m; if (stamp[q] === gen && nc >= cost[q]) continue;
         stamp[q] = gen; cost[q] = nc; from[q] = c; const u = D[q * 3] - gx, v = D[q * 3 + 1] - gy, w = D[q * 3 + 2] - gz; heap.push(nc + Math.sqrt(u * u + v * v + w * w) * R, q);
       }

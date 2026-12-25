@@ -352,8 +352,10 @@ export class World {
     return cellsNear(w.goal!.at, 0.8).some((c) => !this.block[c] && this.wetAt(c) <= WADE * 0.6) ? 'lift' : 'fall';
   }
   /** The wheel that has to be turned before anything else is of use to whoever waits here, if there is one: the sign over her shows it, and the wheel itself shines. */
-  first(w: Walker): string | null { const s = this.wheel(w); return s && s.id !== w.goal!.target && !s.hold?.(this) ? s.id : null; }
+  first(w: Walker): string | null { const s = this.wheel(w); return s && (s.id !== w.goal!.target || !!s.court) && !s.hold?.(this) ? s.id : null; }
   private wheel(w: Walker) { return w.state === 'wait' && w.goal ? this.def.sluices?.find((s) => s.first?.(this, w)) : undefined; }
+  /** The doors that lead to where she is going (SluiceDef.court). */
+  private doors(at: V3): Set<number> | null { let D: Set<number> | null = null; this.def.sluices?.forEach((s, i) => { if (s.court && angle(at, s.court.at) < s.court.r * DEG) for (const c of this.sluices[i].cells) (D ??= new Set()).add(c); }); return D; }
   /** Where she would step off his back: the dry ground nearest on foot to the place she wants to go to, within `far` of him. */
   private landing(h: Whale, w: Walker, far: number): V3 | null { const p = flood(w.goal!.cell, this.homeward(w.goal!.cell, true), (c) => angle(cellDir(c), h.at) * R < far && this.wetAt(c) < WADE * 0.6 && Math.abs(this.floorAt(c) - w.alt) < 0.55 && !this.stuck(c), 12000); return p && cellDir(p[p.length - 1]); }
   /** For a search that starts at the place itself and looks for where one could come from: every step the other way round. What stands under a lamp is in the way: from beside it. `now`: only what is open this very moment. */
@@ -576,6 +578,7 @@ export class World {
       const s = this.sluices.find((x) => x.id === g.target), o = this.walkers.find((x) => x.id === g.target); w.dir = tangent(sub(g.at, w.pos), w.pos); w.v = 0;
       if (l && this.refuse(l.id, w.id)) return this.done(w); // (another went out while she was on her way)
       if (l && !l.lit && w.flame && this.def.lamps.find((x) => x.id === l.id)?.both && this.walkers.some((x) => x !== w && angle(x.pos, l.at) * R > REACH + 0.25)) { if (w.state !== 'wait') { this.set(w, 'wait'); this.fire('event:company'); } return this.rest(w, c); }
+      { const D = l && !l.lit && w.flame && this.def.lamps.find((x) => x.id === l.id); if (D && D.argue) { if (this.argued < 0) { this.argued = this.t; this.fire('event:both'); } if (this.t - this.argued < D.argue) { if (w.state !== 'wait') this.set(w, 'wait'); return this.rest(w, c); } } } // (it stays dark for as long as they are said to argue)
       if ((l && ((!l.lit && w.flame) || (l.lit && !w.flame))) || (g.target === 'hearth' && !w.flame) || (o && !w.flame && o.flame)) { w.doing = g.target; return this.set(w, 'light'); }
       if (s && !s.open && this.def.sluices!.find((x) => x.id === s.id)!.hold?.(this)) { if (w.state !== 'wait') { this.set(w, 'wait'); this.fire('event:held'); } return this.rest(w, c); }
       if (s) { w.doing = s.id; return this.set(w, 'crank'); }
@@ -589,7 +592,7 @@ export class World {
     let y = this.ways.get(w); if (!y) this.ways.set(w, (y = new Way(this.land))); const T = this.toil(w);
     if (!y.busy && (w.repath -= STEP) <= 0 && !(this.t < T.care && w.pi < w.path.length - 1)) {
       const far = g.target ? REACH * 0.7 : 0, end = w.path[w.path.length - 1];
-      w.repath = 0.34; if (!(w.pi < w.path.length - 1 && w.reach && this.t - w.looked < 2 && angle(cellDir(end), g.at) * R <= (vessel ? 1 : far + 0.1) && this.dry(w))) y.begin(c, g.cell, far, 'both', 24000, vessel ? ('freed' in vessel ? 1.65 : 1.05) : 0, vessel && 'freed' in vessel ? vessel.alt + BACK - 0.06 : 99); else w.sure = this.t;
+      w.repath = 0.34; if (!(w.pi < w.path.length - 1 && w.reach && this.t - w.looked < 2 && angle(cellDir(end), g.at) * R <= (vessel ? 1 : far + 0.1) && this.dry(w))) { y.doors = this.doors(g.at); y.begin(c, g.cell, far, 'both', 24000, vessel ? ('freed' in vessel ? 1.65 : 1.05) : 0, vessel && 'freed' in vessel ? vessel.alt + BACK - 0.06 : 99); } else w.sure = this.t;
     }
     if (y.busy && y.run(LOOK)) {
       // A wave over the road is no reason to turn round and take another: she goes on to the edge of it, and only then thinks again.
@@ -601,7 +604,7 @@ export class World {
     const P = w.path, need = w.state === 'wait' ? (w.t < 0.5 ? 99 : 5) : 2; let ahead = need < 99 && !this.bogged(w, T) && !(w.state === 'wait' && !w.reach && P.length < 5) /* as near as she can get, or a step back from it: near enough */, prev = w.pi > 0 ? P[w.pi - 1] : c;
     for (let k = w.pi, m = 0; ahead && k < P.length && m < need; k++) { if (P[k] === c) { prev = c; continue; } if (!this.free(w, prev, P[k])) { ahead = false; break; } prev = P[k]; m++;
       if (this.dyn[P[k]] & 1 && this.rafts.some((r) => r.cells.includes(P[k]) && !r.cells.includes(c))) break; } // a raft she can step onto is far enough: past it there is only water, and she would wait at its edge for ever
-    if (w.age === 'old' ? !this.steady(w, T, c) : this.sun?.scorch && this.still < 5 && this.ebbing(w, c)) ahead = false;
+    if (w.age === 'old' ? !this.steady(w, T, c) : this.def.patient ? this.wary(w, c) : this.sun?.scorch && this.still < 5 && this.ebbing(w, c)) ahead = false;
     if (P.length <= 1 || !ahead) {
       w.v = damp(w.v, 0, 14, STEP); T.care = 0; if (w.state === 'wait' && w.t > 1) T.t = -1;
       if (P.length > 1) w.dir = turnTan(w.dir, tangent(sub(cellDir(P[Math.min(P.length - 1, w.pi + 2)]), w.pos), w.pos), w.pos, 5 * STEP);
@@ -616,7 +619,7 @@ export class World {
   }
   /** Open sea well out, one cell in nine: from the swell there one can tell how much is still to come. */
   private get offing() { return (this.offing_ ??= Array.from({ length: Math.ceil(CELLS / 9) }, (_, i) => i * 9).filter((c) => this.ground[c] < this.sea - 0.7)); }
-  private offing_?: number[];
+  private offing_?: number[]; /** when the two of them came together at the lamp they argue about */ private argued = -1;
   /** At eighty-one she does not race the sea. (It swings for some seconds after the moon has come to rest, and what falls dry in the trough is soon under water again.) Before low ground she stands until all of it, as far as the next that is high, lies dry and will stay so where the moon is going, the moon has come to rest, and what is left of the swell will not reach it. */
   private steady(w: Walker, T: Toil, c: number) {
     if (this.steps % 6 === 0) { const p = w.path[Math.min(w.path.length - 1, w.pi + 14)] ?? c, D = grid().dir, x = D[p * 3], y = D[p * 3 + 1], z = D[p * 3 + 2]; T.swell *= 0.93; for (const q of this.offing) { const a = D[q * 3], b = D[q * 3 + 1], e = D[q * 3 + 2]; if (a * x + b * y + e * z > 0.92) T.swell = Math.max(T.swell, Math.abs(this.water.bed[q] + this.water.d[q] - this.tideAt([a, b, e]))); } }
@@ -629,6 +632,11 @@ export class World {
   }
   /** At noon two pull at the sea, and when one of them moves it runs off the low road for a moment and comes back. She lets it: is this the edge of such a road? */
   private ebbing(w: Walker, c: number) { const low = (q: number) => this.floorAt(q) < this.sea - 0.05 && !this.dyn[q]; return (w.state === 'wait' || !low(c)) && w.path.slice(w.pi, w.pi + 5).some(low); }
+  /** (LevelDef.patient) Where the moon is for ever being taken from one to the other, a road is bare for a moment as she passes, and the sea comes back behind her. So she waits up on the high ground and not down at the edge, and goes when it is dry as far as the next, and the moon at rest. */
+  private wary(w: Walker, c: number): boolean {
+    const high = (q: number) => this.floorAt(q) > this.sea + 0.45 || !!this.dyn[q], P = w.path; if ((w.state !== 'wait' && !high(c)) || !P.slice(w.pi, w.pi + 4).some((q) => !high(q))) return false; if (this.still < this.def.patient!) return true;
+    for (let k = w.pi, low = false; k < P.length; k++) { if (high(P[k])) { if (low) return false; continue; } low = true; if (this.wetAt(P[k]) > PLAN) return true; } return false;
+  }
   /** Is she getting anywhere? Whatever keeps her on the spot (two ways that each look shorter from the other's first step, a corner she cannot quite get round), she notices after three seconds, or when she has turned back four times:
    *  then she takes the way she has cell by cell, without another thought; and when twice that has not helped she gives it up for a while and stands. */
   private bogged(w: Walker, T: Toil) {

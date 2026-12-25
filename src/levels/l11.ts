@@ -60,6 +60,11 @@ const ledge = (t: Terrain, lamp: V3, hill: V3) => {
   });
 };
 const TURNED = 'sluice:bell-door|sluice:orchard-door', WHEELS = 'call:bell-door|call:orchard-door|' + TURNED;
+/** For `when`: the sea has taken one of them, and not for the first time thereabouts. */
+const again = (r: number) => {
+  const of = new WeakMap<World, { at: V3[]; in: Set<string>; yes: boolean }>();
+  return (w: World) => { let o = of.get(w); if (!o) of.set(w, (o = { at: [], in: new Set(), yes: false })); for (const x of w.walkers) if (x.state !== 'swim') o.in.delete(x.id); else if (!o.in.has(x.id)) { o.in.add(x.id); if (o.at.some((p) => angle(p, x.pos) < r * DEG)) o.yes = true; o.at.push([...x.pos]); } return o.yes; };
+};
 const P = (kind: string, at: V3, rot: number | V3 = 0, o: Partial<PropDef> = {}): PropDef => ({ kind, at, rot, ...o });
 
 export const L11: LevelDef = {
@@ -105,18 +110,18 @@ export const L11: LevelDef = {
     });
   },
   pools: [{ at: garden, r: IN + 0.3, level: LAKE }],
-  moon: { at: H.at(340, 20), speed: 1.25 },
+  moon: { at: H.at(340, 20), speed: 1.25 }, patient: 1,
   hearth: H.hearth,
   walkers: [{ id: 'ebba', at: H.door, age: 'elder' }, { id: 'flora', at: go(flora, 200, 3), age: 'woman', speed: 2.25 }],
   rafts: [{ id: 'pontoon', at: Gf.at(R0), to: Gf.at(R1), r: 1.6 }],
   sluices: [
     { id: 'door', name: 'Wheel for the gate', at: W0, from: Gh.at(11.2, -1.7), to: Gh.at(11.2, 1.7), closed: DOOR, openH: RING, w: 1.9, first: (w, x) => !w.sluices[0].open && angle(x.pos, Gh.at(OUT + 3)) < 5 * DEG },
-    { id: 'bell-door', name: 'Wheel for the other door', at: W1, from: T.at(7.3, -1.7), to: T.at(7.3, 1.7), closed: DOOR, openH: COURT, w: 1.9, first: (w, x) => !w.sluices[1].open && angle(x.pos, T.at(10)) < 4 * DEG },
-    { id: 'orchard-door', name: 'Wheel for the other door', at: W2, from: T.at(-7.3, -1.7), to: T.at(-7.3, 1.7), closed: DOOR, openH: COURT, w: 1.9, first: (w, x) => !w.sluices[2].open && angle(x.pos, T.at(-10)) < 4 * DEG },
+    { id: 'bell-door', name: 'Wheel for the other door', at: W1, from: T.at(7.3, -1.7), to: T.at(7.3, 1.7), closed: DOOR, openH: COURT, w: 1.9, first: (w, x) => !w.sluices[1].open && angle(x.pos, T.at(10)) < 4 * DEG, court: { at: table, r: 13 } },
+    { id: 'orchard-door', name: 'Wheel for the other door', at: W2, from: T.at(-7.3, -1.7), to: T.at(-7.3, 1.7), closed: DOOR, openH: COURT, w: 1.9, first: (w, x) => !w.sluices[2].open && angle(x.pos, T.at(-10)) < 4 * DEG, court: { at: table, r: 13 } },
   ],
   lamps: [
     { id: 'mile', name: 'Milestone lamp', at: LM, h: 0.62 }, { id: 'garden', name: 'Garden lamp', at: garden, h: 0.75 },
-    { id: 'bell', name: 'Bell lamp', at: LB, kind: 'stone', h: 0.24, low: true, rest: site(LB, bell).at(9) }, { id: 'orchard', name: 'Orchard lamp', at: LO, kind: 'stone', h: 0.24, low: true, rest: site(LO, orchard).at(9) }, { id: 'table', at: LT, kind: 'shrine', h: 0.75, last: true, both: true, name: 'The table lamp' },
+    { id: 'bell', name: 'Bell lamp', at: LB, kind: 'stone', h: 0.24, low: true, rest: site(LB, bell).at(9) }, { id: 'orchard', name: 'Orchard lamp', at: LO, kind: 'stone', h: 0.24, low: true, rest: site(LO, orchard).at(9) }, { id: 'table', at: LT, kind: 'shrine', h: 0.75, last: true, both: true, argue: 5.2, name: 'The table lamp' },
   ],
   finish: { at: LT, r: 0.9 },
   camera: { at: ll(41, 33), zoom: 0 },   // the shell looks from 36° south of this
@@ -150,6 +155,9 @@ export const L11: LevelDef = {
   beats: [
     { on: 'start', after: 0.6, say: ["Flora goes ahead now. Ebba says it's her knees.", "It isn't her knees."] },
     { on: 'event:lantern-out', after: 0.3, unless: 'complete', say: 'I put a lantern out. Any fire will light it again.' }, // (spoken, for a prompt would wait behind the help, and by then nobody knows what it is about)
+    // (She stands at the first strait, and I in the right quarter of the sky but too near: there is no telling from the sign over her that it is only a matter of further.)
+    { on: 'time:5', every: 24, unless: 'lamp:mile', when: lasting(8, (w: World) => w.walkers[0].state === 'wait' && w.still > 2 && angle(w.walkers[0].pos, home) < 24 * DEG && angle(w.moon.target, mid(home, mile, 0.55)) < 62 * DEG), hint: "Drag the moon further away from Ebba's road.", until: 'lamp:mile|seconds:14' },
+    { on: 'time:5', after: 1.6, unless: 'complete', when: again(16), say: ['The road is only there while I stay put.', "I'll have to wait till she's across."] },
     { on: 'lamp:mile', after: 0.8, say: ['Whichever one I bring along, I have to stand over the other.', "I can't be fair. I can take turns."] },
     // Ebba, before a shut gate
     { on: by(Gh.at(OUT + 5), 3), after: 1.6, unless: 'sluice:door', look: { at: 'door', zoom: 0.9, secs: 5 }, say: 'The wheel for that gate is on the inside.' },
@@ -167,9 +175,11 @@ export const L11: LevelDef = {
     { on: 'event:douse', after: 0.5, unless: 'lamps:4', look: { at: 'table', zoom: 0.1, secs: 7 } },
     { on: 'event:douse', after: 1.2, unless: 'lamps:4', say: ["Those two lamps stand in each other's high water.", 'There must be somewhere I can stand that suits them both.'] },
     { on: 'event:saving', after: 0.3, every: 40, say: "Not that one yet. That one's for both of them." },
-    { on: `lamps:4|${by(T.at(10), 3.4)}|${by(T.at(-10), 3.4)}`, after: 0.7, look: { at: 'table', zoom: 0.44, secs: 4 }, say: ["Each wheel opens the other one's door.", 'Whoever built it had a sister.'] },
+    // (…told as soon as anybody has to do with one of them, however early: nobody could guess it.)
+    { on: `lamps:4|${WHEELS}|${by(T.at(10), 4.2)}|${by(T.at(-10), 4.2)}`, after: 0.7, look: { at: 'table', zoom: 0.44, secs: 4 }, say: ["Each wheel opens the other one's door.", 'Whoever built it had a sister.'] },
     { on: 'lamps:4', after: 10, unless: WHEELS, look: { at: 'bell-door', zoom: 0.8, secs: 3.4 }, hint: 'Send each of them to the wheel by her door.', until: TURNED },
     { on: 'lamps:4', after: 13.2, unless: WHEELS, look: { at: 'orchard-door', zoom: 0.8, secs: 5 } },
+    { on: 'time:5', every: 40, unless: 'complete', when: lasting(6, (w: World) => w.walkers.some((x) => !!w.first(x) && angle(x.pos, table) < 14 * DEG)), hint: 'This door is shut. Send each of them to the wheel by her door.', until: TURNED },
     // Both of them at the wheels, and one of the two lamps on the shores behind them is out.
     ...['bell', 'orchard'].map((id, i) => ({ on: 'time:5', every: 50, unless: 'complete', when: lasting(3, (w: World) => { const dark = (l: string) => !w.lamps.find((x) => x.id === l)!.lit; return dark(id) && !(i && dark('bell')) && [W1, W2].every((q) => w.walkers.some((x) => x.state !== 'walk' && angle(x.pos, q) < 6 * DEG)); }), look: { at: id, zoom: 0.5, secs: 5 }, say: 'Behind them a lamp was dark. Only I could see it.' })),
     // Sent to the lamp while the doors are shut; and later, when they are open, the picture stays close: this is what they came for.
@@ -180,7 +190,9 @@ export const L11: LevelDef = {
     { on: by(table, 6), after: 2.5, unless: 'complete', hint: 'Send them both to the table.', until: 'complete' },
     // (Whoever is there first waits beside it.)
     { on: 'event:company', after: 6, unless: 'complete', look: { at: 'table', zoom: 0.8, secs: 5 }, hint: 'Send them both to the table.', until: 'complete' },
-    { on: 'complete', after: 0.8, say: ['There was one lamp left over and they argued about who should light it.', 'They both did, in the end. It took ages.'] },
+    // (The lamp stays dark for as long as the first of these stands there.)
+    { on: 'event:both', after: 0.2, look: { at: 'table', zoom: 0.8, secs: 6 }, say: 'There was one lamp left over and they argued about who should light it.' },
+    { on: 'complete', after: 0.4, say: 'They both did, in the end. It took ages.' },
   ],
   // From the south, over the low wall: the two of them on the bench, the lamp at its end, the maple behind. From the side a gatepost would stand before them.
   closing: { yaw: 0, tilt: 62 },

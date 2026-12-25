@@ -117,7 +117,7 @@ vec3 shadeFigure(vec3 alb,vec3 p,vec3 n,float g){
 }
 void main(){ vec3 n=normalize(vN); if(!gl_FrontFacing&&vLeaf<.5) n=-n; vec3 a=pow(vC.rgb,vec3(2.2))*vTint.rgb; float g=vn(vP*17.); bool who=vTint.a<0.;
   vec3 c=who?shadeFigure(a,vP,n,g):shadeSurface(a,vP,n,.30,g);
-  if(vTint.a<-1.5) c=max(c,a*vec3(1.,.94,.88)*(.10+.26*max(0.,dot(n,normalize(uEye.xyz-vP))))); // (a face stays a face with the lamp behind it: whoever looks at her is the moon)
+  if(vTint.a<-1.5) c=max(c,a*vec3(1.,.88,.80)*(.12+.30*max(0.,dot(n,normalize(uEye.xyz-vP))))); // (a face stays a face with the lamp behind it: whoever looks at her is the moon)
   float e=vC.a*abs(vTint.a); c=mix(c,a*(1.2+e*1.6),clamp(e,0.,1.)); o=vec4(c,who?float(${ALPHA.person}):float(${ALPHA.thing})); }`;
 
 export const FLOATS = 16;

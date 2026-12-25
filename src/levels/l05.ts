@@ -137,7 +137,7 @@ export const L05: LevelDef = {
     { id: 'dock', name: 'Low lamp', at: LOW, kind: 'stone' }, { id: 'stack', name: 'Rock lamp', at: K.at(-20.2, 0.4), h: 3, last: true },
   ],
   camera: { at: ll(33, 28), zoom: 0 },   // the shell looks from 36° south of this
-  closing: { at: K.at(-11, -0.8), with: [{ at: K.at(-9.1), h: 0.2, r: 0.88 }], yaw: 40, tilt: 50, zoom: 1.1 },   // she and the last lamp in front, and across the raft the wall she mended, both arms of it, and behind that the dry bowl with the other one in it; the sea standing about it as far as the edge of the world
+  closing: { at: K.at(-11, -0.8), with: [{ at: K.at(-9.1), h: 0.2, r: 0.88 }], yaw: 100, tilt: 50, zoom: 1.1 },   // across the wall she mended, both arms of it, and across the raft: she and the last lamp, and she looks our way; in front the dry bowl with the other one in it; the sea standing about it as far as the edge of the world. (On a tall window the wall is below her and not beside her, and so the picture can come closer.)
   props: [
     ...H.props,
     // the rock behind the Cup

@@ -201,7 +201,7 @@ export class Guide {
   private moot(p: Prompt): boolean {
     const w = this.g.world, t = p.text, a = w.walkers[w.active], to = a.goal?.then?.target ?? a.goal?.target, moon = /\b(the moon|dashed (ring|line))\b/i.test(t) && /^(drag|bring|pull|send|take|now|move|the sea has)/i.test(t), bound = (L: { id: string }[]) => L.some((x) => x.id === to || x.id === a.goal?.target || x.id === a.vessel);
     if (/^(the boat is aground|he is aground)/i.test(t)) return /^he/i.test(t) ? w.whales.every((x) => !x.stranded) : w.boats.every((x) => x.afloat);
-    { const m = w.moon, end = /^send the moon further away/i.test(t) ? m.range[0] : /^(bring|pull) the moon closer\./i.test(t) ? m.range[1] : NaN; if (Math.abs(m.nearTarget - end) < 0.08) return true; } // (she stands there already)
+    { const m = w.moon, end = /^send the moon further away/i.test(t) ? m.range[0] : /^(bring|pull) the moon closer\./i.test(t) ? m.range[1] : NaN; if (Math.abs(m.nearTarget - end) < 0.08 || (/^send the moon further away\. so near/i.test(t) && m.nearTarget < 0.93)) return true; } // (she stands there already)
     if (p.who !== undefined) return w.walkers[p.who].state !== 'wait' && !w.lacks(w.walkers[p.who]); if (p.first) return p.seen ? p.seen > 4 && w.walkers.every((x) => x.flame || !!x.vessel) : p.late > 25; if (/^lead him in/i.test(t)) return !a.vessel; // (nobody leads him anywhere while she stands on the shore)
     if (/^(when her lantern is out|the sea put a lantern out)/i.test(t)) return w.walkers.every((x) => x.flame);
     if (/^flora needs a light/i.test(t)) return !!w.walkers.find((x) => x.id === 'flora')?.flame;

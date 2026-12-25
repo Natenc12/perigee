@@ -139,7 +139,7 @@ export const L08: LevelDef = {
   ],
   beats: [
     { on: 'start', after: 0.6, say: ["There's a flower on the terraces that only opens when I'm overhead.", "I'm told it isn't about me."] },
-    { on: 'called', after: 0.7, say: "The small one asleep by the stove is Flora. She's been told to stay there." },   // as she shuts the door on her, with the window lit
+    { on: 'called', after: 0.7, say: "The small one asleep by the stove is Flora. She's been told to stay there.", look: { at: go(H.hearth, 205, 2.7), zoom: 1.05, tilt: 44, secs: 7 } },   // as she shuts the door on her, with the window lit; and near enough for a yellow spot in the grass to be a child under her coat
     { on: 'idle:20|time:45', unless: 'called', hint: 'Tap a lamp and she will go to it.', until: 'called' },
     { on: 'event:wait', after: 1.5, hint: 'Bring the moon high over the closed flower.', until: 'event:bloom' },
     { on: by(W(55), 2.4), after: 0.3, say: "Too far and it's shut. Too close and it drowns. I know the problem." },

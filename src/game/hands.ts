@@ -1,7 +1,6 @@
 // The player's hands inside the world: holding the moon, picking what lies under a finger, naming it, and going from thing to thing by key.
 import { R, cellAt } from '../core/grid.ts';
-import { V3, angle, clamp, damp, dot, lerp, mad, norm, rotate, scale, smooth, sub, turnToward } from '../core/math.ts';
-import { Camera } from '../render/camera.ts';
+import { V3, angle, clamp, damp, dot, mad, norm, scale, smooth, sub, turnToward } from '../core/math.ts';
 import { LAMP_TOP } from '../render/models/cast-things.ts';
 import { STEP, type Lamp, type World } from '../sim/world.ts';
 import type { HudState } from './api.ts';

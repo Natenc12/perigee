@@ -57,6 +57,7 @@ vec3 shadeSurface(vec3 alb,vec3 p,vec3 n,float wrap,float g){ return shadeWith(a
 vec3 shadeLand(vec3 alb,vec3 p,vec3 n,float wrap,float g,float pale,float least){
   const vec3 Y=vec3(.2126,.7152,.0722); float nt=1.-smoothstep(-.30,.50,dot(normalize(p),keyDir())), f=dot(uFill.rgb,Y);
   vec3 a=mix(alb,vec3(dot(alb,Y)),.34*nt)*uFill.rgb*(1.+.26*nt), c=shadeWith(alb,mix(a,alb*f*vec3(2.30,2.22,2.12),pale*.8),p,n,wrap,g);
-  least*=1.+uInk.w*nt; float k=max(0.,1.-dot(c,Y)/least); return c*(1.+.6*k)+uFill.rgb/f*(least*.35*k);
+  least*=1.+uInk.w*nt; float k=max(0.,1.-dot(c,Y)/least); c=c*(1.+.6*k)+uFill.rgb/f*(least*.35*k);
+  return uEclipse.w>0.?c*mix(mix(vec3(.56,.52,.70),vec3(.84,.82,.90),smoothstep(.10,.45,dot(alb,Y))),vec3(1.),eclipseAt(p)):c; // (her shadow at noon: brown earth is half shadow already, and has to be told more plainly than pale sand)
 }
 `;

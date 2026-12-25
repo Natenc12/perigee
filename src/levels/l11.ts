@@ -156,7 +156,7 @@ export const L11: LevelDef = {
     { on: 'start', after: 0.6, say: ["Flora goes ahead now. Ebba says it's her knees.", "It isn't her knees."] },
     { on: 'event:lantern-out', after: 0.3, unless: 'complete', say: 'I put a lantern out. Any fire will light it again.' }, // (spoken, for a prompt would wait behind the help, and by then nobody knows what it is about)
     // (She stands at the first strait, and I in the right quarter of the sky but too near: there is no telling from the sign over her that it is only a matter of further.)
-    { on: 'time:5', every: 24, unless: 'lamp:mile', when: lasting(8, (w: World) => w.walkers[0].state === 'wait' && w.still > 2 && angle(w.walkers[0].pos, home) < 24 * DEG && angle(w.moon.target, mid(home, mile, 0.55)) < 62 * DEG), hint: "Drag the moon further away from Ebba's road.", until: 'lamp:mile|seconds:14' },
+    { on: 'time:5', every: 24, unless: 'lamp:mile', when: lasting(8, (w: World) => w.walkers[0].state === 'wait' && w.still > 2 && angle(w.walkers[0].pos, home) < 24 * DEG && angle(w.moon.target, mid(home, mile, 0.55)) < 62 * DEG), hint: "Drag the moon on, further from Ebba's road.", until: 'lamp:mile|seconds:14' },
     { on: 'time:5', after: 1.6, unless: 'complete', when: again(16), say: ['The road is only there while I stay put.', "I'll have to wait till she's across."] },
     { on: 'lamp:mile', after: 0.8, say: ['Whichever one I bring along, I have to stand over the other.', "I can't be fair. I can take turns."] },
     // Ebba, before a shut gate

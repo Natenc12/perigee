@@ -61,7 +61,7 @@ const nextIce = (w: World): V3 | null => { const x = w.walkers[0]; if (x.state !
 /** The moon has come over the ice she was on, or was going to walk on next, and she had to stop. */
 const melted = (w: World) => { const x = w.walkers[0], c = x.state === 'wait' && x.goal ? x.path.slice(0, x.pi + 9).find((q) => w.wetAt(q) > 0.11) : undefined; return c !== undefined && w.thawed(c) < 30 && away(w, cellDir(c)) <= 25; }; // (further off than that there is another prompt for it)
 /** She can neither get up from here nor back to the wheel. */
-const homeward = (w: World) => w.completeT < 0.6 || w.walkers.every((x) => x.state !== 'swim' && w.canWalk(x, H.door)), stranded = (w: World) => w.completeT < 0.6 || !homeward(w), /** Flora has come up out of the dock onto its wall, */ up = lasting(0, (w) => w.walkers.some((x) => x.id === 'flora' && angle(x.pos, rock) > 17.5 * DEG) || !homeward(w)), /** and they are down on the other side of it, with the frozen sea before them */ down = lasting(0, (w) => angle(w.walkers[0].pos, rock) > 21.5 * DEG || !homeward(w));
+const homeward = (w: World) => w.completeT < 0.6 || w.walkers.every((x) => x.state !== 'swim' && w.canWalk(x, H.door)), stranded = (w: World) => w.completeT < 0.6 || !homeward(w), /** (it has melted, or it has frozen higher or lower than the foot of the steps) */ near = (w: World) => angle(w.moon.dir, rock) < 62 * DEG || angle(w.moon.dir, H.door) < 62 * DEG, /** Flora has come up out of the dock onto its wall, */ up = lasting(0, (w) => w.walkers.some((x) => x.id === 'flora' && angle(x.pos, rock) > 17.5 * DEG) || !homeward(w)), /** and they are down on the other side of it, with the frozen sea before them */ down = lasting(0, (w) => angle(w.walkers[0].pos, rock) > 21.5 * DEG || !homeward(w));
 const lostBelow = (w: World) => w.walkers[0].state !== 'swim' && !w.canWalk(w.walkers[0], w.sluices[0].at) && !w.canWalk(w.walkers[0], lampD), noWay = (w: World) => !w.canWalk(w.walkers[0], lampD), shut = lasting(0, noWay);
 const DOCK = by(dock(6.8, 10), 4), PIT = [by(K.at(6.4), 3.4), by(dock(0, 0), 3.6)].join('|');
 
@@ -174,7 +174,7 @@ export const L09: LevelDef = {
     // Now and then a wave carries her in over the quay, and leaves her on the steps with the gate still open and the wheel on the other side. The far side of the world gets her out: the sea stands high there too, and freezes so.
     { on: PIT, every: 40, unless: 'sluice:gate|lamp:rock', when: lasting(9, lostBelow), hint: 'She is cut off down there. Bring the moon over her, then take it to the other side of the world.', until: 'sluice:gate|lamp:rock|seconds:20' },
     { on: 'complete', after: 0.8, till: up, say: 'Flora already had her coat on.' }, // (when it can be seen; the next one when they are down on the ice, or the moon has come back and there is none)
-    { on: 'complete', after: 3.2, when: homeward, till: down, say: 'They walked home over a tide that was hours old.' }, { on: 'complete', after: 3.2, when: stranded, say: "I'd come back too soon. They had to wait for the ice." },
+    { on: 'complete', after: 3.2, when: homeward, till: down, say: 'They walked home over a tide that was hours old.' }, { on: 'complete', after: 3.2, when: (w) => stranded(w) && near(w), say: "I'd come back too soon. They had to wait for the ice." }, { on: 'complete', after: 3.2, when: (w) => stranded(w) && !near(w), say: 'The ice had set at the wrong height for the steps. They stayed for supper.' },
   ],
   solution: [
     { wait: 6 }, { call: 'strait' }, { wait: 5 }, { moon: ll(0, -130) }, { until: 'lit:strait', max: 30 },

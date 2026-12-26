@@ -46,7 +46,7 @@ export function createUi(): Ui {
   const leavePanels = () => { nav.clear(); clock.held = false; root.classList.remove('held', 'menu-open', 'done-open'); if (wordOn) { wordOn = false; window.setTimeout(() => { if (!wordOn) word.stop(); }, 700); } };
 
   function fillTitle() {
-    const p = host.progress, L = host.levels, done = p.done ?? {}, any = p.unlocked > 0 || Object.keys(done).length > 0, last = lastPlayed(), at = !p.finished && done[L[last]?.id] && last < p.unlocked ? last + 1 : last, go = (i: number) => { title.el.inert = true; host.begin(i); }; // one press, one chapter: the menu goes dead until it has been answered
+    const p = host.progress, L = host.levels, done = p.done ?? {}, any = p.unlocked > 0 || Object.keys(done).length > 0, last = lastPlayed(), at = p.finished ? last : (() => { let i = last; while (i < p.unlocked && done[L[i]?.id]) i++; return i; })() /* (the first one from there that has not been finished) */, go = (i: number) => { title.el.inert = true; host.begin(i); }; // one press, one chapter: the menu goes dead until it has been answered
     titleMenu.replaceChildren(titleMark); titleMark.innerHTML = figure(ageAt(any && !(p.finished && !p.last) ? at : 0)); title.el.inert = false; // when the story is over she is seven again
     if (!any) titleMenu.append(button('Begin', () => go(0))); else if (!p.finished || p.last > 0) titleMenu.append(button(`Continue<i>${esc(typo(L[at].title))}</i>`, () => go(at)));
     if (p.finished) titleMenu.append(button('Wander', () => openChapters(at, true), p.last > 0 ? 'minor' : '', null)); titleMenu.append(button('Chapters', () => openChapters(at), 'minor', null)); if (p.finished) titleMenu.append(button('Begin again', () => go(0), 'minor'));

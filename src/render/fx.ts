@@ -388,7 +388,7 @@ export class Fx {
   /** Every mark that is on the picture now, for the finger that comes down on it: whose it is, where it is drawn (CSS px, from the window's corner) and how large. `off`: what it stands for cannot be seen itself, and it is drawn where the world, or the window, ends. */ readonly shown: { id: string; x: number; y: number; r: number; off: boolean }[] = [];
   private show(id: string, r: number, off = false) { this.shown.push({ id, x: this.cssW / 2 + this.sx, y: this.cssH / 2 - this.sy, r, off }); }
   /** Can the glass of this lamp be seen in the picture, over the edge of the world and inside the window? */
-  sees(l: Lamp, c: Camera | null = this.cam) { if (!c) return false; const g = this.glass(l, this.gq); if (this.above(g, c) < 0.5) return false; this.flat2(g, c); return c.see(g)[2] > 0.3 && Math.abs(this.sx) < this.cssW / 2 - 14 && Math.abs(this.sy) < this.cssH / 2 - 14; }
+  sees(l: Lamp, c: Camera | null = this.cam, edge = 14) { if (!c) return false; const g = this.glass(l, this.gq); if (this.above(g, c) < 0.5) return false; this.flat2(g, c); return c.see(g)[2] > 0.3 && Math.abs(this.sx) < this.cssW / 2 - edge && Math.abs(this.sy) < this.cssH / 2 - edge; }
   private gq: V3 = [0, 0, 0];
   /** About half the width of a thing that can be chosen, in the world's own measure. */
   private girth(id: string, w: World) { return w.whales.some((x) => x.id === id) ? 0.9 : w.boats.some((x) => x.id === id) ? 0.55 : 0.2; }

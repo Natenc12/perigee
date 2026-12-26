@@ -15,7 +15,7 @@ interface Form { p: Float32Array; r: number }
 const FORMS = new Map<string, Form>();
 const formOf = (kind: string): Form => { let f = FORMS.get(kind); if (!f) { const was = cut.eps; cut.eps = 0.03 / ((MODELS[kind] as { unit?: number }).unit ?? 1); const p = new Float32Array(MODELS[kind]().p); cut.eps = was; let r = 0; for (let i = 0; i < p.length; i += 3) r = Math.max(r, Math.hypot(p[i], p[i + 1], p[i + 2])); FORMS.set(kind, (f = { p, r })); } return f; };
 /** Too low, or too thin, to hide anybody. */
-const SLIGHT = /^(grass|flowers|pebbles|shell|starfish|wrack|leaf_litter|heather|mushroom|fern|kelp|coral|moonflower|lantern_string|crab|gull|cat|smoke|glow|bead)/;
+const SLIGHT = /^(grass|flowers|pebbles|shell|starfish|wrack|leaf_litter|heather|mushroom|fern|kelp|coral|moonflower|lantern_string|crab|gull|cat|smoke|glow|bead|table)/;
 /** The lamps that are more than a post. They are not among the things placed once for all. */
 const STOUT: Record<string, [h: number, r: number]> = { shrine: [0.72, 0.26], stone: [0.5, 0.2], light: [2.5, 0.42] };
 const CROWN = R + 2.7; // nothing in the land is higher

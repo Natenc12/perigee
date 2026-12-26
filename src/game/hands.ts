@@ -284,7 +284,7 @@ export class Hands {
     // One that has just been pointed out, because it is next or because it has gone out, and cannot be seen: it has its sign at once, and keeps it until it has been in the picture. Somebody on her way elsewhere is not told twice.
     const b = find(fx.beckon); if (b) this.dark = b.id; const l = find(this.dark); if (!l || fx.sees(l) || w.walkers.some((x) => (x.goal?.then ?? x.goal)?.target === l.id)) this.dark = null; if (this.dragging || g.guide.showing) return null; const n = l && this.dark && (b || !w.walkers[w.active].goal) ? l : null, C = g.coming, look = D['look'];
     if (!n || w.complete || !g.inPlay || D['held'] > 0 || (look && !look.keep) || D['search'] || (C && fx.sees(n, C))) this.darkT = g.time; /* (the picture is on its way there, or has something to show first) */ else if (g.time - this.darkT > 0.3) { const p = scale(n.at, R + n.ground + 0.6), e = g.cam.eye; return D['mark'](p, dot(norm(p), norm(e)) < R / Math.hypot(...e), n.id); }
-    const a = n ? null : D.ahead(w), q = a && find(a.id); return q && !fx.sees(q) ? a : null; // (what can be seen needs no sign to it)
+    const a = n ? null : D.ahead(w), q = a && find(a.id); return q && !fx.sees(q, undefined, 28) ? a : null; // (what can be seen needs no sign to it; at the very edge of the window nobody sees it)
   }
   /** a dark lamp that has been pointed out and not been seen yet */ private dark: string | null = null; private darkT = 0;
   /** The name of what is pointed at, or chosen, hung on the thing itself; and the marks of the hand. Once per frame. */

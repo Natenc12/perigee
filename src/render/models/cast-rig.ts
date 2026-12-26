@@ -105,7 +105,7 @@ export class Figure {
     this.rt = { p: to.p, u: norm(to.u), f: tangent(to.f, norm(to.u)) }; const root = frame(this.rt.p, this.rt.u, this.rt.f, 1, this.root), prev = this.lastP ?? this.rt.p;
     { const v = scale(sub(this.rt.p, prev), 1 / dt), vv = this.fresh || len(v) > 14 ? ([0, 0, 0] as V3) : v, k = 1 - Math.exp(-22 * dt), nv = mix3(this.vel, vv, k); this.acc = mix3(this.acc, scale(sub(nv, this.vel), 1 / dt), 1 - Math.exp(-14 * dt)); this.vel = nv; this.lastP = this.rt.p; }
     const lv = dirInto(root, this.vel), la = dirInto(root, this.acc);
-    const sit = this.s('sit', seat ? 1 : 0, seat ? 9 : 16), squat = this.s('squat', this.rest(e) ? 1 : 0, this.rest(e) ? 4.5 : 15), down = Math.max(sit, squat);
+    const sit = this.s('sit', seat ? 1 : 0, seat ? 9 : 16), low = this.rest(e) && !(e.state !== 'sit' && S.w.walkers.some((x) => x !== e && x.age === 'old' && !x.vessel && angle(x.pos, e.pos) * R < 2.5)) /* (nobody sits down on the ground beside somebody who has to stand) */, squat = this.s('squat', low ? 1 : 0, low ? 4.5 : 15), down = Math.max(sit, squat);
 
     // ------------------------------------------------ the walk
     const sp = e.steps + e.stride / 0.42; let dphi = sp - this.phi; if (dphi < -0.5 || dphi > 3) dphi = 0; this.phi = sp; const mult = st === 'flee' ? 2 : b.mult;

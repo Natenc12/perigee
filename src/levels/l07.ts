@@ -74,7 +74,7 @@ export const L07: LevelDef = {
     t.custom(holm, 27, (p, h, pt) => {
       const a = angle(p, holm) / DEG, n = noise3(p[0] * 6 + 3, p[1] * 6, p[2] * 6), e = a - 3.4 * Math.max(0, noise3(p[0] * 4 + 8, p[1] * 4, p[2] * 4) + 0.1) - 0.5 * n;
       if (e > 15) return Math.max(h, lerp(-0.75, -1.5, smooth(15, 17, e)));
-      const creek = Math.abs(Math.asin(dot(p, HX)) / DEG) + 0.6 * n, way = Math.abs(Math.asin(dot(p, HY)) / DEG + 0.5 * noise3(p[0] * 9, p[1] * 9 + 5, p[2] * 9)), gap = smooth(1.2, 2.4, creek), dyke = smooth(10.6, 12.6, e) * gap, path = 1 - smooth(1.4, 3, way);
+      const creek = Math.abs(Math.asin(dot(p, HX)) / DEG) + 0.6 * n, way = Math.abs(Math.asin(dot(p, HY)) / DEG + 0.5 * noise3(p[0] * 9, p[1] * 9 + 5, p[2] * 9)), gap = smooth(1.2, 2.4, creek), dyke = smooth(10.6, 12.6, e) * smooth(0.4, 1.2, creek) /* (no wider than a ditch: a gap that he might fit through is a gap that he is sent through) */, path = 1 - smooth(1.4, 3, way);
       pt[0] = Math.max(pt[0], 0.5 * gap * Math.max(smooth(12.2, 12.9, e) * (1 - smooth(13.7, 14.4, e)), (1 - smooth(0.4, 1.1, way)) * smooth(1.8, 2.6, a)));
       const lea = lerp(0.18, 0.25 + 0.012 * Math.min(creek, 10), smooth(0.6, 2.2, creek)); // (it falls toward the creek, or it would never dry; and the creek is too shallow and too narrow for him, or he would be left in it)
       return Math.max(h, lerp(lea, 0.85, Math.max(dyke, path * smooth(1, 3, creek))), lea + 0.78 * (1 - smooth(2.4, 6.2, a)));
@@ -91,7 +91,7 @@ export const L07: LevelDef = {
       const run = y >= 0 ? cx - dx : 40 - cx + dx, i = Math.floor(run / 2.7 + 0.42 * Math.sin(run * 0.8)), rib = i & 1, high = smooth(-7, 6, y - 0.42 * x);
       const top = lerp(1.45, 2.35, high) + lerp(0.22, 0.6, high) * (rib + 0.25 * Math.sin(i * 1.7)) + 0.12 * Math.max(0, Math.sin(i * 0.9)), lip = 11.9 - 0.5 * rib, foot = lip - lerp(0.25, 0.9, smooth(1.9, 2.4, top)); // (sheer: she can walk on the rim, but not down off it, nor along the foot of it)
       const notch = x > 4 ? smooth(6.9, 7.1, Math.abs(y)) : 1;
-      const shingle = lerp(0.18 + 0.014 * Math.max(0, Math.min(10, -x)), 0.38, 1 - smooth(1.3, 3.8, Math.min(angle(p, kLamp), angle(p, K(-6.4, -1.2)), angle(p, kSeat)) / DEG)), r = Math.hypot(Math.max(0, 5.4 - x), Math.max(0, Math.abs(y) - 1.8)) - 4.4 - 0.4 * n, floor = lerp(shingle - 0.38 * smooth(3, 0, r), -1.2, smooth(0.6, -0.8, r));
+      const shingle = lerp(0.18 + 0.014 * Math.max(0, Math.min(10, -x)), 0.38, 1 - smooth(1.3, 3.8, Math.min(angle(p, kLamp), angle(p, K(-6.4, -1.2)), angle(p, kSeat)) / DEG)), r = Math.hypot(Math.max(0, 3.9 - x), Math.max(0, Math.abs(y) - 1.8)) - 4.4 - 0.4 * n, floor = lerp(shingle - 0.38 * smooth(3, 0, r), -1.2, smooth(0.6, -0.8, r));
       pt[1] = Math.max(pt[1], 0.45 * smooth(9, 10.4, d) * notch);
       if (x > 4) { const sill = lerp(floor, SILL, smooth(10.6, 11.8, x)) - 1.2 * smooth(13.2, 14.4, x); return lerp(d > 10 && x > 14.2 ? Math.min(h, sill) : sill, top, notch * smooth(foot, lip, d)); }
       return lerp(floor, top, smooth(foot, lip, d));

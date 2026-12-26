@@ -4,7 +4,7 @@
 // pod(): the whale, led into every corner he can get into: does he ever lie where he is while the moon is elsewhere, and can he always be led out again? node tools/mech.mjs --whale [chapter ...] [--turns=12 --wild=6 --seed=1]
 // strand(): the hand goes wild at every step of the script: does anybody end where nothing leads on? node tools/mech.mjs --stranded [chapter ...] [--n=60 --seed=1 --scene=12] [--part=0/4]
 // swing(): every chapter's sea under a hand that throws the moon about for two minutes. node tools/mech.mjs --sea [chapter ...] [--js] [--part=0/4]
-import { CELLS, R, cellAt, cellDir, grid } from '../src/core/grid.ts';
+import { CELLS, R, cellAt, cellDir, cellsWithin, grid } from '../src/core/grid.ts';
 import { DEG, angle, dot, go, ll, norm, rng, scale, turnToward } from '../src/core/math.ts';
 import type { V3 } from '../src/core/math.ts';
 import type { GameEvent, LevelDef } from '../src/sim/types.ts';
@@ -145,6 +145,15 @@ export const RULES: Record<string, () => string | false> = {
     const w = new World(base({ walkers: two, lamps: [{ id: 'x', at: go(A, 180, 6), h: 3 }] })); w.call('x', 'flora'); run(w, 12); if (!w.has('event:fetch')) return 'no trigger'; if (!w.lamps[0].lit) return 'never lit';
     const v = new World(base({ walkers: two, hearth: undefined, lamps: [{ id: 'x', at: go(A, 180, 6), h: 3 }] })), [e, f] = v.walkers; e.flame = false; v.call('x', 'flora'); run(v, 10); if (!f.goal) return 'with no fire anywhere she gave the errand up'; e.flame = true; run(v, 12); return !v.lamps[0].lit && 'she did not go on when there was fire again';
   },
+  'a lamp that has never burned she lights in passing and goes on, one that has gone out she leaves; and with nothing to do she lights whichever stands beside her': () => {
+    const lamps = [{ id: 'mid', at: go(A, 0, 4), h: 3 }, { id: 'end', at: go(A, 0, 10), h: 3 }], w = new World(base({ walkers: [{ id: 'ebba', at: go(A, 180, 5), age: 'woman' }], lamps })), [mid, end] = w.lamps; w.call('end'); let turned = 0; run(w, 16, () => { if (mid.lit && !end.lit && !w.walkers[0].goal) turned++; }); if (!mid.lit) return 'she went past it'; if (turned || !end.lit) return 'she forgot where she was going';
+    mid.lit = end.lit = false; w.call(go(A, 180, 5)); run(w, 14); if (mid.lit) return 'the one that had gone out was lit in passing'; w.call(go(go(A, 0, 4), 90, 4.6)); run(w, 14); if (!mid.lit) return 'she stands beside a dark one and does nothing';
+    const v = new World(base({ walkers: [{ id: 'ebba', at: go(A, 0, 6.5), age: 'woman' }], lamps })); run(v, 6); return v.lamps[0].lit && 'nobody had sent her, and she lit the one beside her door';
+  },
+  'on her way to a place, or with nowhere to go, the sea puts her light out: she goes for fire by herself, and then on': () => {
+    const at = go(A, 180, 5); for (const to of [at, null]) { const w = new World(base({ walkers: [{ id: 'ebba', at: go(A, 90, 5), age: 'woman' }], lamps: [{ id: 'x', at: go(A, 0, 9), h: 3 }] })), e = w.walkers[0]; run(w, 1); Object.assign(e, { flame: false, out: true }); if (to) { w.call(to); e.out = true; } run(w, 14); if (!e.flame) return `${to ? 'on her way' : 'standing about'} she stays in the dark`; if (to && far(e.pos, to) > 0.5) return 'she never got to where she was sent'; }
+    return false;
+  },
   'a wick under water is not lit': () => { const w = new World(base({ moon: { at: go(A, 90, 9.5) }, lamps: [{ id: 'x', at: go(A, 90, 10.6), h: 0.05 }] })); run(w, 4); w.call('x'); const ev = run(w, 12); return ev.some((e) => e.type === 'light') && w.lamps[0].t > 0 && !w.lamps[0].lit ? 'it was lit under water' : false; },
   'a dry boat says so, not more often than every twelve seconds': () => { const w = new World(base({ boats: [{ id: 'boat', at: go(A, 90, 8) }] })); run(w, 1); let n = 0; for (let k = 0; k < 10; k++) { w.call(k < 2 ? 'boat' : go(A, 90, 60)); n += w.events.concat(run(w, 2)).filter((e) => e.type === 'aground').length; } return !w.has('event:aground') ? 'never said' : n !== 2 && `said ${n} times in 20 s`; },
   'beats: a|b, unless, every, call:id': () => {
@@ -278,6 +287,14 @@ export const RULES: Record<string, () => string | false> = {
   'in the harbour of chapter 7 she asks for the sea to fall, not for him to come nearer; and when all is done he comes in to her by himself': () => {
     for (const m of [go(LEVELS[6].lamps[3].at, 100, 2), ll(-4, -157)]) { const w = new World({ ...LEVELS[6], beats: [] }), e = w.walkers[0], h = w.whales[0], k = w.lamps[3].at; for (const l of w.lamps) l.lit = l.id !== 'kettle'; w.steer(m); run(w, 9); Object.assign(h, { at: go(k, 100, 11), freed: true, stranded: false, tarn: undefined, rider: e.id, alt: 0.4 }); Object.assign(e, { vessel: h.id, pos: h.at }); w.call('kettle'); run(w, 9);
     if (!e.vessel || w.lacks(e) !== 'fall') return `she is ${e.state} and wants ${w.lacks(e)}`; w.steer(go(k, 100, 70)); for (let i = 0; i < 40 && !w.complete; i++) run(w, 1); if (!w.complete) return 'she never lit it'; run(w, 9); const d = far(h.at, e.pos); if (d > 1.8) return `he lies ${d.toFixed(1)} from her`; w.dispose(); }
+  },
+  'the front of a wave that is past in a blink does not take her; water that stands over her does': () => {
+    for (const secs of [0.15, 1]) { const w = new World(base({ lamps: [{ id: 'x', at: go(A, 0, 9), h: 3 }] })), e = w.walkers[0]; run(w, 0.5); for (let i = 0; i < secs * 60; i++) { for (const c of cellsWithin(e.pos, 9)) w.water.d[c] = 0.5; w.step(); } if (e.flame !== secs < 0.5) return e.flame ? 'she stands in it with her lantern lit' : 'a splash put her light out'; }
+    return false;
+  },
+  'shut in behind the gate of chapter 7 he lies in the pool, not across the sill or with his nose on the beach': () => {
+    const k = ll(5, -166), K = (x: number) => go(k, 100, x), w = new World({ ...LEVELS[6], beats: [] }), h = w.whales[0]; Object.assign(h, { at: K(24), dir: norm(go(K(24), 280, 90)), stranded: false, freed: true }); w.steer(K(2)); w.moon.dir = K(2); run(w, 14); const q = angle(h.at, k) / DEG; if (q > 11) return 'he never came in: ' + q.toFixed(0);
+    w.steer(K(60)); run(w, 14); const dry = [-0.85, -0.45, 0, 0.45, 0.85].filter((z) => w.water.d[cellAt(norm([0, 1, 2].map((i) => h.at[i] + (h.dir[i] * z) / R) as V3))] < 0.3).length; return dry > 0 && `${dry} parts of him are dry, his middle ${(angle(h.at, k) / DEG).toFixed(0)} from the middle of the bowl`;
   },
   'where the moon rests over a gate he comes to rest in it, and does not swim in and out': () => {
     const w = new World({ ...LEVELS[6], beats: [] }), e = w.walkers[0], h = w.whales[0], at = go(LEVELS[6].lamps[3].at, 95, 2); for (const l of w.lamps) l.lit = l.id !== 'kettle'; w.steer(ll(1, -143)); run(w, 9); Object.assign(h, { at: ll(-1, -144), freed: true, stranded: false, tarn: undefined, rider: e.id, alt: 0.4 }); Object.assign(e, { vessel: h.id, pos: h.at }); w.call('kettle'); run(w, 2); w.steer(ll(4, -154)); run(w, 20);

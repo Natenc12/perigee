@@ -68,7 +68,7 @@ export class Renderer {
   /** 0..1: how far the day has gone out behind her (noon's palette only). It comes and goes in a second or two, as it does. */ private cover = 0;
   /** The colours of this frame: the palette's own, or on their way to an eclipse. */
   private colours(w: World, time: number) {
-    const s = w.sun, to = s?.scorch ? 1 - smooth(1, 1.4, angle(w.moon.dir, s.dir) / this.full(w)) : 0, late = time - this.lastT; this.cover = !s?.scorch ? 0 : Math.abs(late) > 0.3 ? to /* nobody was looking meanwhile */ : damp(this.cover, to, 2.2, late); if (this.cover < 0.004) return this.col;
+    const s = w.sun, to = s?.scorch ? 1 - smooth(0.94, 1, angle(w.moon.dir, s.dir) / this.full(w)) : 0, late = time - this.lastT; this.cover = !s?.scorch ? 0 : Math.abs(late) > 0.3 ? to /* nobody was looking meanwhile */ : damp(this.cover, to, 2.2, late); if (this.cover < 0.004) return this.col;
     const c = { ...this.col }, k = this.cover * ECLIPSE.all; for (const n of ['skyTop', 'sky', 'skyLow', 'light', 'fill', 'halo'] as const) { const q = rgb(ECLIPSE[n]); c[n] = this.col[n].map((x, i) => lerp(x, q[i], k)); } return c;
   }
 
@@ -199,11 +199,11 @@ export class Renderer {
     if (w.sun?.scorch) { // The sun hangs in the same sky as she does, so to stand before it is to cover it.
       const s = this.disc(w, cam, w.sun.dir), asp = cam.proj[5] / cam.proj[0], g = this.sunGlass = damp(this.sunGlass, s.front ? smooth(0, 0.4, s.over) : 0, jump ? 1e9 : 9, Math.max(1e-3, o.dt)); s.r *= lerp(0.4, 0.22, g);
       // It goes in behind her limb just when it is put out below. Until then an edge of it stands out, on the side where she has yet to go; for that it is drawn a few pixels off its place, at any distance from the middle of her but the last quarter of the way as good as none.
-      const a = angle(w.moon.dir, w.sun.dir) / this.full(w), c = 1 - (0.95 * s.r) / m.r, d = Math.hypot((s.x - m.x) * asp, s.y - m.y) / m.r, to = lerp(Math.min(1.4, a) * c, d, smooth(1, 3, a)); if (m.w > 0 && s.w > 0 && a < 3 && d > 1e-3) { s.x = m.x + ((s.x - m.x) * to) / d; s.y = m.y + ((s.y - m.y) * to) / d; }
+      const a = angle(w.moon.dir, w.sun.dir) / this.full(w), c = 1 - (0.95 * s.r) / m.r, d = Math.hypot((s.x - m.x) * asp, s.y - m.y) / m.r, to = lerp(Math.min(1.4, a) * c + 0.2 * smooth(1, 1.06, a) /* (and the last of it goes in at a step: as long as it does not count yet there is a rim nobody can miss) */, d, smooth(1, 3, a)); if (m.w > 0 && s.w > 0 && a < 3 && d > 1e-3) { s.x = m.x + ((s.x - m.x) * to) / d; s.y = m.y + ((s.y - m.y) * to) / d; }
       // Before the world it is no more than a glint, and none at all where it would lie on somebody or on the mark of a lamp: what matters there is the ground, and the shade on it.
       let clear = 1; if (g > 0) { const near = (p: V3, h: number) => { const q = this.project(cam, scale(p, h)); if (q.w > 0) clear = Math.min(clear, smooth(20 * this.px, 52 * this.px, Math.hypot((q.x - s.x) * asp, q.y - s.y) * half - s.r * half)); }; for (const e of w.walkers) near(e.pos, R + e.alt + 0.4); for (const l of w.lamps) if (!l.lit) near(l.at, R + l.ground + 0.5); clear = lerp(1, clear, g); }
       // Covered, it is gone but for its paper-white crown, which stands out all round her, before the sky and before the world; and she is one dark disc in the midst of it, before the world as before the sky; and only what has to be seen behind her makes glass of her again.
-      const on = s.w > 0 && m.w > 0 && !o.hideMoon ? 1 - smooth(1, 1.25, a) : 0; dark = on;
+      const on = s.w > 0 && m.w > 0 && !o.hideMoon ? 1 - smooth(0.94, 1, a) : 0; dark = on;
       if (s.w > 0) { add(); S.halo(s, 5, C.light, 0.42 * (1 - g) * (1 - on), 0.1, 0); over(); S.sun(s, s.r * half, 0, C.sun, C.moon, line * lerp(1, 0.8, g), (1 - on * this.glass) * lerp(1, 0.8, g) * clear); }
       if (on > 0) { const c = { ...m, r: m.r * lerp(0.48, 0.79, on) }; add(); S.halo(m, 2.8, C.light, 1.5 * on * (1 - 0.8 * this.glass), 0.3, 0); over(); S.sun(c, c.r * half, 2, C.foam, C.foam, line, 1 - 0.45 * this.veil * this.glass); }
     }

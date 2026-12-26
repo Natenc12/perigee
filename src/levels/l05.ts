@@ -38,6 +38,7 @@ const hill = site(go(works, 32, 25), 216);                                      
 const town = (a: number, d: number) => go(works, X.brg + a, d);                           // round the pond, from the canal clockwise
 
 const LANE = -0.02;   // the sea roads: bare when the moon is 51° off or more, and pale long before that
+const RAIL = 0.9;     // where one steps on and off the last raft: it is up there only under a sea that would drown the lamp in the bowl, if the gate were open
 const CUP = 0.08, LOCK = 0.38, SILL = 0.36, TOW = 0.52, INLET = -0.4, POND = 0.42, PATH = 0.5, QUAY = 1.06, SOUTH = 1.13, CREST = 1.18, WALL = 1.68;
 // Where the pontoons lie, in each place's own coordinates: from, to, across.
 const R_CUP = [-2.8, 2.8, 0], R_LOCK = [13.7, 15.3, 0], R_POND = [2.6, 4.9, 0], R_WELL = [14.8, 16.7, -0.5], R_DOCK = [-13.9, -11.5, 0];
@@ -105,7 +106,7 @@ export const L05: LevelDef = {
     // The Dock: a ring of stone with the sea on the wrong side of it.
     t.custom(dock, 25, (p, h, pt) => {
       const [x, y] = K.xy(p), r = Math.hypot(x, y), w = wob(p, 5), y1 = Math.abs(y); let g = h, s = 0; const put = (k: number, stone = 1) => { g = k; s = stone; };
-      if (x < -9 && x > -16 && y1 < 3.4) put(berth(x, y, R_DOCK) ? 0.7 : -0.55, 0.6);
+      if (x < -9 && x > -16 && y1 < 3.4) put(berth(x, y, R_DOCK) ? RAIL : -0.55, 0.6);
       { const m = inside(Math.max(9.8 - r - w * 0.4, 2.8 - Math.hypot(x - 7.4, y + 7.2), 2.9 - Math.hypot(x + 1.5, y - 10.6))); if (m > 0) put(lerp(g, QUAY, m), 0.85); }
       if (r < 5.6) put(-0.1);
       if (Math.abs(x) < 1.3 && y < -4 && y > -13) put(y > -10 ? -0.12 : Math.min(h, -0.5));
@@ -113,7 +114,7 @@ export const L05: LevelDef = {
       if (y1 < 1.6 && x > 1.2 && x < 7.2) put(prof(x, [[1.4, -0.1], [7, QUAY]]));
       // the stack, across the water
       { const m = inside(3.8 - Math.hypot(x + 19.4, y) - w * 0.3); if (m > 0) put(lerp(g, 1.05, m), 0.5); }
-      if (y1 < 1.9 && x < -7 && x > -9.8) put(prof(-x, [[7, QUAY], [8.8, 0.7]])); if (y1 < 1.9 && x < -15.6 && x > -18.7) put(prof(-x, [[17, 0.7], [18.7, 1.05]]));
+      if (y1 < 1.9 && x < -7 && x > -9.8) put(prof(-x, [[7, QUAY], [8.8, RAIL]])); if (y1 < 1.9 && x < -15.6 && x > -18.7) put(prof(-x, [[17, RAIL], [18.7, 1.05]]));
       pt[1] = Math.max(pt[1], s); return g;
     });
     trail(t, [go(H.house, 158, 3), HS.at(8, -1), HS.at(15, -1), HS.at(20)], 0.7);

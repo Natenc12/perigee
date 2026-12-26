@@ -161,7 +161,7 @@ export const L09: LevelDef = {
     { on: 'time:5', every: 40, unless: 'lamp:harbour', when: lasting(36, (w) => pool(w) && level(w, B.at(-4, -0.5)) < topped), hint: 'Bring the moon over the harbour. The sea comes in at the mouth, and the pool keeps it.', until: 'moved|lamp:harbour|seconds:14' },
     { on: 'time:5', every: 30, unless: 'lamp:harbour', when: lasting(12, (w) => pool(w) && level(w, B.at(-4, -0.5)) >= topped && !frozen(w, B.at(-4, -0.5)) && away(w, B.c) <= 25), hint: 'The pool is full. Take the moon away, and it freezes as it stands.', until: 'moved|lamp:harbour|seconds:14' },
     { on: 'event:swim|event:flee|lamp:slip', after: 0.8, unless: 'sluice:gate', say: 'I came back to see how she was, and it melted.' },
-    { on: 'event:lantern-out|event:fetch', after: 1.8, every: 0.5, once: 'dark', unless: 'complete', when: (w) => w.has('event:lantern-out') && !w.walkers[0].flame && !!w.walkers[0].goal?.then /* (on her way to it) */, say: 'It put her light out as well. She went to the nearest fire for more.' },
+    { on: 'time:1', every: 1, once: 'dark', unless: 'complete', when: lasting(1, (w) => w.has('event:lantern-out') && !w.walkers[0].flame && w.walkers[0].state === 'walk' && !!w.walkers[0].goal?.then /* (on her way to it, and not only wishing to be) */), say: 'It put her light out. She went to the nearest fire for more.' },
     { on: 'event:saving', after: 0.3, every: 40, say: "Not that one yet. She's fetching Flora on the way home." },
     { on: 'lamps:4', after: 5, say: 'Flora was at the school on the Rock.', look: { at: K.at(3), zoom: 0.6, secs: 5 } },
     // The Rock. First what is wrong, then why, and only then, for whoever still stands there, what to do about it.

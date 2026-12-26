@@ -65,6 +65,8 @@ const again = (r: number) => {
   const of = new WeakMap<World, { at: V3[]; in: Set<string>; yes: boolean }>();
   return (w: World) => { let o = of.get(w); if (!o) of.set(w, (o = { at: [], in: new Set(), yes: false })); for (const x of w.walkers) if (x.state !== 'swim') o.in.delete(x.id); else if (!o.in.has(x.id)) { o.in.add(x.id); if (o.at.some((p) => angle(p, x.pos) < r * DEG)) o.yes = true; o.at.push([...x.pos]); } return o.yes; };
 };
+/** In the Garden, and on her way to the shore Ebba comes from (for a light, most of the time): that way out is the gate. */
+const walled = (x: World['walkers'][number]) => { if (!x.goal || angle(x.pos, garden) > OUT * DEG) return false; const [a, b] = Gh.xy(x.goal.at); return a > OUT && Math.abs(b) < a; };
 /** Inside the Table's wall, wants to be out on that side of it. */
 const shutOut = (x: World['walkers'][number], side: number) => !!x.goal && T.xy(x.pos)[0] * side > 3 && angle(x.pos, table) < 7.3 * DEG && T.xy(x.goal.at)[0] * side > 7.3;
 /** The two of them have come to the same end of the Table, and its door is shut. */
@@ -119,7 +121,7 @@ export const L11: LevelDef = {
   walkers: [{ id: 'ebba', at: H.door, age: 'elder' }, { id: 'flora', at: go(flora, 200, 3), age: 'woman', speed: 2.25 }],
   rafts: [{ id: 'pontoon', at: Gf.at(R0), to: Gf.at(R1), r: 1.6 }],
   sluices: [
-    { id: 'door', name: 'Wheel for the gate', at: W0, from: Gh.at(11.2, -1.7), to: Gh.at(11.2, 1.7), closed: DOOR, openH: RING, w: 1.9, first: (w, x) => !w.sluices[0].open && angle(x.pos, Gh.at(OUT + 3)) < 5 * DEG },
+    { id: 'door', name: 'Wheel for the gate', at: W0, from: Gh.at(11.2, -1.7), to: Gh.at(11.2, 1.7), closed: DOOR, openH: RING, w: 1.9, first: (w, x) => !w.sluices[0].open && (angle(x.pos, Gh.at(OUT + 3)) < 5 * DEG || walled(x)) },
     { id: 'bell-door', name: 'Wheel for the other door', at: W1, from: T.at(7.3, -1.7), to: T.at(7.3, 1.7), closed: DOOR, openH: COURT, w: 1.9, first: (w, x) => !w.sluices[1].open && (angle(x.pos, T.at(10)) < 4 * DEG || shutOut(x, 1)), court: { at: table, r: 13 } },
     { id: 'orchard-door', name: 'Wheel for the other door', at: W2, from: T.at(-7.3, -1.7), to: T.at(-7.3, 1.7), closed: DOOR, openH: COURT, w: 1.9, first: (w, x) => !w.sluices[2].open && (angle(x.pos, T.at(-10)) < 4 * DEG || shutOut(x, -1)), court: { at: table, r: 13 } },
   ],
@@ -168,9 +170,10 @@ export const L11: LevelDef = {
     // (Only now is there anything for the other one to do: and that she can be called, too, only for whoever has not found it out.)
     { on: 'time:5', unless: 'call:door|sluice:door|lamp:garden', when: lasting(8, (w) => w.active === 0 && w.walkers[0].state === 'wait' && angle(w.walkers[0].pos, Gh.at(OUT + 3)) < 5 * DEG), look: { at: 'flora', zoom: 0.42, secs: 4.5 }, hint: 'Tap Flora, or her name, to call her instead.', until: 'called|seconds:8' },
     { on: by(Gh.at(OUT + 5), 3), after: 24, unless: 'call:door|sluice:door|lamp:garden', look: { at: 'door', zoom: 0.9, secs: 8 }, hint: 'Send Flora to the wheel inside the wall.', until: 'call:door|seconds:9' },
-    { on: 'time:5', every: 40, unless: 'sluice:door|lamp:garden', when: lasting(40, (w: World) => w.walkers.some((x) => w.first(x) === 'door') && !w.walkers.some((x) => x.goal?.target === 'door')), look: { at: 'door', zoom: 0.9, secs: 6 }, hint: 'Send Flora to the wheel inside the wall.', until: 'seconds:9' },
+    { on: 'time:5', every: 40, unless: 'sluice:door|lamp:garden', when: lasting(40, (w: World) => w.walkers.some((x) => w.first(x) === 'door' && !walled(x)) && !w.walkers.some((x) => x.goal?.target === 'door')), look: { at: 'door', zoom: 0.9, secs: 6 }, hint: 'Send Flora to the wheel inside the wall.', until: 'seconds:9' },
     { on: by(Gf.at(OUT + 6), 3), after: 0.4, unless: 'sluice:door|lamp:garden', hint: 'The raft rides as high as the sea does.', until: 'sluice:door|lamp:garden|seconds:8' },
     // (Sent to a dark lamp with a dark lantern, she makes for the nearest fire: across the sea, if it must be.)
+    ...['Ebba', 'Flora'].map((n, i) => ({ on: 'time:5', every: 30, unless: 'sluice:door|lamp:garden', when: lasting(7, (w: World) => w.walkers[i].state === 'wait' && walled(w.walkers[i]) && w.first(w.walkers[i]) === 'door'), hint: `The gate is shut. Send ${n} to the wheel inside the wall.`, until: 'seconds:9' })),
     { on: 'event:fetch', after: 1.2, unless: 'event:lantern-out|event:lantern-lit|lamp:garden', hint: "Flora needs a light, from Ebba's lantern or from any lamp.", until: 'event:lantern-lit|seconds:9' },
     { on: 'sluice:door', after: 0.8, look: { at: 'garden', zoom: 0.75, secs: 6 }, say: ['Somebody has to go first and open the gate.', 'It used to be Ebba.'] },
     // (She can hand the fire in through the bars, and then it is easily forgotten that she is still standing there.)

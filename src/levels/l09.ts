@@ -147,7 +147,7 @@ export const L09: LevelDef = {
   ] as PropDef[],
   beats: [
     { on: 'start', after: 0.6, say: ["That winter, wherever I wasn't, the sea stopped.", "It froze where it stood, and it stood where I'd left it."] },
-    { on: 'event:wait', after: 1, unless: 'lamp:strait|call:slip|call:harbour|call:gate', hint: 'Drag the moon away from her, and the sea freezes behind it.', until: 'moved|lamp' },
+    { on: 'event:wait', after: 9 /* (my first words have said as much) */, unless: 'lamp:strait|call:slip|call:harbour|call:gate', hint: 'Drag the moon away from her, and the sea freezes behind it.', until: 'moved|lamp' },
     // Away, but not far enough; and once, after the first bath, what the way there does.
     { on: 'time:5', every: 14, when: lasting(2, (w) => { const p = nextIce(w); return !!p && !frozen(w, p) && away(w, p) > 25 && away(w, p) < ICE && w.still > 1 && w.still < 25; }), hint: 'Further. The sea does not freeze as near to the moon as that.', until: 'moved|seconds:9' },
     { on: 'time:5', every: 60, unless: 'sluice:gate', when: lasting(2, melted), hint: 'The ice melts wherever the moon passes. Take it round her, not over her.', until: 'moved|called|seconds:9' }, // (only while she stands before water that was her road a moment ago)

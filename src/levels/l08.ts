@@ -141,7 +141,7 @@ export const L08: LevelDef = {
     { on: 'start', after: 0.6, say: ["There's a flower on the terraces that only opens when I'm overhead.", "I'm told it isn't about me."] },
     { on: 'called', after: 0.7, say: "The small one asleep by the stove is Flora. She's been told to stay there." },   // as she shuts the door on her, with the window lit
     { on: 'idle:20|time:45', unless: 'called', hint: 'Tap a lamp and she will go to it.', until: 'called' },
-    { on: 'event:wait', after: 1.5, hint: 'Bring the moon high over the closed flower.', until: 'event:bloom' },
+    { on: 'event:wait', after: 9, hint: 'Bring the moon high over the closed flower.', until: 'event:bloom' },
     { on: by(W(55), 2.4), after: 0.3, say: "Too far and it's shut. Too close and it drowns. I know the problem." },
     { on: by(W(49), 2.2), after: 7, unless: 'lamp:water', hint: 'A flower stays open while she stands on it. You can take the sea away now.', until: 'lamp:water|moved' },
     { on: by(W(73.6), 2.4), after: 0.5, unless: 'lamp:tea', say: 'Three more flowers, and one of me.' },

@@ -120,7 +120,7 @@ export const L06: LevelDef = {
   ],
   beats: [
     { on: 'start', after: 0.8, say: "There's something I haven't said." },
-    { on: 'start', after: 6, hint: 'Use the scale on the right to send the moon away, or bring it closer.', until: 'near|lamp:saltings' },
+    { on: 'start', after: 6, when: (w) => Math.abs(w.moon.nearTarget - 0.5) < 0.05 /* (not for somebody who has found it) */, hint: 'Use the scale on the right to send the moon away, or bring it closer.', until: 'near|lamp:saltings' },
     { on: 'call:saltings', after: 13, unless: 'lamp:saltings', hint: 'Send the moon further away. The sea lies flatter then.', until: 'lamp:saltings' },
     { on: 'event:saving', after: 0.4, every: 40, say: 'Not there. Not yet.' },
     { on: 'lamp:saltings', after: 0.8, unless: 'lamp:rock|lamp:mole|lamp:halfway', say: ["I can come closer. I've known how for ten years.", 'The high water gets higher. The low water gets lower.'] },

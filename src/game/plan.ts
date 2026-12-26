@@ -22,7 +22,7 @@ export interface Answer {
   /** what she is to be sent to (send, go) */ to?: string | V3;
   /** the thing it is all about: gets the ring */ at: V3; id?: string;
   moon?: V3; near?: number; /** the place moves on ahead of her as she walks (Planner.shade) */ lead?: boolean; /** she stands on a raft and has first to get off it */ raft?: boolean; /** she is only to be got out of the way of what comes next */ back?: boolean; /** she is not to be sent yet: she has only just been got out of the way, or the sea has first to be got away from a door */ late?: boolean; /** her lantern is out, and this is where she gets a light */ fire?: boolean; /** places to pass over on the way, without stopping */ via?: V3[];
-  /** it does not get her there yet, only nearer */ part?: boolean; /** why it is about somebody else, or another lamp, than a moment ago */ why?: string;
+  /** it does not get her there yet, only nearer */ part?: boolean; /** why it is about somebody else, or another lamp, than a moment ago */ why?: string; /** nobody has asked for it: the place, and no more */ brief?: boolean;
   /** what this will cost, and it is to be said with it: lamps that go out for it, and whoever gets wet (their ids) */ price?: string[]; /** who gets wet if the moon does not go round as she is shown */ risk?: string[];
 }
 interface Act { do: 'call' | 'moon' | 'near' | 'until'; to?: string | V3; who: string; /** a wheel: how its door is to stand when it has been turned */ want?: boolean; moon?: V3; near?: number; /** only passed over */ via?: boolean; /** …and how long it stays there */ stay?: number; cond?: string; /** turns true for good */ done?: () => boolean; /** a moon: whose road it is for */ road?: Act }
@@ -288,6 +288,11 @@ export class Planner {
     if (w.sun?.scorch) { const q = this.shade(b, cellAt(at)); return q && { ...base, moon: q }; }
     const key = b.id + ' ' + (id ?? 'spot'), L = this.lampOf(to), boat = w.boats.some((x) => x.id === to), C = new Calm(w); C.set(w.moon.target, w.moon.nearTarget); if (w.still < 6 && !(L && C.douses(L)) && C.reach(cellAt(b.pos), at, boat ? 1.05 : REACH, 0.06, w['ebb'] as number) === 0) return { kind: 'watch', who, at, id }; /* (it will be open when the sea has come to rest) */
     const s = yield* this.search(b, at, boat ? 1.05 : REACH, this.now, L, this.duds.filter((d) => d.key === key), 9); return s && { ...base, ...s };
+  }
+  /** A hand takes the moon along these places, one after another: what comes of each? 0: the sea has her, or a lamp that burns; 1: nothing does; 2: and her way lies open. */
+  *along(who: number, to: string | V3, P: V3[]): Generator<void, number[]> {
+    const w = this.w, b = w.walkers[who], at = this.place(to)!, L = this.lampOf(to), r = w.boats.some((x) => x.id === to) ? 1.05 : REACH, C = new Calm(w), ebb = w['ebb'] as number, lit = w.lamps.filter((x) => x.lit), folk = w.walkers.filter((x) => !x.vessel), out: number[] = [];
+    for (let k = 0; k < P.length; k++) { if (k % 2) yield; C.set(P[k], w.moon.nearTarget); out.push(lit.some((x) => C.douses(x)) || folk.some((x) => C.wet(cellAt(x.pos)) > 0.15) ? 0 : !(L && (C.douses(L, 0.02) || C.buries(L))) && C.reach(cellAt(b.pos), at, r, 0.06, ebb) === 0 ? 2 : 1); } return out;
   }
   /** Her lantern is out, and that lamp is dark: first to where there is a fire, or, if she can get to none, the moon that lets her; or it is for the other one, who has hers. (Whoever is sent to a dark lamp goes for fire by herself, but not everybody knows that, and she may not get there.) */
   private *light(who: number, l: World['lamps'][number]): Generator<void, Answer | null> {

@@ -69,7 +69,7 @@ export const L02: LevelDef = {
     // out beyond: somebody came by water once, and turned the boat over, and that is all there is to know
     { kind: 'rowboat_old', at: go(islet, 60, 4), rot: 20, solid: 1.6, v: 1 }, { kind: 'pine_bent', at: go(islet, 130, 4.4), rot: 100, solid: 0.8 },
     // the far side of the world: one length of fence, and a sheep. Nobody has ever explained this one either.
-    { kind: 'sheep', at: go(farLamp, 265, 2), rot: farLamp }, { kind: 'fence', at: go(farLamp, 345, 3.4), rot: 345 },
+    { kind: 'sheep', at: go(farLamp, 262, 2.6), rot: 350 } /* (side on in the last picture: with her head behind the lamp's foot she was a cloak that nobody was in) */, { kind: 'fence', at: go(farLamp, 345, 3.4), rot: 345 },
   ],
   beats: [
     { on: 'start', after: 0.6, say: ['There are two high waters. One is underneath me.', "The other is on the far side of the world, where I can't see it. I have never been able to explain that one."] },

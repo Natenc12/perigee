@@ -32,7 +32,7 @@ const LID_FS = `layout(location=0) out vec4 o; void main(){ o=vec4(0.); }`;
 
 interface Mark { at: V3; t: number; target?: string; who: string; h: number[] }
 /** An unlit pane is paper by moonlight. */
-const COLD = [0.56, 0.72, 1.75], ONE = [1, 1, 1], PAPERLIT = [1, 0.84, 0.72];
+const COLD = [0.56, 0.72, 1.75], ONE = [1, 1, 1], PINK = [1.08, 0.5, 0.72], PAPERLIT = [1, 0.84, 0.72];
 
 /** How tall she is, hat and all; how many px of the screen she should have; and the most that is added for it. */
 const STATURE = 0.62, LOOM = 32, LARGEST = 1.7;
@@ -61,7 +61,7 @@ export class Actors {
   event(e: GameEvent, w: World) {
     if (e.type === 'call') { if (w.complete && e.who === this.r.fx.beckon) return; /* the ending shows us somebody setting out: nobody tapped */ const at = e.target ? w.entityAt(e.target) ?? e.at : e.at; this.marks = this.marks.filter((m) => m.who !== e.who).slice(-3); this.marks.push({ at: [...at] as V3, t: this.now, target: e.target, who: e.who, h: [] }); }
     else if (e.type === 'refuse') { const x = w.walkers.find((q) => q.id === e.who), at = e.target ? this.fires.get(e.target) : null; if (x) this.figs.get(x)?.refuse(this.now, at ?? scale(e.at, R + w.terrain.spot(e.at) + 0.4)); }
-    else if (e.type === 'say' && w.complete) { const l = e.lines.join(' '), what = /look\w* (at me|up)\b/i.test(l) ? 'moon' : /(look|watch)\w* (at )?the (water|sea)\b/i.test(l) ? 'sea' : null; if (what) for (const x of w.walkers) this.figs.get(x)?.regard(this.now, what); } // (they do what they are said to do, while it is being said)
+    else if (e.type === 'say' && w.complete) { const l = e.lines.join(' '), what = /looked at me\b/i.test(l) ? 'me' : /look\w* (at me|up)\b/i.test(l) ? 'moon' : /(look|watch)\w* (at )?the (water|sea)\b/i.test(l) ? 'sea' : null; if (what) for (const x of w.walkers) this.figs.get(x)?.regard(this.now, what); } // (they do what they are said to do, while it is being said)
     else if (e.type === 'complete') for (const x of w.walkers) this.figs.get(x)?.finish(this.now + 0.4, w.def.id === 'the-wreck', w.def.id === 'noon');
   }
 
@@ -70,7 +70,7 @@ export class Actors {
     const { batches: b, lights, col } = this.r, dt = clamp(o.dt, 0, 0.05), was = this.now, t = (this.now = o.time); if (!o.dt) for (const x of w.walkers) this.figs.get(x)?.wait(t - was); this.glows.length = this.flames.length = this.beams.length = this.lids.length = this.hulls.length = this.quads.length = this.decks.length = this.auras.length = this.pools.length = 0; this.seats.clear(); this.knobs.clear(); this.fires.clear(); this.hide.clear();
     const unit = (cam.proj[5] * this.r.post.h) / 2 / this.r.px, Y = this.r.col.sky; this.day = sat((0.21 * Y[0] + 0.72 * Y[1] + 0.07 * Y[2]) / 0.4); const lk = lerp(1, 0.45, this.day);
     const moon = scale(w.moon.dir, w.moonR), S: Stage = {
-      w, dt: o.dt, time: t, moon, push: (k, m, tint, glow) => b.push(k, m, tint, glow), body: (k, m) => b.push(k, m, undefined, -1),
+      w, dt: o.dt, time: t, moon, eye: cam.eye, push: (k, m, tint, glow) => b.push(k, m, tint, glow), body: (k, m) => b.push(k, m, undefined, k.endsWith('_head') ? -2 : -1),
       light: (p, r, k, c = ONE) => lights.push({ p, r, c, k: k * lk }), glow: (at, r, a) => this.glows.push({ at, r, a, c: col.lamp }), flame: (p, up, s, k, seed) => this.flames.push({ p, up, s, k, seed }), wash: (p, r, k, back = 0.6 * w.walkers.reduce((m, e) => Math.max(m, 1 - smooth(r + 0.3, r + 1, len(sub(p, scale(e.pos, R + e.alt + 0.4))))), 0)) => { if (this.day > 0.08) this.auras.push({ p, r, k: sat(k) * this.day, back }); },
       px: (p) => Math.hypot(p[0] - cam.eye[0], p[1] - cam.eye[1], p[2] - cam.eye[2]) / unit, near: (p) => this.pools.reduce((m, q) => Math.max(m, q.k * (1 - smooth(0.45, 1.6, len(sub(p, q.p))))), 0),
       seat: (id) => this.seats.get(id) ?? null, knob: (id) => this.knobs.get(id) ?? null, pat: (id) => this.hide.get(id) ?? null, dip: (id) => { const e = w.walkers.find((x) => x.id === id); return this.puddle && e?.age === 'child' && len(sub(this.puddle, scale(e.pos, R + e.alt))) < 0.5 ? this.puddle : null; }, clasp: (id) => { const e = w.walkers.find((x) => x.id === id); return e ? this.clasp(w, e) : null; }, fire: (id) => this.fires.get(id) ?? this.figs.get(w.walkers.find((x) => x.id === id)!)?.lantern ?? null,
@@ -194,6 +194,8 @@ export class Actors {
       }
       if (lum > 0.03 && i % 2 === 0) this.glows.push({ at: mad(p, d, 0.06), r: 0.46, a: 0.05 * lum * (1 + 0.2 * Math.sin(t * 1.3 + i)), c: up0 });
     }
+    // (from as far off as one looks for it the small buds are beads on a chain: two of them have swollen, and are pink, and nothing else out there is)
+    for (const [q, z, a] of [[0.34, 4.5, 0.4], [0.69, 3.8, -0.55]]) { const s = q * total, o0 = openAt(near(s)); if (o0 < 1) { const [d] = at(s), c = at(Math.min(total, s + 0.05))[0]; S.push('bl_bud', mul4(frame(pos(s), d, tangent(sub(c, d), d)), trs([0, -0.05 * z, 0], [Math.PI + 0.1 * Math.sin(t * 0.8 + q * 9), q * 5, a + 0.08 * Math.sin(t * 0.6 + q * 7)], z * (1 - pop(sat(o0 * 1.6 - 0.2))))), PINK, 0.9); } }
     if (lum > 0.05) S.light(pos(total / 2, 0.35), 2.0, 0.34 * lum, [0.55, 0.85, 2.1]);
     for (const e of [0, 1]) { const s = e ? total : 0, [d, h] = at(s), q = at(e ? total - 0.1 : 0.1)[0]; const rm = frame(scale(d, R + h - 0.005), d, sub(q, d)), r1 = room(scale(d, R + h)), z0 = pop(smooth(0.02, 0.3, over)) * r1; S.push('bl_root', mul4(rm, trs([0, 0, 0], [0, 0, 0], [1, lerp(0.16, 1, r1), 1]))); for (const [sx, sy, sz, k2] of [[0.085 + 0.02, 0.15, 0.03, 0.8], [-0.115, 0.125, 0, 0.7]]) if (z0 > 0.02) S.push('bl_star', mul4(rm, trs([sx, sy * r1, sz], [0.5, 0, sx > 0 ? -0.5 : 0.5], k2 * z0)), ONE, 0.3 + 0.7 * lum); }
   }
@@ -243,7 +245,7 @@ export class Actors {
     { const q = sec(-1.06), dy = env(-1.06) * (0.05 + 0.2 * go) * Math.cos(s.ph - 1.06 * 1.9 - 0.7) * (1 - 0.8 * lie); for (const sd of ['L', 'R']) S.push('wh_fluke' + sd, mul4(q, trs([0, 0, 0.0], [dy * 2.1 + 0.25 * flop, 0, (sd === 'L' ? -1 : 1) * (0.1 * lie + dy * 0.6)]))); }
     for (const sd of [1, -1]) { const q = sec(0.42), a = lerp(-0.42 + 0.22 * Math.sin(t * 0.9 + sd * 0.4) * (0.5 + go * 0.5) + 0.12 * sd * bend, -0.2 + 0.34 * flop * (sd > 0 ? 1 : 0.2), lie); S.push(sd > 0 ? 'wh_finL' : 'wh_finR', mul4(q, trs([sd * 0.285, -0.115, 0.0], [0.12 * Math.sin(t * 0.9 + 1) * (1 - lie), sd * lerp(0.32, 0.18, lie), sd * a]))); }
     const lid = s.lid.to(s.blink < 0 ? 1 : 0.22 + 0.34 * lie - 0.08 * go + (her && this.figs.get(her)?.pats ? 0.4 : 0) /* (it does him good) */, s.blink < 0 ? 26 : 9, dt); let eye: V3 = xform(head, [0, 0.1, 0.2]); for (const sd of [1, -1]) { const p = eyeAt(sd), e = mul4(head, trs([p[0] * 0.965, p[1], p[2]], [0, sd * 1.32, 0], 1.5)); if (her && sd * hl[0] >= 0) eye = xform(e, [0, 0, 0]); S.push('wh_eye', e); S.push('wh_lid', mul4(e, trs([0, 0, 0], [lerp(-1.05, 0.12, lid), 0, 0]))); S.push('wh_lid', mul4(e, trs([0, 0, 0], [lerp(1.0, 0.55, lid), 0, Math.PI], 0.99))); }
-    if (her && up > 0.3) { const sh = scale(her.pos, R + her.alt + 0.3); let best = 9, at: V3 = sh; for (const z of [0.72, 0.84, 0.96, 1.08, 1.2, 1.32]) { for (const a of [116, 134, 152, 172, -152, -134, -116]) { if (Math.abs(z - EYE.z) < 0.09 && Math.abs(a) < 130) continue; const p = xform(head, hideAt(z, a * DEG)), d = len(sub(p, sh)); if (d < best) { best = d; at = p; } } } this.hide.set(her.id, { at, eye }); }
+    if (her && up > 0.3) { const sh = scale(her.pos, R + her.alt + 0.3); let best = 9, at: V3 = sh; for (const z of [0.72, 0.84, 0.96, 1.08, 1.2, 1.32]) { for (const a of [116, 134, 152, 172, -152, -134, -116]) { if (Math.abs(z - EYE.z) < 0.09 && Math.abs(a) < 130) continue; const p = xform(head, hideAt(z, a * DEG)), d = len(sub(p, sh)) + 0.5 * Math.max(0, z - 1.06) + 0.0011 * (180 - Math.abs(a)) /* (on top of his snout, and not at the very tip of it, where he only seems to bump into her sleeve) */; if (d < best) { best = d; at = p; } } } this.hide.set(her.id, { at, eye }); }
     const z = -0.3, sm = mul4(sec(z), trs([0, backY(z) - axisY(z) - 0.012, 0])); this.seats.set(x.id, { m: basis(norm([sm[0], sm[1], sm[2]]), norm([sm[4], sm[5], sm[6]]), norm([sm[8], sm[9], sm[10]]), [sm[12], sm[13], sm[14]]), kind: 'whale', hip: 0.036, feet: [[0.152, -0.062, 0.1], [-0.152, -0.062, 0.1]], go }); void damp;
   }
 

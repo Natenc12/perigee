@@ -1,7 +1,7 @@
 // Chapter thirteen's last act. Ebba speaks; the player lets go; the sea goes down and everything it covered comes back up, lit; and somebody comes home by the
 // low road. Told in seconds of play, so that it can be paused anywhere.
 import { CELLS, R, cellAt, cellDir } from '../core/grid.ts';
-import { DEG, V3, add, angle, clamp, cross, damp, dot, lerp, norm, rotate, sat, scale, slerp, smooth, tangent } from '../core/math.ts';
+import { DEG, V3, add, angle, clamp, cross, damp, dot, lerp, ll, norm, rotate, sat, scale, slerp, smooth, tangent } from '../core/math.ts';
 import { findPath } from '../sim/path.ts';
 import type { Walker, World } from '../sim/world.ts';
 import { moonAt } from './director.ts';
@@ -13,11 +13,13 @@ const SKY = { close: [-0.34, 0.54], tall: [-0.34, 0.66], wide: [-0.68, 0.56], wi
 /** How much water there is with the sea up and down: counted, and as the lie of the land would have it. */
 const SEAS = new WeakMap<World, [number, number, number, number]>();
 const COMES = 42; // s after she has gone: the camera comes down to the low road
+/** Where on it Flora is when she is named; and the lamps of that night, without the one that would stand before her face just then. */
+const SEEN = ll(28.6, 20.5), lampsOf = (w: World): V3[] => (w.def.lamps2 ?? []).filter((p) => angle(p, SEEN) > 0.09);
 
 export class Finale {
   /** 0 before the last act, → 1 as the moon recedes. The score listens to this. */ progress = 0;
   running = false; lockHud = true; /** the player may not steer or call just now */ locked = false; phase: 'wait' | 'speech' | 'letgo' | 'gone' = 'wait';
-  private t = 0; private quiet = 0; private lit = 0; private order: number[] = []; private sleepers: { t: number; f: () => void }[] = []; private home: V3 = [0, 1, 0]; private spoke = false; private asked = false; private flora: Walker | null = null; private near = 1; private far = 0; private farTo = 0; private size: number; private calm = 0; /** for the last words the picture draws back, until the sea is in it: 0..1 */ private back = 0; private afar = false; private last: Promise<void> | null = null; private speaking = false;
+  private t = 0; private quiet = 0; private lit = 0; private lamps: V3[] = []; private sleepers: { t: number; f: () => void }[] = []; private home: V3 = [0, 1, 0]; private spoke = false; private asked = false; private flora: Walker | null = null; private near = 1; private far = 0; private farTo = 0; private size: number; private calm = 0; /** for the last words the picture draws back, until the sea is in it: 0..1 */ private back = 0; private afar = false; private last: Promise<void> | null = null; private speaking = false;
   constructor(private g: Game) { this.size = g.r.moonSize; }
   private sleep(secs: number) { return new Promise<void>((f) => this.sleepers.push({ t: secs, f })); }
   /** Say something, then make sure we are still the finale anybody is watching. */
@@ -32,7 +34,7 @@ export class Finale {
     await this.say(['I know it was you.', 'I’ve known since I was seventeen.', 'You’ve been very kind. You’ve been much too close.', 'Go on, now. Go on, go on.'], { speaker: 'ebba' }); await this.sleep(1.6);
     // Hand over the one thing the whole game kept from the player: distance without end.
     this.phase = 'letgo'; this.t = 0; this.quiet = 0; this.asked = false; this.locked = false; this.lockHud = false; w.moon.range = [0, 1];
-    this.order = (w.def.lamps2 ?? []).map((_, i) => i).sort((a, b) => angle(w.def.lamps2![a], e.pos) - angle(w.def.lamps2![b], e.pos));
+    this.lamps = lampsOf(w).sort((a, b) => angle(a, e.pos) - angle(b, e.pos));
   }
   /** Zooming out counts as letting go, too. */
   zoomed(f: number) { if (this.phase === 'letgo' && f < 1) this.g.near(this.g.world.moon.nearTarget + Math.log(f) * 0.7); }
@@ -47,7 +49,7 @@ export class Finale {
       this.t += dt; this.far = damp(this.far, this.farTo, 1.2, dt); w.recede = smooth(0, 44, this.t) + 0.16 * this.far; this.progress = 0.5 + 0.5 * smooth(0, 38, this.t); w.lower(lerp(0.45, 1, smooth(0, 24, this.t)), dt); g.r.moonSize = this.size * lerp(1, 0.52, smooth(0, 44, this.t)) * lerp(1, 0.5, this.far);
       this.shot(dt, tall); const near = smooth(COMES - 1, COMES + 5, this.t), a = tall ? SKY.wideTall : SKY.wide, b = tall ? SKY.tall : SKY.close; this.drift(dt, [lerp(a[0], b[0], near), lerp(a[1], b[1], near)], 4, -2);
     }
-    if (this.phase === 'letgo' || this.phase === 'gone') { const n = Math.floor(this.order.length * smooth(0.1, 0.86, this.progress)); while (this.lit < n) w.kindle(w.def.lamps2![this.order[this.lit++]]); }
+    if (this.phase === 'letgo' || this.phase === 'gone') { const n = Math.floor(this.lamps.length * smooth(0.1, 0.86, this.progress)); while (this.lit < n) w.kindle(this.lamps[this.lit++]); }
     if (this.running) this.gaze(dt);
   }
   /** Nobody looks about her tonight: whoever stands still has her face to the moon, where the picture has it (up there, and beyond), and keeps it there. Flora has a look at Ebba first. */
@@ -134,8 +136,8 @@ export class Finale {
   }
   /** The world as the finale leaves it, for the title screen and for wandering about in afterwards. */
   static after(w: World) {
-    w.moon.range = [0, 1]; w.moon.near = w.moon.nearTarget = 0; w.recede = 0.55; w.beats.length = 0; const full = (l: number) => [w.water.d, w.water.bed].map((q, i) => { let v = 0; for (let c = 0; c < CELLS; c++) v += i ? Math.max(0, w.sea - l - q[c]) : q[c]; return v; }), [v0, e0] = full(0); w.lower(1, 1e9); { const [v1, e1] = full(1); SEAS.set(w, [v0, v1, e0, e1]); } for (const l of w.lamps) l.lit = true; for (const p of w.def.lamps2 ?? []) w.kindle(p);
-    const e = w.walkers[0]; if (w.def.flora) e.pos = norm(slerp(w.def.flora.to, w.lamps[w.def.lamps.length - 1].at, 0.5)); for (let i = 0; i < 60; i++) w.step(); if (w.def.flora) w.join({ id: 'flora', at: beside(w, e), age: 'woman', flame: true }); for (let i = 0; i < 30; i++) w.step(); for (const x of w.walkers) x.dir = tangent(w.moon.dir, x.pos); w.events.length = 0;
+    w.moon.range = [0, 1]; w.moon.near = w.moon.nearTarget = 0; w.recede = 0.55; w.beats.length = 0; const full = (l: number) => [w.water.d, w.water.bed].map((q, i) => { let v = 0; for (let c = 0; c < CELLS; c++) v += i ? Math.max(0, w.sea - l - q[c]) : q[c]; return v; }), [v0, e0] = full(0); w.lower(1, 1e9); { const [v1, e1] = full(1); SEAS.set(w, [v0, v1, e0, e1]); } for (const l of w.lamps) l.lit = true; for (const p of lampsOf(w)) w.kindle(p);
+    const e = w.walkers[0]; if (w.def.flora) e.pos = norm(slerp(w.def.flora.to, w.lamps[w.def.lamps.length - 1].at, 0.5)); for (let i = 0; i < 60; i++) w.step(); if (w.def.flora) w.join({ id: 'flora', at: beside(w, e), age: 'woman', flame: true }); for (let i = 0; i < 30; i++) w.step(); for (const x of w.walkers) x.dir = tangent(w.moon.dir, x.pos); w.events.length = 0; w['told'] = false; // (from here on it is a world to be wandered in, and no last picture)
   }
 }
 /** A place at somebody's elbow, on the left as the last picture sees her (from the south; the light stands to the right): level with her, dry, and with nothing standing on it. */

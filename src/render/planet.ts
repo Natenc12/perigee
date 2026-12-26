@@ -52,26 +52,26 @@ void main(){
     // (the lip of a wall has a drop beside it and is not one: nothing round it stands higher, where a face lies half way between its neighbours)
     vec2 hi=abs(gh)+gc*.5, lo=gc*.5-abs(gh); float top=max(hi.x,hi.y), foot=min(lo.x,lo.y); gh*=uTH; rise=length(gh)*.0637*smoothstep(.10,.24,top/max(top-foot,.02)); }
   float slope=1.-inversesqrt(1.+rise*rise);
-  float along=abs(gh.x)>abs(gh.y)?vST.y:vST.x, low=(1.-smoothstep(.10,.26,vH))*(1.-smoothstep(.3,.6,vPaint.y)), fine=smoothstep(.030,.010,length(fwidth(vP))), fx=rise+(g-.5)*.5+(g2-.5)*.25*fine-low*1.1, fw0=clamp(fwidth(fx)*.6,.2,.6), face=smoothstep(1.15-fw0,1.15+fw0,fx); // sand banks up steeper than turf before it is rock
+  float along=abs(gh.x)>abs(gh.y)?vST.y:vST.x, low=(1.-smoothstep(.10,.26,vH))*(1.-smoothstep(.3,.6,vPaint.y)), fine=smoothstep(.030,.010,length(fwidth(vP))), fx=rise+(g-.5)*.5+(g2-.5)*.25*fine-low*(1.1+.9*uSnow), fw0=clamp(fwidth(fx)*.6,.2,.6), face=smoothstep(1.15-fw0,1.15+fw0,fx); // sand banks up steeper than turf before it is rock (and under snow, where the ice has left a bank bare, steeper still: a scrap of dark rock in all that white is a hole)
   // Colour blocks, cut along wandering lines the way a carver would.
   float h=vH+(g-.5)*.13+(g2-.5)*.05;
   vec3 a=cSand; a=mix(a,cSand*1.07,smoothstep(.0,.01,h-.04));
   float gr=smoothstep(.215,.235,h); a=mix(a,cGrass,gr);
   a=mix(a,cMeadow,gr*smoothstep(.52,.56,h+(big-.5)*.5));
   float tuft=smoothstep(.80,.83,vn(vP*vec3(22.)))*gr*.5; a=mix(a,a*.80,tuft);
-  float rx=slope+(g-.5)*.10+(g2-.5)*.07*fine-low*.28, rw=clamp(fwidth(rx)*.6,.015,.045), rk=max(smoothstep(.32-rw,.32+rw,rx),face);  a=mix(a,cRock,rk);
+  float rx=slope+(g-.5)*.10+(g2-.5)*.07*fine-low*(.28+.14*uSnow), rw=clamp(fwidth(rx)*.6,.015,.045), rk=max(smoothstep(.32-rw,.32+rw,rx),face);  a=mix(a,cRock,rk);
   // Strata: engraved lines on steep faces, level with the sea, with a crack dropped from one to the next here and there
   float sv=vH*5.2+(big-.5)*2.2+(g-.5)*.22, st=abs(fract(sv)-.5)*2., fw=fwidth(vH*5.2)*1.2, co=along*42.+(g-.5)*.18, cj=floor(co), jt=h21(vec2(cj,floor(sv+.5)+vST.z*9.));
   float eng=(1.-smoothstep(fw,fw+.16,st))*smoothstep(.22,.42,g*.5+big*.6), cw=fwidth(co)+.02; eng=max(eng,face*step(.66,jt)*(1.-smoothstep(cw,cw*2.,abs(co-cj-.2-.6*fract(jt*17.))))*.8); a=mix(a,a*.64,rk*eng*.75*smoothstep(1.2,.5,fw));
   a=mix(a,cGarden,vPaint.z*smoothstep(.35,.5,vPaint.z+(g-.5)*.4)*(1.-face));
   float pth=smoothstep(.34,.46,vPaint.x+(g2-.5)*.25+(g-.5)*.2)*(1.-face); a=mix(a,cPath*(.94+.1*g2),pth*(1.-rk*.6));
   float stn=smoothstep(.4,.5,vPaint.y); if(stn>.01){ vec2 q=face>.5?vec2(along*150.,vH*9.5):vST.xy*150.; q.x+=mod(floor(q.y),2.)*.5; vec2 f=abs(fract(q)-.5); float jl=smoothstep(.40,.47,max(f.x,f.y)); a=mix(a,cStone*(.9+.2*h21(floor(q)+vST.z*7.))*(1.-.35*jl)*(1.-.16*face),stn); }
-  float sn=max(vPaint.w,uSnow*smoothstep(.16,.24,h)*(1.-smoothstep(.36,.46,slope)))*(1.-.8*face); float sx=sn+(g-.5)*.3, sw=clamp(fwidth(sx)*.6,.075,.2); a=mix(a,cSnow,smoothstep(.475-sw,.475+sw,sx));
+  float sn=max(vPaint.w,uSnow*smoothstep(.16,.24,h)*(1.-smoothstep(.36,.46,slope)))*(1.-.8*face); float sx=sn+(g-.5)*.3, sw=clamp(fwidth(sx)*.6,.075,.2); float white=smoothstep(.475-sw,.475+sw,sx); a=mix(a,cSnow,white);
   // Ground the sea has left is cooler and a shade darker for a few seconds. No more than that: a road that opens must look open.
   float over=sea.x-vH, film=smoothstep(.0,.02,over), damp=max(sea.w*sea.w,smoothstep(.045,.0,-over))*(1.-.5*gr), dry=(1.-damp)*(1.-film)*(1.-rk);
   a=mix(a,mix(a*.84,cWet,.16),damp*(1.-film)); a=mix(a,mix(a*.90,cWet,.12),film); a=mix(a,cWet*.8,smoothstep(.10,.5,over)*.7);
   float pale=max(1.-gr,pth)*(1.-rk)*(1.-smoothstep(${LIMIT},over)); a*=1.+.10*pale*dry; // (what can still be walked on keeps the warmth of sand at night too, wet as it is)
-  vec3 c=shadeLand(a,vP,normalize(mix(n,normalize(vC),face)),.32,g2*.6+g*.4,pale*(.62+.38*dry),mix(.060,.037,max(rk,face)));
+  vec3 c=shadeLand(a,vP,normalize(mix(n,normalize(vC),face)),.32,g2*.6+g*.4,pale*(.62+.38*dry),mix(mix(.060,.037,max(rk,face)),.27,white*smoothstep(-.10,.40,dot(up,keyDir())))); // (snow gives back what light there is: where she shines at all, a hollow in it is blue, and not a dark hole)
   if(uPull.z>0.||uFord.w>0.) c=mix(c,cFoam,max(uPull.z,ford(up))*.8*dashes(up,abs(acos(clamp(dot(up,uMoon.xyz),-1.,1.))-1.5708),max(length(dFdx(vP)),length(dFdy(vP)))));
   o=vec4(c,1.);
 }`;

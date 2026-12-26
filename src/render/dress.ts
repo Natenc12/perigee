@@ -174,7 +174,7 @@ function scatter(w: World, b: Batches, hue: ReturnType<typeof hues>) {
   for (let id = 1; id < isles.length; id++) for (let t = 0, need = Math.min(14, isles[id].length / 16); t < 50 && has[id] < need && placed.length < MAX_INST; t++) { let u = r() * sum, i = 0; while (i < green.length - 1 && (u -= turf[i]) > 0) i++; const at = cellDir(isles[id][Math.floor(r() * isles[id].length)]); if (ok(cellAt(at), green[i])) has[id] += clump(green[i], at, 6) * WEIGHT[green[i].size]; }
 }
 /** Ground each kind of hero prop needs to itself, in degrees. */
-const FOOT: Record<string, number> = { house: 3.2, hut: 2.4, longhouse: 5.4, boatshed: 4.2, lighthouse: 3.4, chapel: 3.4, windmill: 3.2, storehouse: 2.9, jetty: 1.6, wreck: 4.2, whale_bones: 5, net_rack: 3, bell: 1.8, sea_stack: 2.4, stone_wall: 2.4, stairs: 2.2, arch: 3, pavilion: 3.6, well: 1.8, willow: 2.8, maple: 2.2, garden_bed: 2.6, olive: 2.2, fence: 2.4, laundry: 3, lantern_string: 3, rowboat_old: 2.4, table: 1.8, scarecrow: 1.4, pine: 1.4, birch: 1.6, pine_bent: 2 };
+const FOOT: Record<string, number> = { house: 3.2, hut: 2.4, longhouse: 5.4, boatshed: 4.2, lighthouse: 3.4, chapel: 3.4, windmill: 3.2, storehouse: 2.9, jetty: 1.6, wreck: 4.2, whale_bones: 5, net_rack: 3, bell: 1.8, sea_stack: 2.4, stone_wall: 2.4, mended_wall: 2.4, stairs: 2.2, arch: 3, pavilion: 3.6, well: 1.8, willow: 2.8, maple: 2.2, garden_bed: 2.6, olive: 2.2, fence: 2.4, laundry: 3, lantern_string: 3, rowboat_old: 2.4, table: 1.8, scarecrow: 1.4, pine: 1.4, birch: 1.6, pine_bent: 2 };
 
 // ------------------------------------------------------------------ the living ones
 /** Moonflowers open as the moon climbs over them, sunflowers keep their faces to the sun. Edits the packed statics in place. */

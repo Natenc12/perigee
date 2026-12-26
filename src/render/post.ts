@@ -26,7 +26,7 @@ void main(){ o=vec4(blur(vec2(0)),0.); }`;
 const UP = `in vec2 vUV; layout(location=0) out vec4 o; uniform sampler2D uT; uniform vec2 uPx; void main(){ mediump vec3 c=texture(uT,vUV).rgb*4.; c+=(texture(uT,vUV+uPx*vec2(1,0)).rgb+texture(uT,vUV-uPx*vec2(1,0)).rgb+texture(uT,vUV+uPx*vec2(0,1)).rgb+texture(uT,vUV-uPx*vec2(0,1)).rgb)*2.; c+=texture(uT,vUV+uPx).rgb+texture(uT,vUV-uPx).rgb+texture(uT,vUV+uPx*vec2(1,-1)).rgb+texture(uT,vUV+uPx*vec2(-1,1)).rgb; o=vec4(c/16.,0.); }`;
 const FINAL = `${NOISE}
 in vec2 vUV; layout(location=0) out vec4 o; uniform sampler2D uT,uB,uPaper; uniform highp sampler2D uD; uniform vec2 uPx; uniform vec2 uNF; uniform vec3 uInk,uKey; uniform float uBloom,uInkK,uTime,uFade,uScale,uCss,uSoft; uniform vec3 uFadeCol; uniform float uVig,uSat;
-uniform vec4 uWho[4]; /* people: centre in pixels, reach in pixels, strength of the keyline */ uniform int uPeople;
+uniform vec4 uWho[4]; /* people: centre in pixels, reach in pixels, strength of the keyline */ uniform int uPeople; uniform float uPlain; /* 0..1: how far this is a picture and not play: then nothing but the ink is left of it */
 float z(vec2 uv){ float d=texture(uD,uv).r; return uNF.x*uNF.y/(uNF.y-d*(uNF.y-uNF.x)); }
 uniform vec2 uSub; uniform int uTaps;
 float line(vec2 iu,vec2 e){ iu=(floor(iu/uPx)+.5)*uPx; // from the middle of a texel, or left and right are not equally far off and every slope seen edgeways grows a comb of ink
@@ -45,7 +45,7 @@ void main(){
   for(int i=0;i<uPeople;i++){ vec4 w=uWho[i]; if(w.w<=0.||t.a>1.6) continue; vec2 g=gl_FragCoord.xy-w.xy; if(dot(g,g)>w.z*w.z) continue;
     float hit=0., ink=0., me=z(uv); for(int k=0;k<16;k++){ bool in1=k>7; float an=float(k)*.7853982+(in1?.3927:0.), r=(in1?1.15:2.75)*uCss; vec2 q=uv+vec2(cos(an),sin(an))*r*uSub; float a=texture(uT,q).a; if(a>1.2&&z(q)<me+.12){ a=smoothstep(1.2,1.8,a); if(in1) ink=max(ink,a); hit=max(hit,a*(in1?1.:.86)); } }
     if(hit<=0.) break; float out1=1.-smoothstep(1.2,1.7,t.a), pale=smoothstep(.34,.56,dot(c,vec3(.2126,.7152,.0722)));
-    c=mix(c,mix(uKey,uInk,pale),hit*w.w*mix(1.,.62,pale)*out1); c=mix(c,uInk,ink*min(.80,w.w*1.9)*out1); break; }
+    c=mix(c,mix(uKey,uInk,pale),hit*w.w*(1.-uPlain)*mix(1.,.62,pale)*out1); c=mix(c,uInk,ink*min(.80,w.w*1.9)*out1); break; }
   // Key block: contour lines from depth, printed a hair out of register and pressed unevenly
   if(glow.a>0.){
     vec2 px=uPx*uScale; vec2 iu=uv+vec2(.55,-.35)*px; float w=.75+.55*pap.b; vec2 e=px*w;
@@ -104,7 +104,7 @@ export class Post {
   /** Resolve MSAA; afterwards `depth` may be sampled. */
   resolve() { if (!this.ms) return; const gl = this.gl; gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.main.f); gl.blitFramebuffer(0, 0, this.w, this.h, 0, 0, this.w, this.h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]); } // (a phone draws in tiles, and would otherwise carry every sample out to memory for nobody)
-  finish(cw: number, ch: number, o: { ink: number[]; inkK: number; bloom: number; time: number; near: number; far: number; fade: number; fadeCol: number[]; vig: number; sat: number; scale: number; css: number; taps: number; key: number[]; /** people: x, y, reach (canvas pixels), keyline strength */ who: number[][] }) {
+  finish(cw: number, ch: number, o: { ink: number[]; inkK: number; bloom: number; time: number; near: number; far: number; fade: number; fadeCol: number[]; vig: number; sat: number; scale: number; css: number; taps: number; key: number[]; plain: number; /** people: x, y, reach (canvas pixels), keyline strength */ who: number[][] }) {
     const gl = this.gl; gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(this.vao);
     let src = this.main; this.chain.forEach((c, i) => {
       const p = i ? this.down : this.first; if (i < 2) { p.use(); gl.uniform1i(p.u('uT'), 0); } if (!i) { bindTex(gl, 2, this.depth); gl.uniform1i(p.u('uD'), 2); gl.uniform2f(p.u('uNF'), o.near, o.far); gl.uniform1f(p.u('uLines'), o.inkK > 0 ? 1 : 0); }
@@ -114,7 +114,7 @@ export class Post {
     for (let i = this.chain.length - 1; i > 0; i--) { const a = this.chain[i], b = this.chain[i - 1]; gl.bindFramebuffer(gl.FRAMEBUFFER, b.f); gl.viewport(0, 0, b.w, b.h); bindTex(gl, 0, a.t); gl.uniform2f(this.up.u('uPx'), 1 / a.w, 1 / a.h); gl.drawArrays(gl.TRIANGLES, 0, 3); }
     gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cw, ch);
     const p = this.fin; p.use(); bindTex(gl, 0, this.main.t); bindTex(gl, 1, this.chain[0].t); bindTex(gl, 2, this.depth); gl.uniform1i(p.u('uT'), 0); gl.uniform1i(p.u('uB'), 1); gl.uniform1i(p.u('uD'), 2); bindTex(gl, 3, this.paper); gl.uniform1i(p.u('uPaper'), 3);
-    const n = Math.min(4, o.who.length); gl.uniform1i(p.u('uPeople'), n); if (n) gl.uniform4fv(p.u('uWho'), o.who.slice(0, n).flat()); gl.uniform3fv(p.u('uKey'), o.key); gl.uniform1f(p.u('uCss'), o.css); gl.uniform1f(p.u('uSoft'), this.ms ? 0 : 1);
+    const n = Math.min(4, o.who.length); gl.uniform1i(p.u('uPeople'), n); if (n) gl.uniform4fv(p.u('uWho'), o.who.slice(0, n).flat()); gl.uniform3fv(p.u('uKey'), o.key); gl.uniform1f(p.u('uPlain'), o.plain); gl.uniform1f(p.u('uCss'), o.css); gl.uniform1f(p.u('uSoft'), this.ms ? 0 : 1);
     gl.uniform2f(p.u('uPx'), 1 / this.w, 1 / this.h); gl.uniform2f(p.u('uNF'), o.near, o.far); gl.uniform2f(p.u('uSub'), 1 / cw, 1 / ch); gl.uniform1i(p.u('uTaps'), o.taps); gl.uniform3fv(p.u('uInk'), o.ink); gl.uniform1f(p.u('uInkK'), o.inkK); gl.uniform1f(p.u('uBloom'), o.bloom * 0.32); gl.uniform1f(p.u('uTime'), o.time); gl.uniform1f(p.u('uFade'), o.fade); gl.uniform3fv(p.u('uFadeCol'), o.fadeCol); gl.uniform1f(p.u('uVig'), o.vig); gl.uniform1f(p.u('uSat'), o.sat); gl.uniform1f(p.u('uScale'), o.scale);
     gl.drawArrays(gl.TRIANGLES, 0, 3); bindTex(gl, 2, null); gl.enable(gl.DEPTH_TEST);
   }

@@ -121,7 +121,7 @@ export const L12: LevelDef = {
   props: [
     // the top of the hill, and everybody who got there first
     P('lighthouse', H.at(3.4, -9.8), 200, { solid: 1.8 }), P('bench', SEAT, 210, { solid: 0.6 }), P('cat', H.at(2.7, -4.4), 230, { s: 1.4 }),
-    ...[[6.8, -7.4], [8, -5.6], [6.2, -4.2]].map(([x, y], i) => P('sheep', H.at(x, y), 40 + i * 110, { v: i % 2 })), P('crate', H.at(-2.6, -10.8), 20, { solid: 0.5 }), P('barrel', H.at(-1.6, -11.4), 0, { solid: 0.4 }), P('table', H.at(-0.2, -11.2), 60, { solid: 0.6 }),
+    ...[[9.6, -3], [10.2, -5.4], [6.2, -4.2]] /* (none of them behind the bench: in the last picture it grew out of somebody's shoulder) */.map(([x, y], i) => P('sheep', H.at(x, y), 40 + i * 110, { v: i % 2 })), P('crate', H.at(-2.6, -10.8), 20, { solid: 0.5 }), P('barrel', H.at(-1.6, -11.4), 0, { solid: 0.4 }), P('table', H.at(-0.2, -11.2), 60, { solid: 0.6 }),
     P('pine_bent', H.at(-7.4, -11), 70, { solid: 0.7 }), P('pine_bent', H.at(8.8, -9.6), 60, { s: 1.15, solid: 0.7 }),
     // the green
     P('house', H.at(13.8, 10.3), 200, { v: 1, solid: 2.4 }), P('longhouse', H.at(-14, 1.6), 170, { solid: 3 }), P('rowboat_old', H.at(6, 8.4), 60, { solid: 1.3 }), P('net_rack', H.at(12, 5.6), 90, { solid: 0.8 }), P('mooring_post', H.at(19, PIER - 0.9), 0, { solid: 0.3 }), P('mooring_post', H.at(19, PIER + 0.9), 0, { solid: 0.3 }), P('lantern_string', H.at(4.6, 13.2), 172),

@@ -23,9 +23,9 @@ export class Hands {
   private get touch() { return this.g.input.last === 'touch'; }
   /** The last act: nothing here can be picked, named or pointed at until the title comes round again. */
   get aside() { const F = this.g.finale; return !!F && F.running && F.phase !== 'letgo'; }
-  reset() { this.dragging = this.turning = this.afar = this.swing = this.side = false; this.sent = this.seen = null; this.slip = [0, 0]; this.give = 0; this.far = 1; if (this.swell !== 1) { this.swell = 1; this.g.r.moonSize = this.own; } this.choice = null; this.order = []; this.at = null; this.over = null; this.led = 0; this.under_ = null; this.strain = 0; this.marks.clear(); }
+  reset() { this.dragging = this.turning = this.afar = this.swing = this.side = false; this.sent = this.seen = null; this.slip = [0, 0]; this.give = 0; this.far = 1; if (this.swell !== 1) { this.swell = 1; this.g.r.moonSize = this.own; } this.choice = null; this.order = []; this.at = null; this.over = null; this.led = 0; this.under_ = null; this.strain = 0; this.zoomT = 9; this.aimed = this.about = false; this.marks.clear(); }
   /** Somebody else is being sent now: what was chosen for the one before, and the order it was gone through in, mean nothing to her. */
-  forget() { this.choice = null; this.order = []; this.orderT = 0; this.fresh = 2.5; }
+  forget() { this.aimed = this.about = false; this.choice = null; this.order = []; this.orderT = 0; this.fresh = 2.5; }
   /** In the hand, or let go of, and the sea still on its way after her: some chapters are slow. */
   get moving() { return this.dragging || this.idle < 0.35 || !!this.sent; }
   /** Under the finger itself, and not on a string. */
@@ -71,7 +71,7 @@ export class Hands {
    *  belongs to her: she goes as the hand goes, on a string that is drawn, and it is wound in a little with every movement, so that in the end she is under it. */
   dragStart(x: number, y: number) {
     const g = this.g, w = g.world; if (g.finale?.locked) return; const mark = !!document.elementFromPoint(x, y)?.closest('.away:not(.her)'); [x, y] = this.canvasXY(x, y); this.over = null; const L = this.lens, s = this.moonSight(L), disc = this.onMoon(s, x, y);
-    if ((this.turning = !disc && !mark && (atRim(L, R, x, y, this.touch ? 20 : 9) || !!this.surface(x, y) || !!this.thingAt(x, y)))) return; /* (a hill or a lamp that stands against the sky stands on the world) */ this.dragging = true; this.sent = null; this.finger = [x, y]; const seen = s.z > 0.5 && !s.covered && s.outside < 0; this.afar = !disc && !mark && seen;
+    if ((this.turning = !disc && !mark && (atRim(L, R, x, y, this.touch ? 20 : 9) || !!this.surface(x, y) || !!this.thingAt(x, y)))) return; /* (a hill or a lamp that stands against the sky stands on the world) */ this.dragging = this.aimed = true; this.sent = null; this.finger = [x, y]; const seen = s.z > 0.5 && !s.covered && s.outside < 0; this.afar = !disc && !mark && seen;
     this.grip = disc || this.afar ? [s.x - x, s.y - y] : [0, 0]; if (disc || this.afar) w.steer(w.moon.dir); this.trip = { back: (this.side = beyond(L, w.moonR, w.moon.dir)), in: 0, over: 0 };
     { const d = s.disc + 8, u = x - this.vw / 2, v = y - this.vh / 2, l = Math.hypot(u, v) || 1; this.slip = disc || this.afar ? [0, 0] : s.z > 0.5 ? [clamp(s.x, -d, this.vw + d) - x, clamp(s.y, -d, this.vh + d) - y] : [(u / l) * 2 * d, (v / l) * 2 * d]; } // (from as far out as she can just not be seen)
   }
@@ -103,7 +103,7 @@ export class Hands {
   parted(): [number, number, number] { const o = this.gone, f = this.flew, [x, y] = this.finger; this.gone = this.flew = 0; return [o, Math.max(Math.min(1, this.give / (0.6 * this.lens.pin)), !this.dragging || onWorld(this.lens, R, x, y) ? 0 : 1 - smooth(16, 44, Math.min(x, this.vw - x, y, this.vh - y))), f]; }
   /** Keys and sticks, held; and the weight she has under any hand. Once per frame. */
   hold(dt: number) {
-    this.onward(dt); const g = this.g, w = g.world, i = g.input, mx = i.moon.x, my = i.moon.y, m = Math.min(1, Math.hypot(mx, my)), top = w.def.moon.speed ?? 1.5; this.idle += dt; this.orderT -= dt; this.fresh -= dt;
+    this.onward(dt); const g = this.g, w = g.world, i = g.input, mx = i.moon.x, my = i.moon.y, m = Math.min(1, Math.hypot(mx, my)), top = w.def.moon.speed ?? 1.5; this.idle += dt; this.orderT -= dt; this.fresh -= dt; this.zoomT += dt;
     if (g.finale?.phase === 'letgo' && m > 0.02) { // at the very end a key is a hand like any other: over the rim she would only come round to the front, and what is asked for is that she goes
       const s = this.moonSight(this.lens), r = s.disc, v = 0.3 * Math.min(this.vw, this.vh) * dt, dx = mx * v, dy = -my * v; if (!this.push) { this.finger = [s.x, s.y]; this.grip = [0, 0]; this.trip = { back: beyond(this.lens, w.moonR, w.moon.dir), in: 0, over: 0 }; } this.push = 1; const [x, y] = this.finger; this.part(dx, dy); pulled(this.lens, this.trip, x, y, dx, dy);
       this.finger = [clamp(x + dx, Math.min(r, x), Math.max(this.vw - r, x)), clamp(y + dy, Math.min(r, y), Math.max(this.vh - r, y))]; /* (it would push her out of the picture, and nobody would see her go) */ w.steer(this.follow()); this.idle = 0;
@@ -117,9 +117,13 @@ export class Hands {
   }
   /** The last lamp burns, and the pictures of the end have begun: those are not the player's. */
   private get ended() { const g = this.g, w = g.world; return g.mode === 'play' && w.complete && !w.def.flora && w.completeT > 0.9; }
-  /** Turning the world: what is under the finger stays under it, near or far. */
-  orbit(dx: number, dy: number, x: number, y: number) { if (this.ended) return; [x, y] = this.canvasXY(x, y); this.under_ = null; const [X, Y] = this.ndc(x, y), G = this.grasp, e = this.g.cam.eye, same = G && Math.hypot(G.x - x + dx, G.y - y + dy) < 1.5 && dot(norm(G.p), norm(e)) > 0.35, p = same ? G.p : this.ground(x - dx, y - dy); this.grasp = { p, x, y }; this.g.dir.grab(p, X, Y); }
-  /** the place the hand has the world by */ private grasp: { p: V3; x: number; y: number } | null = null;
+  /** Turning the world: what is under the finger stays under it, near or far. (With two fingers, or the other button, it can be turned from beside it as well. There is nothing under the hand then: it goes as far as the hand does, as it would in the middle of it.) */
+  orbit(dx: number, dy: number, x: number, y: number) {
+    if (this.ended || (this.zoomT < 0.3 && this.g.dir.turning(this.g.world))) return; [x, y] = this.canvasXY(x, y); this.under_ = null; const [X, Y] = this.ndc(x, y), G = this.grasp, D = Math.hypot(...this.g.cam.eye), on = G && Math.hypot(G.x - x + dx, G.y - y + dy) < 1.5, L = this.lens;
+    if (on ? !G.p : pass(L, x - dx, y - dy) > R && !this.surface(x - dx, y - dy)) { const r = (R * L.f) / Math.sqrt(Math.max(1, D * D - R * R)); this.grasp = { p: null, x, y }; this.g.dir.orbit(dx / r, -dy / r); return; }
+    const p = on && G.p && dot(norm(G.p), this.g.cam.eye) > 0.35 * D ? G.p : this.ground(x - dx, y - dy); this.grasp = { p, x, y }; this.g.dir.grab(p, X, Y);
+  }
+  /** the place the hand has the world by (none: it has it from beside it) */ private grasp: { p: V3 | null; x: number; y: number } | null = null;
   private ndc(x: number, y: number): [number, number] { return [(x / this.vw) * 2 - 1, 1 - (y / this.vh) * 2]; }
   /** What lies under a point of the canvas, land or sea; beside the world, its nearest edge. */
   private ground(x: number, y: number): V3 {
@@ -128,24 +132,30 @@ export class Hands {
   }
   /** Closer, and what is under the fingers (or the arrow) stays there, for that is what is being looked at. A key has no place: it goes in where the picture stands. Further off it is the whole that is wanted, and the globe goes back to its place. */
   zoom(f: number, x?: number, y?: number) {
-    const g = this.g; if (this.ended) return; if (x !== undefined && y !== undefined && g.inPlay && !this.dragging && f > 1) { [x, y] = this.canvasXY(x, y); const [X, Y] = this.ndc(x, y), u = this.under_; if (u && Math.hypot((u.x - X) * this.vw, (u.y - Y) * this.vh) < 12) u.t = 0; /* (the same place still, whatever has come in front of it) */
-      else { const near = g.world.walkers.map((a) => ({ p: scale(a.pos, R + a.alt + 0.35), d: 0 })).map((q) => { const s = g.cam.see(q.p); q.d = s[2] > 0.5 && dot(norm(q.p), norm(g.cam.eye)) > 0.1 ? Math.hypot(((s[0] - X) / 2) * this.vw, ((s[1] - Y) / 2) * this.vh) : 1e9; return q; }).sort((a, b) => a.d - b.d)[0], him = near && near.d < 26, p = him ? near.p : this.ground(x, y) /* (somebody is meant, and not the hill behind them) */; if (!u) g.dir.toward(p); const s = g.cam.see(p); this.under_ = { p, x: him ? s[0] : X, y: him ? s[1] : Y, t: 0 }; } } else if (f < 1) this.under_ = null;
+    const g = this.g, w = g.world; if (this.ended) return; const live = g.inPlay && !this.dragging && !g.finale?.running, at = x !== undefined && y !== undefined && live ? this.canvasXY(x, y) : null, go_on = this.zoomT < 0.6; this.zoomT = 0;
+    // A place is meant if there is one under the arrow or the fingers, and they have been brought there. The sky is none, nor is where the mouse happened to lie when the chapter began, or on the name of whoever has just been called upon: then it is she who is meant.
+    if (at) { if (!(this.about && (this.touch ? go_on : !this.aimed || Math.hypot(at[0] - this.aboutAt[0], at[1] - this.aboutAt[1]) < 6))) { const far = this.thingAt(...at) ? 0 : pass(this.lens, ...at); this.about = (!this.touch && !this.aimed) || far >= R; this.rim = far > 0.92 * R; this.aboutAt = at; } if ((this.about && f > 1) || g.dir.turning(w)) { this.under_ = null; g.dir.nearer(w, f); return; } }
+    else if (live && g.dir.turning(w)) { g.dir.nearer(w, f); return; }
+    if (at && f > 1 && !this.rim /* (bare sea at the edge of the world: to bring that under the hand would turn the world a long way) */) { [x, y] = at; const [X, Y] = this.ndc(x, y), u = this.under_; if (u && Math.hypot((u.x - X) * this.vw, (u.y - Y) * this.vh) < 12) u.t = 0; /* (the same place still, whatever has come in front of it) */
+      else { const near = g.world.walkers.map((a) => ({ p: scale(a.pos, R + a.alt + 0.35), d: 0 })).map((q) => { const s = g.cam.see(q.p); q.d = s[2] > 0.5 && dot(norm(q.p), norm(g.cam.eye)) > 0.1 ? Math.hypot(((s[0] - X) / 2) * this.vw, ((s[1] - Y) / 2) * this.vh) : 1e9; return q; }).sort((a, b) => a.d - b.d)[0], him = near && near.d < 26, p = him ? near.p : this.ground(x, y) /* (somebody is meant, and not the hill behind them) */; if (!u) g.dir.toward(p); const s = g.cam.see(p); this.under_ = { p, x: him ? s[0] : X, y: him ? s[1] : Y, t: 0 }; } } else if (f < 1 || this.rim) this.under_ = null;
     g.dir.zoomBy(f); g.finale?.zoomed(f);
   }
+  /** s since it was last brought closer or taken further off; the mouse has been moved, in this chapter and since somebody was last called upon; it is she who is being looked at more closely, and where the hand was then */ private zoomT = 9; private aimed = false; private about = false; private rim = false; private aboutAt: [number, number] = [0, 0]; private lay_: { x: number; y: number } | null = null;
   private fresh = 0; /** the place that is being looked at more closely, and where in the window it was */ private under_: { p: V3; x: number; y: number; t: number } | null = null;
   /** (A wheel comes in lumps, and the camera takes them slowly: until it is there the place is held where it was.) */
   steady(dt: number) { const u = this.under_, D = this.g.dir; if (!u) return; if ((u.t += dt) > (D.nearing ? 4 : 0.5) || !D.own || this.dragging || this.ended) { this.under_ = null; return; } D.grab(u.p, u.x, u.y, false); }
-  /** s that the hand has wanted her further than she can go */ private strain = 0;
-  /** The hand pulls her past her outline, or up against the edge of the window. A close picture steps back for her; the whole world goes on turning under her, slowly at first, and there is no end to her way. */
+  /** s that the hand has wanted her further than she can go */ private strain = 0; /** where the finger has come to rest */ private restAt: [number, number] = [-99, -99];
+  /** The hand wants her further than this picture goes. Pulled past her outline, or on its way along the edge, she waits there and nothing else stirs: whoever pulls her far out wants her far out, and not the world round. Only a finger that rests at the very edge of the window for a while is asking for more:
+   *  a close picture steps back for her, the whole world turns on under her, and both so slowly that one can see what the sea makes of it and stop. (Keys have no finger to rest: they push, and the picture goes along.) */
   private onward(dt: number) {
     const g = this.g, w = g.world, L = this.lens, keys = !this.dragging && !!this.push; let k = 0, cut = 0, u = 0, v = 0;
     if ((keys || (this.dragging && !this.afar)) && g.inPlay && !g.finale?.running && !g.guide.showing && !this.ended) {
       const s = this.moonSight(L), c = place(L, [0, 0, 0]), [fx, fy] = this.finger, x = keys ? s.x : fx + this.grip[0], y = keys ? s.y : fy + this.grip[1], l = Math.hypot(x - c[0], y - c[1]) || 1, m = g.input.moon; u = (x - c[0]) / l; v = (y - c[1]) / l; const seen = !s.covered && s.z > 0.5, out = smooth(-2.05 * s.px, -1.2 * s.px, s.outside);
       if (keys) { if (seen && m.x * u - m.y * v > 0.2) { k = cut = out; if (k > 0) this.strain = 1; } }
-      else { const edge = (d: number, away: number) => (away > 0.35 ? 1 - smooth(5, 30, d) : 0); k = Math.max(smooth(10, 110, spot(L, w.moonR, x, y, this.trip.back).over), edge(fx, -u), edge(L.w - fx, u), edge(fy, -v), edge(L.h - fy, v)); cut = seen ? out : 0; }
+      else { const edge = (d: number, away: number) => (away > 0.35 ? 1 - smooth(8, 18, d) : 0); k = Math.max(edge(fx, -u), edge(L.w - fx, u), edge(fy, -v), edge(L.h - fy, v)); if (Math.hypot(fx - this.restAt[0], fy - this.restAt[1]) > 9) { this.restAt = [fx, fy]; k = 0; this.strain = 0; } cut = seen && k > 0 ? out : 0; }
     }
-    const pull = Math.max(k, cut); this.strain = pull > 0 ? Math.min(1, this.strain + dt / 0.7) : Math.max(0, this.strain - dt / 0.15); if (this.strain < 0.3 && !keys) return; const by = smooth(0.2, 1, this.strain) * dt;
-    if (!(cut > 0 && g.dir.back(1.1 * cut * by)) && k > 0) g.dir.onward(w, u, -v, 1.05 * k * by);
+    const pull = Math.max(k, cut); this.strain = pull > 0 ? Math.min(1, this.strain + dt / (keys ? 0.7 : 1.5)) : Math.max(0, this.strain - dt / 0.15); const by = smooth(keys ? 0.2 : 0.6, 1, this.strain) * dt; if (by < 1e-6) return;
+    if (!(cut > 0 && g.dir.back((keys ? 1.1 : 0.4) * cut * by)) && k > 0) g.dir.onward(w, u, -v, (keys ? 1.05 : 0.17) * k * by);
   }
 
   // ------------------------------------------------------------ pointing
@@ -185,7 +195,7 @@ export class Hands {
   private everDry(p: V3) {
     const w = this.g.world, c = cellAt(p); if (w.boats.length || w.whales.length || w.def.ice || w.dyn[c] || w.water.open[c] === 0 || w.wetAt(c) <= 0.5) return true; /* a way across may float, flower or freeze */ const n = w.moon.range[1], amp = w.amp * (n < 0.5 ? 0.45 + 1.1 * n : 1 + 1.5 * (n - 0.5)); return w.floorAt(c) > w.sea - 0.95 * amp - 0.6 * (w.sun?.amp ?? 0) - 0.4;
   }
-  hover(at: { x: number; y: number } | null) { if (at) this.atT = 0; this.at = at; if (!at) this.over = null; }
+  hover(at: { x: number; y: number } | null) { if (at) { this.atT = 0; const l = this.lay_; if (l && Math.hypot(at.x - l.x, at.y - l.y) > 3) this.aimed = true; if (!l || this.aimed) this.lay_ = { ...at }; } this.at = at; if (!at) this.over = null; }
   /** Four answers: ground she can go to (a ring on it), a thing (a ring closes round it), a lamp kept for later (the ring shakes its head), nothing (a small ring, and it is gone). */
   tap(x: number, y: number) {
     const g = this.g, w = g.world, fx = g.r.fx; if (this.aside) return; this.choice = null; this.order = [];
@@ -236,7 +246,7 @@ export class Hands {
   // ------------------------------------------------------------ what the interface needs to know about all this
   /** No part of her can be seen: which way she is, and, if it is the world that hides her, where on its rim she went down. */
   away(): HudState['moonAway'] {
-    const g = this.g, w = g.world; if (g.finale?.locked || this.aside || (w.complete && !g.finale && g.mode !== 'free')) return null; /* nothing left to do with her */ const L = this.lens, s = this.moonSight(L); if (!s.covered && s.outside < 0) return null;
+    const g = this.g, w = g.world; if (g.finale?.locked || this.aside || (w.complete && !g.finale && g.mode !== 'free')) return null; /* nothing left to do with her */ const L = this.lens, s = this.moonSight(L); if (!s.covered && s.outside < (this.dragging ? 0 : -0.3 * s.px)) return null; /* (a sliver of her at the edge is no moon to anybody who looks for her) */
     const p = scale(w.moon.dir, w.moonR), v = sub(p, L.eye); let x = dot(v, L.right), y = -dot(v, L.top); if (s.z > 0.5) { x = s.x - L.w / 2; y = s.y - L.h / 2; } let at: { x: number; y: number } | undefined;
     if (s.covered && s.z > 0.5 && s.x > 0 && s.x < L.w && s.y > 0 && s.y < L.h) {
       // Where she went down: the rim of the world nearest to her, or the edge of the picture if that comes first; and from there it points to where she is, behind it all.

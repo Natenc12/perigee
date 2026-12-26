@@ -30,7 +30,7 @@ export class Game implements Host {
   constructor(readonly canvas: HTMLCanvasElement, public r: Renderer, readonly ui: Ui, readonly audio: Audio, private save: Save) {
     const H = (this.hands = new Hands(this)); this.guide = new Guide(this); this.plate = new Plate(this);
     this.input = new Input(canvas, {
-      dragStart: (x, y) => H.dragStart(x, y), drag: (dx, dy, x, y) => H.drag(dx, dy, x, y), dragEnd: () => H.dragEnd(), tap: (x, y) => { if (this.bared) this.bare(false); else if (this.enough) this.enough(); else H.tap(x, y); }, hover: (at) => H.hover(at), orbit: (dx, dy, x, y) => H.orbit(dx, dy, x, y), zoom: (f, x, y) => H.zoom(f, x, y),
+      press: () => H.press(), dragStart: (x, y) => H.dragStart(x, y), drag: (dx, dy, x, y) => H.drag(dx, dy, x, y), dragEnd: () => H.dragEnd(), tap: (x, y) => { if (this.bared) this.bare(false); else if (this.enough) this.enough(); else H.tap(x, y); }, hover: (at) => H.hover(at), orbit: (dx, dy, x, y) => H.orbit(dx, dy, x, y), zoom: (f, x, y) => H.zoom(f, x, y),
       cycle: (d) => { this.bare(false); H.cycle(d); }, callTarget: () => { if (this.bared) this.bare(false); else if (this.enough) this.enough(); else H.callChosen(); }, walker: (i) => H.walker(i), hint: () => { this.bare(false); this.hint(); }, pause: () => (this.bared ? this.bare(false) : this.paused ? this.resume() : this.pause()), bare: () => this.bare(), full: () => this.full?.toggle(),
     });
     this.input.enabled = () => this.inPlay && !this.paused && !this.ui.busy(); this.input.soon = () => this.inPlay && !this.paused && this.ui.hushed();
@@ -131,6 +131,8 @@ export class Game implements Host {
   hint() { this.guide.ask(); }
   /** Turn the world until this lamp is in view and make it glint. */
   findLamp(id: string) { const at = this.world.entityAt(id); if (!at || this.hands.aside) return; this.dir.find(this.world, at); this.r.fx.beckon = id; }
+  /** The sign that stands for a lamp out of sight was pressed: it means the lamp. */
+  goTo(id: string) { if (!this.hands.aside) this.hands.go(id); }
   /** Turn the view until the moon is in the picture. */
   findMoon() { if (!this.hands.aside) this.dir.findMoon(this.world); }
   /** Turn the view back to the one the player is with. */

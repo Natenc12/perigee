@@ -136,7 +136,7 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 .hud.done>:is(.lamps,.who,.near:not(.asked)){opacity:0;visibility:hidden;pointer-events:none;transition:opacity 1.3s 1.6s,visibility 0s 2.9s}.hud.done .tools .stop{opacity:.5;transition:opacity 1.3s 1.6s}.hud.done .tools .stop:is(:hover,:focus-visible){opacity:1;transition:opacity .2s}
 .hud .grp:focus-within :is(button,.rail){opacity:1!important}.hud[data-about=near] .near .rail,.near:is(.told,.asked) .rail{opacity:1!important}
 .lamps{--w:1.78em;--n:5;left:calc(var(--sl) + max(1.5em,2.2vw) - (var(--w) - 1.06em)/2);top:calc(var(--st) + max(.5em,1.6vh));display:flex}
-.lamps::before{content:"";position:absolute;z-index:-1;inset:.3em .1em .2em;background:rgba(var(--deep),.5);filter:blur(.62em);opacity:0;transition:opacity .6s}.lamps.thick::before{opacity:1} /* land, or the moon, behind the row: the marks stand on a wash of their own */
+.lamps::before{content:"";position:absolute;z-index:-1;inset:.3em .1em .2em;background:rgba(var(--deep),.5);filter:blur(.62em);opacity:0;transition:opacity .6s}.lamps.thick::before{opacity:1} /* land behind the row: the marks stand on a wash of their own */
 .lamps li{width:var(--w)}.lamps button{position:relative;pointer-events:auto;display:grid;place-items:center;width:100%;height:max(2.9em,44px)}
 .lamps svg{width:1.06em;height:1.9em;transition:transform .2s;filter:drop-shadow(0 0 1px rgb(var(--key))) drop-shadow(0 0 3px rgba(var(--halo),.85))}.lamps button:hover svg{transform:scale(1.14)}.lamps button:active svg{transform:scale(.94)}
 .lamps .lit svg{animation:pg-lit 1.1s cubic-bezier(.2,.8,.3,1)}@keyframes pg-lit{0%{transform:scale(1)}22%{transform:translateY(-14%) scale(1.22)}100%{transform:none}}
@@ -167,7 +167,7 @@ ${face('Fell', ROMAN)}${face('Fell', ITALIC, 'italic')}${face('Fell Canon', DISP
 .who{left:calc(var(--sl) + max(1.5em,2.2vw));top:calc(var(--st) + max(.5em,1.6vh) + max(2.9em,44px) + .35em);display:flex;gap:.7em}
 .who button{pointer-events:auto;display:flex;align-items:flex-end;gap:.5em;padding:.46em .7em .5em;font-size:1.16em;line-height:1}.who button::after{content:"";position:absolute;inset:-.21em 0}
 .who button::before{background:rgba(var(--deep),.76);transition:opacity .5s}.who button[aria-checked=true]::before{background:rgba(var(--deep),.92)}
-.who.over button::before{background:rgb(var(--deep))!important}.who.thin button::before{opacity:.26}.who.thin button{text-shadow:0 0 .1em rgb(var(--key)),0 0 .1em rgb(var(--key)),0 0 .3em rgb(var(--key)),0 0 .5em rgb(var(--key))}
+.who.thin button::before{opacity:.26}.who button>*,.lamps svg{transition:opacity .4s,transform .2s}.who button.over::before,.tell.over::before{opacity:.13}.who button.over>*{opacity:.8}.lamps .over svg{opacity:.62}.who.thin button,.who button.over,.tell.over{text-shadow:0 0 .1em rgb(var(--key)),0 0 .1em rgb(var(--key)),0 0 .3em rgb(var(--key)),0 0 .5em rgb(var(--key))}
 .who button span{padding-bottom:.1em;border-bottom:1.6px solid transparent;opacity:.86}.who button[aria-checked=true] span{border-color:currentColor;opacity:1}
 .who .lantern{width:.92em;height:1.32em}.who button:focus-visible::after{inset:-3px;border:1.6px solid var(--paper);border-radius:3px}
 .hud[data-about=who] .who button{animation:pg-nudge 1.5s ease-in-out 2}@keyframes pg-nudge{0%,100%{transform:none}50%{transform:scale(1.1)}}

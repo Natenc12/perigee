@@ -1,7 +1,7 @@
 // Everything a hand can do, turned into a few intentions. Pointer (mouse, pen, touch), keyboard, gamepad.
 export interface Intent {
   /** One finger or the left button: where the press began, then every movement since (the first one includes the few px it took to be sure it was a drag). */ dragStart(x: number, y: number): void; drag(dx: number, dy: number, x: number, y: number): void; dragEnd(): void;
-  tap(x: number, y: number): void; /** The pointer rests here; null: it is nowhere over the world. */ hover(at: { x: number; y: number } | null): void;
+  /** A press has come down on the world, whatever becomes of it. */ press(): void; tap(x: number, y: number): void; /** The pointer rests here; null: it is nowhere over the world. */ hover(at: { x: number; y: number } | null): void;
   /** Two fingers or the right button turn the view, px; and where the hand is by then. */ orbit(dx: number, dy: number, x: number, y: number): void; /** …and zoom, with the place between the fingers or under the arrow. */ zoom(f: number, x?: number, y?: number): void;
   cycle(d: number): void; callTarget(): void; hint(): void; pause(): void; walker(i: number): void; /** nothing but the picture, or everything back */ bare(): void; /** the whole screen, or the window again */ full(): void;
 }
@@ -17,7 +17,7 @@ export class Input {
     el.style.touchAction = 'none'; el.addEventListener('contextmenu', (e) => e.preventDefault()); el.addEventListener('mousedown', (e) => e.button === 1 && e.preventDefault()); // (no autoscroll under a middle-button turn)
     addEventListener('pointerdown', (e) => { this.last = e.pointerType === 'touch' ? 'touch' : 'mouse'; }, { capture: true, passive: true });
     el.addEventListener('pointerdown', (e) => {
-      const late = !this.enabled(); if (late && !this.soon()) return; try { el.setPointerCapture(e.pointerId); } catch { /* synthetic */ } on.hover(null);
+      const late = !this.enabled(); if (late && !this.soon()) return; try { el.setPointerCapture(e.pointerId); } catch { /* synthetic */ } on.hover(null); on.press();
       this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (this.pts.size > 1) { this.endDrag(); this.press = null; this.gather(); return; }
       this.press = { x: e.clientX, y: e.clientY, t: performance.now(), bit: e.pointerType !== 'mouse' ? 0xff : e.button === 2 ? 2 : e.button === 1 ? 4 : 1, turn: e.button > 0 || e.shiftKey, on: false, tap: e.button === 0 && !late, slack: e.pointerType === 'touch' ? 10 : 5 };
     });

@@ -189,7 +189,7 @@ export class World {
     if (!target && !w.vessel) { const v = this.meant(at); if (v) return this.call(v, w.id); at = this.stand(at); }
     // Sent to a wheel on the way to a dark lamp, she turns the one and goes on to the other: that is what the wheel is for.
     let was = w.goal; while (was?.then) was = was.then; const then = was && this.sluices.some((s) => s.id === target) && !this.def.sluices!.find((s) => s.id === target)!.stay && this.lamps.some((l) => l.id === was!.target && !l.lit) ? was : undefined;
-    this.ends.delete(w); this.aim(w, { at: [...at] as V3, cell: cellAt(at), target, then, round: this.beyond(target) || undefined }); w.asked = true; w.waited = -9;
+    this.ends.delete(w); this.aim(w, { at: [...at] as V3, cell: cellAt(at), target, then, round: this.beyond(target) || (!!target && w.goal?.target === target && w.goal.round) /* (told once more: she goes on) */ || undefined }); w.asked = true; w.waited = -9;
     if (lamp && !lamp.lit && !w.flame) this.fetch(w);
     for (const v of [...this.boats, ...this.whales]) if (v.id === w.vessel) v.repath = 0;
     this.events.push({ type: 'call', who: w.id, at: w.goal!.at, target, ok: true }); this.fire('called'); if (target) this.fire('call:' + target);

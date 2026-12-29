@@ -3,7 +3,7 @@
 //   g.ff(secs)  run the game that long without drawing (fast) · g.shot('name') → shots/name.png · g.js(fn, arg) · g.key('KeyA', secs) · g.drag([x0,y0],[x1,y1]) · g.close()
 //   Always `await g.close()`. From the shell: node tools/drive.mjs --chapter 1 --t 5 --shots play [--size 390x844 --touch] [--finished]
 import { createRequire } from 'node:module'; import { mkdirSync } from 'node:fs'; import { pathToFileURL } from 'node:url'; import { resolve } from 'node:path';
-const require = createRequire('/opt/node22/lib/node_modules/'), { chromium } = require('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright');
 export async function open(o = {}) {
   const [width, height] = (o.size ?? '960x600').split('x').map(Number), browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: o.dpr ?? 1, hasTouch: !!o.touch, isMobile: !!o.touch, reducedMotion: o.calm ? 'reduce' : 'no-preference' }), page = await ctx.newPage(), errors = [];

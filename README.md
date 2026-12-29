@@ -26,7 +26,7 @@ Real tides, no timers, no score, no game over. Probably under an hour, though no
 
 <table>
   <tr>
-    <td width="50%"><img src="media/low-road.jpg" alt="Ebba, aged seven, carries her lantern along a sandbar between two islands at night"><br><sub><b>1. The Low Road.</b> Move the Moon away and the sandbar comes up dry.</sub></td>
+    <td width="50%"><img src="media/low-road.jpg" alt="Ebba, aged seven, carries her lantern along a sandbar between two islands at night"><br><sub><b>1. The Low Road.</b> Step back, and a road comes up dry.</sub></td>
     <td width="50%"><img src="media/the-boat.jpg" alt="Ebba rows a small boat at dusk"><br><sub><b>4. The Boat.</b> High water, for once, is what she needs.</sub></td>
   </tr>
   <tr>

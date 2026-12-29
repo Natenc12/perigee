@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://natenc12.github.io/perigee/"><b>Play it in your browser</b></a> &nbsp;·&nbsp;
   <a href="https://natenc12.github.io/perigee/trailer.html"><b>Watch the trailer</b></a> &nbsp;·&nbsp;
-  <a href="https://github.com/Natenc12/perigee/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/Natenc12/perigee/releases"><b>Download</b></a> &nbsp;·&nbsp;
   <a href="docs/MAKING-OF.md"><b>How it was made</b></a>
 </p>
 
@@ -121,7 +121,7 @@ Among the known complaints:
 </p>
 
 Open **[natenc12.github.io/perigee](https://natenc12.github.io/perigee/)**, or download `perigee.html` from the
-[latest release](https://github.com/Natenc12/perigee/releases/latest) and open it. It works offline and needs a browser
+[newest release](https://github.com/Natenc12/perigee/releases) and open it. It works offline and needs a browser
 with WebGL 2. Progress stays in your browser.
 
 | Control | What it does |
